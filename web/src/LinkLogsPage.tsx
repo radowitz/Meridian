@@ -31,10 +31,10 @@ import { MeshLegQuality } from "./MeshLegQuality";
 // a pending install) or not running, the page says so and how to get it.
 
 import { App as AntApp, Button, Select, Skeleton, Space, Tag, Typography } from "antd";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as api from "./api";
-import { LogEmpty, LogIntro, LogPager, LogStats, LogToolbar, ScopeLists, absTime, ageText, sinceHours, spanText } from "./log_common";
-import { href, useTopologyDoc } from "./state";
+import { LogEmpty, LogIntro, LogPager, LogStats, LogToolbar, ScopeLists, absTime, ageText, localTimes, logPageLimit, sinceHours, spanText } from "./log_common";
+import { href, useTopologyDoc, useQueryState } from "./state";
 import type { LinkLogEvent, LinkLogKind, LinkLogObjectState, LinkLogQuery, LinkLogSource, LinkLogStats, LinkLogSummary, LinkLogView } from "./types";
 import { ApiErrorAlert, DataTable, Facts, LinkButton, Mono, Page, Section, TimeText, bytes, useApi, useConfirmDanger, type FactItem } from "./ui";
 
@@ -106,7 +106,7 @@ function ObjectFacts({ o, w }: { o: LinkLogObjectState; w: Words }) {
     ["状态", <StateText key="s" kind={o.kind} state={o.state} w={w} />],
     ["持续", `${sinceText(o)}，自 ${absTime(o.since)} 起读到`],
   ];
-  if (o.evidence || o.reason) items.push(["依据", `${o.evidence ?? ""}${o.reason ? `${o.evidence ? "；" : ""}原因代码 ${o.reason}` : ""}`, "stacked"]);
+  if (o.evidence || o.reason) items.push(["依据", localTimes(`${o.evidence ?? ""}${o.reason ? `${o.evidence ? "；" : ""}原因代码 ${o.reason}` : ""}`)]);
   if (st) items.push(["依据的强弱", <Tag key="t" color={st.color}>{st.label}</Tag>]);
   return <Facts items={items} />;
 }
@@ -147,7 +147,7 @@ function Current({ summary, w, gapAfterS, unobserved = [] }: { summary: LinkLogS
             <Typography.Text type="secondary">故障切换服务上一轮的探测结论：</Typography.Text> <StateText kind={health.kind} state={health.state} w={w} />{" "}
             <Typography.Text type="secondary">
               {sinceText(health)}
-              {health.evidence ? `；${health.evidence}` : ""}
+              {health.evidence ? `；${localTimes(health.evidence)}` : ""}
             </Typography.Text>
           </div>
         ) : null}
@@ -189,7 +189,7 @@ function Current({ summary, w, gapAfterS, unobserved = [] }: { summary: LinkLogS
                   return (
                     <span>
                       {st ? <Tag color={st.color}>{st.label}</Tag> : null}
-                      {o.evidence || o.reason || "—"}
+                      {o.evidence ? localTimes(o.evidence) : o.reason || "—"}
                     </span>
                   );
                 },
@@ -388,7 +388,7 @@ function eventDetails(e: LinkLogEvent, w: Words): FactItem[] {
     ["记录时间", absTime(e.at)],
     ["对象", `${objectName(e)}（${classLabel(e.class, w)}）`],
   ];
-  if (e.evidence) items.push(["依据", e.evidence, "stacked"]);
+  if (e.evidence) items.push(["依据", e.evidence]);
   if (e.reason) items.push(["原因代码", <Mono key="r">{e.reason}</Mono>]);
   if (st) items.push(["依据的强弱", <Tag key="t" color={st.color}>{st.label}</Tag>]);
   if (e.source_at) items.push(["来源自己记的时间", absTime(e.source_at)]);
@@ -397,7 +397,7 @@ function eventDetails(e: LinkLogEvent, w: Words): FactItem[] {
 }
 
 const RANGES: { value: string; label: string; hours: number }[] = [
-  { value: "all", label: "全部（保留期内）", hours: 0 },
+  { value: "all", label: "全部保留期", hours: 0 },
   { value: "1h", label: "最近 1 小时", hours: 1 },
   { value: "24h", label: "最近 24 小时", hours: 24 },
   { value: "7d", label: "最近 7 天", hours: 168 },
@@ -425,16 +425,23 @@ function StatsLine({ s }: { s: LinkLogStats }) {
 function Journal({ v, w }: { v: LinkLogView; w: Words }) {
   const { message } = AntApp.useApp();
   const cur = useApi(() => api.getLinkLogCurrent(), []);
-  const [object, setObject] = useState("");
-  const [cls, setCls] = useState("");
-  const [range, setRange] = useState("all");
+  // The filters live in the address.
+  const [object, setObject] = useQueryState("object");
+  const [cls, setCls] = useQueryState("class");
+  const [range, setRange] = useQueryState("range", "all");
   const [cursors, setCursors] = useState<string[]>([]);
   const [clearErr, setClearErr] = useState<api.ApiError | null>(null);
   const confirm = useConfirmDanger();
   const before = cursors.length > 0 ? cursors[cursors.length - 1] : "";
   const objects = v.objects ?? [];
+  // An object no longer in the list (deleted, or an old numeric link): drop it instead of showing it as chosen.
+  useEffect(() => {
+    if (object && !objects.some((x) => `${x.kind}:${x.id}` === object)) setObject("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [object, objects.length]);
   const query: LinkLogQuery = useMemo(() => {
-    const o = object === "" ? undefined : objects[Number(object)];
+    // By kind and id (not the list position: the list changes with the topology).
+    const o = object === "" ? undefined : objects.find((x) => `${x.kind}:${x.id}` === object);
     const h = RANGES.find((x) => x.value === range)?.hours ?? 0;
     return {
       class: o ? undefined : cls || undefined,
@@ -442,7 +449,7 @@ function Journal({ v, w }: { v: LinkLogView; w: Words }) {
       id: o?.id,
       from: sinceHours(h),
       before: before || undefined,
-      limit: 50,
+      limit: logPageLimit(),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [object, cls, range, before, objects.length]);
@@ -506,6 +513,8 @@ function Journal({ v, w }: { v: LinkLogView; w: Words }) {
         <Space direction="vertical" style={{ width: "100%" }} data-testid="link-log-events">
           <LogToolbar
             testId="link-log-filters"
+            active={[object || cls, range !== "all" ? range : ""].filter(Boolean).length}
+            onResetFilters={() => { setObject(""); setCls(""); setRange("all"); reset(); }}
             filters={<>
             <Select
               aria-label="对象"
@@ -515,7 +524,7 @@ function Journal({ v, w }: { v: LinkLogView; w: Words }) {
                 reset();
               }}
               className="input-w260"
-              options={[{ value: "", label: "全部对象" }, ...objects.map((o, i) => ({ value: String(i), label: o.observed ? o.label : `${o.label}（不读取）` }))]}
+              options={[{ value: "", label: "全部对象" }, ...objects.map((o) => ({ value: `${o.kind}:${o.id}`, label: o.observed ? o.label : `${o.label}（不读取）` }))]}
             />
             <Select
               aria-label="类别"
@@ -567,6 +576,7 @@ function Journal({ v, w }: { v: LinkLogView; w: Words }) {
               ) : null}
               <DataTable<LinkLogEvent>
                 size="small"
+                cardCap={false}
                 rowKey={(e) => (e.seq ? String(e.seq) : `open|${e.kind}|${e.id}|${e.at}`)}
                 dataSource={events}
                 pageSize={100}

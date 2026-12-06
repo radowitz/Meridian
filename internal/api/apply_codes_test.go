@@ -140,8 +140,12 @@ func TestStatusPreviousAvailableAndInstalledDiff(t *testing.T) {
 	s, _, _ := installTest(t)
 	var st struct {
 		PreviousAvailable bool `json:"previous_available"`
+		Previous          *struct {
+			Version int64 `json:"version"`
+		} `json:"previous"`
 	}
 	read := func() {
+		st.Previous = nil
 		rr := do(s, http.MethodGet, "/api/status", nil)
 		if err := json.Unmarshal(rr.Body.Bytes(), &st); err != nil {
 			t.Fatal(err)
@@ -193,6 +197,18 @@ func TestStatusPreviousAvailableAndInstalledDiff(t *testing.T) {
 	}
 	if read(); !st.PreviousAvailable {
 		t.Fatal("after a second apply a previous snapshot exists")
+	}
+	// The rollback row names what it goes back to: the first apply's version.
+	if st.Previous == nil || st.Previous.Version < 1 {
+		t.Fatalf("previous snapshot version missing: %+v", st.Previous)
+	}
+	// A rollback confirmed for another previous version (swapped from another tab) is refused, nothing changes.
+	stale := st.Previous.Version + 100
+	if rr := do(s, http.MethodPost, "/api/rollback", []byte(fmt.Sprintf(`{"snapshot_only":true,"expect_previous":%d}`, stale))); rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "previous_changed") {
+		t.Fatalf("stale rollback: %d %s", rr.Code, rr.Body.String())
+	}
+	if read(); st.Previous == nil || st.Previous.Version == stale {
+		t.Fatalf("previous changed by a refused rollback: %+v", st.Previous)
 	}
 	diff()
 	if strings.TrimSpace(d.Diff) != "（没有变化）" && strings.TrimSpace(d.Diff) != "" {

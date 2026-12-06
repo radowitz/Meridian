@@ -1,7 +1,7 @@
 import { LatencyBadge } from "./LatencyBadge";
 import {
   Help,
-  Note,
+  Note, Tip,
 } from "./ui";
 // 国内中继同时分担: what the gateway measured and decided (its upstream
 // record, read through meridian-host), and the settings of the policy.
@@ -9,7 +9,7 @@ import {
 // probe traffic cost is the panel's estimate from the settings and is
 // labelled so.
 
-import { Alert, Checkbox, Divider, Form, InputNumber, Select, Space, Tooltip, Typography } from "antd";
+import { Alert, Checkbox, Divider, Form, InputNumber, Select, Space, Typography } from "antd";
 import type { ReactNode } from "react";
 import type { PathGrade, PathMeasured, PathQuality, RelayOverride, RelaySpeed, RelayStatus, Sharing, SharingRelay, Topology } from "./types";
 import { PATH_QUALITY_DEFAULTS, probeCostBytes } from "./types";
@@ -24,6 +24,23 @@ export const RELAY_STATUS: Record<RelayStatus, { kind: StatusKind; label: string
   disabled: { kind: "neutral", label: "手动停用", help: "手动覆盖：不分配新连接" },
   unknown: { kind: "unverified", label: "未知", help: "网关还没有报告" },
 };
+
+const SOLE = { kind: "ok" as StatusKind, label: "独自承载", help: "组内只有这一台中继，由它承载全部新连接" };
+
+/**
+ * Retained only because it is alone in its group (no other relay there can
+ * carry, so the gateway never releases it), answering well and not
+ * throttled: it carries as it should, nothing to handle.
+ */
+export function soleCarrier(r: SharingRelay, all: SharingRelay[]): boolean {
+  if (r.status !== "reduced" || r.reason !== "retained_best" || r.grade !== "good" || r.speed?.qos === "throttled") return false;
+  return !all.some((o) => o.id !== r.id && (o.group ?? "main") === (r.group ?? "main") && o.status !== "disabled");
+}
+
+/** The status shown for a relay (see soleCarrier). */
+export function relayStatusView(r: SharingRelay, all: SharingRelay[]): { kind: StatusKind; label: string; help: string } {
+  return soleCarrier(r, all) ? SOLE : RELAY_STATUS[r.status] ?? RELAY_STATUS.unknown;
+}
 
 export const GRADE: Record<PathGrade, { kind: StatusKind; label: string }> = {
   good: { kind: "ok", label: "良好" },
@@ -51,6 +68,44 @@ export const REASON: Record<string, string> = {
   manual: "手动覆盖",
 };
 
+const OUTER_REASON: Record<string, string> = {
+  v4_down: "IPv4 连续两轮没有应答，切到 IPv6",
+  v4_recovered: "IPv4 恢复，切回 IPv4",
+  v4_probe_failed: "试切 IPv4 没有应答，回到 IPv6，稍后再试",
+  v6_down: "IPv6 没有应答，改试 IPv4",
+  kernel_drift: "安装后接口回到了文件里的地址，已恢复控制器选择的地址",
+  v4_trying: "正在验证 IPv4（这一轮没有应答就回到 IPv6）",
+};
+
+/** The address family a relay is reached on, with the last automatic switch (a dual leg). */
+export function outerText(r: SharingRelay): { label: string; tip: string } | null {
+  if (!r.outer) return null;
+  const label = r.outer === "v6" ? "IPv6" : "IPv4";
+  const dual = !!r.outer_since || !!r.outer_reason;
+  const tip = [
+    `经 ${label} 连到这台中继`,
+    dual ? "IPv4 优先：IPv4 不通时自动切 IPv6，恢复后自动切回；两个都不通时按中继不通处理" : "",
+    r.outer_since ? `上次切换 ${formatRelative(new Date(r.outer_since))}` : "",
+    r.outer_reason ? OUTER_REASON[r.outer_reason] ?? r.outer_reason : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return { label, tip };
+}
+
+/** The family next to the relay's interface: IPv4 plain, IPv6 (a fallback or a fixed IPv6 dial) marked. */
+function OuterTag({ r }: { r: SharingRelay }) {
+  const o = outerText(r);
+  if (!o) return null;
+  return (
+    <Tip title={<span style={{ whiteSpace: "pre-line" }}>{o.tip}</span>}>
+      <span data-testid={`relay-outer-${r.id}`} tabIndex={0}>
+        {r.outer === "v6" ? <StatusTag kind="attention">{o.label}</StatusTag> : <span className="muted">{o.label}</span>}
+      </span>
+    </Tip>
+  );
+}
+
 /** One line per relay: "186 Mbit/s · 12 分钟前"; only a throttled relay is colored. */
 export function SpeedLine({ sp, testId }: { sp?: RelaySpeed; testId?: string }) {
   if (!sp || sp.qos === "off") return <Typography.Text type="secondary" data-testid={testId}>{sp ? "测速关闭" : "未测速"}</Typography.Text>;
@@ -58,7 +113,7 @@ export function SpeedLine({ sp, testId }: { sp?: RelaySpeed; testId?: string }) 
   const ago = sp.at ? formatRelative(new Date(sp.at)) : "";
   const tip = `基准 ${Math.round(sp.baseline_mbps)} Mbit/s（${sp.baseline_src === "p90" ? "近期 P90" : "标称"}）· 限速 < ${Math.round(sp.threshold_mbps)} · 恢复 ≥ ${Math.round(sp.recover_mbps)}`;
   return (
-    <Tooltip title={tip}>
+    <Tip title={tip}>
       <span className="nowrap" data-testid={testId} tabIndex={0}>
         {sp.qos === "throttled" ? (
           <StatusTag kind="failed">限速 {mbps || "—"}</StatusTag>
@@ -69,7 +124,7 @@ export function SpeedLine({ sp, testId }: { sp?: RelaySpeed; testId?: string }) 
         )}
         {ago ? <Typography.Text type="secondary"> · {ago}</Typography.Text> : null}
       </span>
-    </Tooltip>
+    </Tip>
   );
 }
 
@@ -81,14 +136,14 @@ function Measured({ m }: { m?: PathMeasured }) {
   if (!m || !m.at) return <Typography.Text type="secondary">未测量</Typography.Text>;
   const v = (x: number | undefined, unit: string, digits = 0) => (x === undefined ? "—" : `${x.toFixed(digits)}${unit}`);
   return (
-    <Tooltip title={`本轮：时延 ${v(m.last_rtt_ms, " ms", 1)}，丢包 ${v(m.last_loss_pct, "%", 0)}；左侧为多轮平滑值`}>
+    <Tip title={`本轮：时延 ${v(m.last_rtt_ms, " ms", 1)}，丢包 ${v(m.last_loss_pct, "%", 0)}；左侧为多轮平滑值`}>
       <span data-testid="measured">
         <LatencyBadge ms={m.rtt_ms} /> · 丢包 {v(m.loss_pct, "%", 1)}{" "}
         <Typography.Text type="secondary">
           （网关测量，<TimeText value={m.at} />）
         </Typography.Text>
       </span>
-    </Tooltip>
+    </Tip>
   );
 }
 
@@ -97,7 +152,7 @@ function MeasuredShort({ m }: { m?: PathMeasured }) {
   if (!m || !m.at) return <Typography.Text type="secondary">未测量</Typography.Text>;
   const v = (x: number | undefined, unit: string, digits = 0) => (x === undefined ? "—" : `${x.toFixed(digits)}${unit}`);
   return (
-    <Tooltip
+    <Tip
       title={
         <span>
           时延 {v(m.rtt_ms, " ms")} · 丢包 {v(m.loss_pct, "%", 1)}（多轮平滑，网关测量，<TimeText value={m.at} />）；本轮：时延 {v(m.last_rtt_ms, " ms", 1)}，丢包 {v(m.last_loss_pct, "%", 0)}
@@ -107,7 +162,7 @@ function MeasuredShort({ m }: { m?: PathMeasured }) {
       <span data-testid="measured" className="nowrap" tabIndex={0}>
         <LatencyBadge ms={m.rtt_ms} /> · {v(m.loss_pct, "%", 1)}
       </span>
-    </Tooltip>
+    </Tip>
   );
 }
 
@@ -120,6 +175,7 @@ function ProbeCell({ r }: { r: SharingRelay }) {
     <span data-testid={`probe-${r.id}`} className="cell-stack">
       <span className="cell-line" title={speed}>
         {p.ok === false ? <StatusTag kind="failed">不达标</StatusTag> : p.ok ? <span className="muted">达标</span> : null}
+        {p.ok !== undefined ? " " : null}
         {speed}
       </span>
       <Typography.Text type="secondary" className="cell-line">
@@ -201,25 +257,27 @@ export function RelaySharingView({ s, compact }: { s: Sharing; compact?: boolean
         {facts}
         <ul className="relay-rows" aria-label="中继">
           {s.relays.map((r) => {
-            const st = RELAY_STATUS[r.status] ?? RELAY_STATUS.unknown;
+            const st = relayStatusView(r, s.relays);
             const tip = [
               r.name,
               r.iface ? `接口 ${r.iface}` : "",
+              outerText(r)?.tip ?? "",
               `${st.label}：${st.help}`,
-              r.reason && r.status !== "active" ? REASON[r.reason] ?? r.reason : "",
+              r.reason && r.status !== "active" && !soleCarrier(r, s.relays) ? REASON[r.reason] ?? r.reason : "",
               r.drain ? "已有连接正被清理" : "",
             ]
               .filter(Boolean)
               .join("\n");
             return (
               <li key={r.id} className="relay-row">
-                <Tooltip title={<span style={{ whiteSpace: "pre-line" }}>{tip}</span>}>
+                <Tip title={<span style={{ whiteSpace: "pre-line" }}>{tip}</span>}>
                   <span className="relay-row-name" tabIndex={0}>
                     {r.name}
                     {grouped ? <span className="muted"> · {r.group === "backup" ? "备用组" : "主组"}</span> : null}
                     {s.designated === r.id ? <span className="muted">· 指定</span> : null}
+                    {r.outer === "v6" ? <span className="muted"> · IPv6</span> : null}
                   </span>
-                </Tooltip>
+                </Tip>
                 <span data-testid={`relay-status-${r.id}`}>
                   <StatusTag kind={st.kind} title={st.help}>
                     {st.label}
@@ -227,11 +285,11 @@ export function RelaySharingView({ s, compact }: { s: Sharing; compact?: boolean
                 </span>
                 <span className="relay-row-share" data-testid={`relay-weight-${r.id}`}>
                   {s.path === "backup" && !grouped ? (
-                    <Tooltip title="0%（备用枢纽承载）">
+                    <Tip title="0%（备用枢纽承载）">
                       <span>
                         0%<span className="sr-only">（备用枢纽承载）</span>
                       </span>
-                    </Tooltip>
+                    </Tip>
                   ) : (
                     share(r)
                   )}
@@ -271,9 +329,14 @@ export function RelaySharingView({ s, compact }: { s: Sharing; compact?: boolean
               <div className="cell-stack">
                 <span className="inline-status">
                   <EllipsisText text={r.name} />
-                  {s.designated === r.id ? <span className="muted" title="本机自己的组解析等无中继标记的流量走它">· 指定</span> : null}
+                  {s.designated === r.id ? <span className="muted relay-designated" title="本机自己的组解析等无中继标记的流量走它">· 指定</span> : null}
                 </span>
-                {r.iface ? <EllipsisText className="muted" mono text={r.iface} /> : null}
+                {r.iface ? (
+                  <span className="inline-status">
+                    <EllipsisText className="muted" mono text={r.iface} />
+                    <OuterTag r={r} />
+                  </span>
+                ) : null}
               </div>
             ),
           },
@@ -296,9 +359,9 @@ export function RelaySharingView({ s, compact }: { s: Sharing; compact?: boolean
             kind: "flex",
             width: 170,
             render: (_, r) => {
-              const st = RELAY_STATUS[r.status] ?? RELAY_STATUS.unknown;
+              const st = relayStatusView(r, s.relays);
               // At most two lines: the tag (and a short "清理中" tag), then the reason with its time on one cut line.
-              const why = r.reason && r.status !== "active" ? REASON[r.reason] ?? r.reason : "";
+              const why = r.reason && r.status !== "active" && !soleCarrier(r, s.relays) ? REASON[r.reason] ?? r.reason : "";
               const since = r.status_since && !r.status_since.startsWith("0001-") ? formatRelative(new Date(r.status_since)) : "";
               return (
                 <div className="cell-stack">
@@ -309,11 +372,11 @@ export function RelaySharingView({ s, compact }: { s: Sharing; compact?: boolean
                       </StatusTag>
                     </span>
                     {r.drain ? (
-                      <Tooltip title="已有连接正被清理">
+                      <Tip title="已有连接正被清理">
                         <StatusTag kind="failed" data-testid={`relay-drain-${r.id}`}>
                           清理中<span className="sr-only">：已有连接正被清理</span>
                         </StatusTag>
-                      </Tooltip>
+                      </Tip>
                     ) : null}
                   </span>
                   {why ? <EllipsisText className="cell-small muted" text={since ? `${why}，${since}` : why} /> : null}
@@ -324,6 +387,7 @@ export function RelaySharingView({ s, compact }: { s: Sharing; compact?: boolean
           {
             title: "新连接份额",
             kind: "fixed",
+            align: "right",
             width: 100,
             render: (_, r) => (
               <span data-testid={`relay-weight-${r.id}`} className="cell-line">

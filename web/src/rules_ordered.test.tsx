@@ -166,7 +166,9 @@ describe("rules: one ordered list", () => {
     renderAt("#/rules");
     await userEvent.type(await screen.findByLabelText("测试域名"), "x.m1.example.net");
     await userEvent.click(screen.getByRole("button", { name: btn("判断") }));
-    expect(await screen.findByTestId("rule-test-result")).toHaveTextContent("第 1 条「m1」：域名后缀 m1.example.net → group:hk");
+    expect(await screen.findByTestId("rule-test-result")).toHaveTextContent(/第 1 条「m1」：域名后缀 m1\.example\.net → 地区组 /);
+    // The hit rule opens for editing.
+    expect(within(screen.getByTestId("rule-test-result")).getByRole("link", { name: "m1" })).toHaveAttribute("href", "#/rules/m1");
   });
 });
 

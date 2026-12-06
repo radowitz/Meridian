@@ -1,6 +1,7 @@
+import { useIslandFact } from "./island";
 import {
   Help,
-  Note,
+  Note, Tip,
 } from "./ui";
 // 名单: where geosite / China IP lists are downloaded from, a manual update,
 // and per-list results (actual source, fallback, kept previous version).
@@ -9,7 +10,7 @@ import {
 // `#/lists/dns` / `#/lists?section=dns` scroll to it.
 
 import { CloudDownloadOutlined } from "@ant-design/icons";
-import { Alert, App as AntApp, Button, Select, Space, Tooltip, Typography } from "antd";
+import { Alert, App as AntApp, Button, Select, Space, Typography } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import * as api from "./api";
 import ListsRuleSets from "./ListsRuleSets";
@@ -22,7 +23,6 @@ import {
   DataView,
   Facts,
   Link,
-  LinkButton,
   Mono,
   Page,
   Section,
@@ -87,13 +87,13 @@ function Attempts({ attempts }: { attempts: ListAttempt[] | undefined }) {
   return (
     <Space direction="vertical" size={2}>
       {attempts.map((a, i) => (
-        <Tooltip key={i} title={<span className="mono-small">{a.url}</span>}>
+        <Tip key={i} title={<span className="mono-small">{a.url}</span>}>
           <Space size={4}>
             <StatusTag kind={a.ok ? "ok" : "failed"}>{`${SOURCE_LABEL[a.source] ?? a.source} ${a.ok ? "成功" : "失败"}`}</StatusTag>
             <Typography.Text type="secondary">{(a.duration_ms / 1000).toFixed(1)} s</Typography.Text>
             {a.error ? <Typography.Text type="danger">{a.error}</Typography.Text> : null}
           </Space>
-        </Tooltip>
+        </Tip>
       ))}
     </Space>
   );
@@ -144,7 +144,7 @@ function ReportTable({ report }: { report: ListsReport }) {
           width: 170,
           render: (_, r) => (
             <Space size={4} wrap>
-              <span className="muted">{KIND_LABEL[r.kind] ?? r.kind}</span>
+              {r.kind === "chnroute" ? null : <span className="muted">{KIND_LABEL[r.kind] ?? r.kind}</span>}
               <Mono>{listName(r.list)}</Mono>
             </Space>
           ),
@@ -215,6 +215,7 @@ export const RELOAD_POLL_MS = 3000;
 export default function ListsPage() {
   const view = useApi(() => api.getLists(), []);
   const doc = useTopologyDoc();
+  useIslandFact(doc.topo ? `${(doc.topo.rule_sets ?? []).length} 个规则集` : null);
   const { message } = AntApp.useApp();
   const act = useAction();
   const [job, setJob] = useState<ListsJob | null>(null);
@@ -439,7 +440,7 @@ export default function ListsPage() {
                 dataSource={configured}
                 loading={hostStatus.loading && !hostStatus.data && !hostStatus.error}
                 columns={[
-                  { title: "名单", kind: "flex", width: 220, render: (_, r) => <Space size={4} wrap><span className="muted">{KIND_LABEL[r.kind]}</span><Mono>{r.name}</Mono></Space> },
+                  { title: "名单", kind: "flex", width: 220, render: (_, r) => <Space size={4} wrap>{r.kind === "chnroute" ? null : <span className="muted">{KIND_LABEL[r.kind]}</span>}<Mono>{r.name}</Mono></Space> },
                   {
                     title: "网关上的版本",
                     kind: "flex",
@@ -472,7 +473,6 @@ export default function ListsPage() {
         <Typography.Paragraph data-testid="lists-dns-pointer">
           已移到 <Link to={href("dns")}>解析设置</Link>
         </Typography.Paragraph>
-        <LinkButton to={href("dns")}>打开解析设置</LinkButton>
       </Section>
     </Page>
   );

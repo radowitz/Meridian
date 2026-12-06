@@ -8,7 +8,7 @@ import { useState } from "react";
 import * as api from "./api";
 import { useStatus } from "./state";
 import type { LeakItem } from "./types";
-import { StatusTag, useApi, type StatusKind } from "./ui";
+import { StatusTag, useApi, type StatusKind, Tip } from "./ui";
 
 /**
  * Status per scope. Only the automated group can show a "configuration
@@ -50,21 +50,43 @@ function EndpointAccessLine({ leak }: { leak?: unknown }) {
   const text = endpointAccessText(v);
   if (!text) return null;
   return (
-    <p className="endpoint-access" data-testid="leak-endpoint-access" title={endpointAccessTitle(v)}>
-      局域网到隧道端点：{text}
-    </p>
+    <Tip title={endpointAccessTitle(v)}>
+      <p className="endpoint-access" data-testid="leak-endpoint-access" tabIndex={0}>
+        局域网到隧道端点：{text}
+      </p>
+    </Tip>
   );
 }
 
-export function LeakStatusLine() {
+/** `pill`: the satellite capsule next to the top island (one short word, the reason in its title). */
+export function LeakStatusLine({ pill }: { pill?: boolean } = {}) {
   const { state, items, ok, reason } = useLeakStatus();
   const [open, setOpen] = useState(false);
+  // The satellite says when the last check could not be read (an older answer is not shown as current).
+  if (pill && state.error) {
+    return (
+      // A tap reads it again (and the reason shows on hover or tap).
+      <Tip title={`防泄露核对读取失败：${state.error.message}。点一下重新读取。`}>
+        <button type="button" className="sat-pill is-warn" data-testid="leak-pill" onClick={() => void state.reload()}>
+          <span className="sat-dot" aria-hidden="true" />
+          防泄露未知
+        </button>
+      </Tip>
+    );
+  }
   if (!state.data) return null;
   return (
     <>
-      <button type="button" className="ov-fact leak-status-line" data-testid="leak-status-line" data-ok={ok} onClick={() => setOpen(true)}>
-        <span className="ov-label">防泄露</span> <StatusTag kind={ok ? "ok" : "failed"}>{ok ? "正常" : `异常（${reason}）`}</StatusTag>
-      </button>
+      {pill ? (
+        <button type="button" className={`sat-pill${ok ? "" : " is-bad"}`} data-testid="leak-pill" data-ok={ok} title={ok ? "防泄露核对通过" : `防泄露异常：${reason}`} onClick={() => setOpen(true)}>
+          <span className="sat-dot" aria-hidden="true" />
+          {ok ? "防泄露正常" : "防泄露异常"}
+        </button>
+      ) : (
+        <button type="button" className="ov-fact leak-status-line" data-testid="leak-status-line" data-ok={ok} onClick={() => setOpen(true)}>
+          <span className="ov-label">防泄露</span> <StatusTag kind={ok ? "ok" : "failed"}>{ok ? "正常" : `异常（${reason}）`}</StatusTag>
+        </button>
+      )}
       <Drawer open={open} onClose={() => setOpen(false)} title="防泄露" width={480} destroyOnHidden>
         <EndpointAccessLine leak={state.data} />
         <ul className="leak-status-list" data-testid="leak-status-items">

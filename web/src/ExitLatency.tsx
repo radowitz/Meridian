@@ -72,7 +72,7 @@ export function latencySummary(rows: ExitLatencyRow[]): string {
 export function ExitLatencyPanel({onData}:{onData?:(rows:ExitLatencyRow[])=>void}) {
  const {view,busy,error,refresh}=useExitLatency();
  useEffect(()=>{if(view.data)onData?.(view.data.rows);},[view.data,onData]);
- return <Fold title="网关 → 各出口延迟" summary={view.data?latencySummary(view.data.rows):undefined} extra={<Button size="small" loading={busy} disabled={view.data?.available===false} onClick={()=>void refresh()}>测量延迟</Button>}>
+ return <Fold title="网关 → 各出口延迟" summary={view.data?.available===false?"需升级宿主代理才能测量":view.data?latencySummary(view.data.rows):undefined} extra={<Button size="small" loading={busy} disabled={view.data?.available===false} onClick={()=>void refresh()}>测量延迟</Button>}>
   <Note mode="popover" label="延迟测量说明">从本地网关经当前隧道到出口解析服务的 TCP 握手往返时间，每轮最多 3 次取平均；不含上游 DNS 查询或网站响应时间。只测连通性，不参与自动切换。</Note>
   <ApiErrorAlert error={error ?? view.error} />
   {view.data?.available===false?<Typography.Text type="secondary">需升级宿主代理以测量延迟。</Typography.Text>:null}

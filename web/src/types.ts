@@ -131,6 +131,8 @@ export interface Link {
   mesh_routes?: string[];
   /** Relay ↔ IX hub only: the relay dials the IX's endpoint_v4 instead of ingress_v4. */
   dial_egress?: boolean;
+  /** The dialer reaches the listener at its endpoint_v6 (the UDP leg IPv4 first when sharing relays, the WSS leg always IPv6). */
+  dial_v6?: boolean;
 }
 
 export interface Rule {
@@ -809,6 +811,8 @@ export interface PanelStatus {
   jobs: { lists: StatusJob; unlock: StatusJob; mesh: StatusJob };
   /** A previous snapshot exists, so a rollback has something to go back to. */
   previous_available?: boolean;
+  /** The snapshot a rollback restores (absent when unknown or none). */
+  previous?: { version: number; created_at?: string };
   /** Every managed node's own install state (absent from older panels). */
   nodes?: NodeInstallState[];
   pending_nodes?: number;
@@ -1224,6 +1228,8 @@ export interface ConnectionTest {
   safe_to_retry?: boolean;
   /** Management channel the test used (absent: direct). */
   channel?: ChannelMode;
+  /** The test went over the fallback channel (the first one could not be reached). */
+  fallback?: boolean;
   os?: string;
   kernel?: string;
   arch?: string;
@@ -1246,6 +1252,8 @@ export interface ManagementChannel {
   port?: number;
   /** jump: the managed relay's server. */
   via_server_id?: string;
+  /** Tried only when this channel cannot be reached at all (one level). */
+  fallback?: ManagementChannel;
 }
 
 export interface ServerView {
@@ -2045,6 +2053,11 @@ export interface SharingRelay {
   probe?: { at?: string; kbps?: number; loss_pct?: number; ok?: boolean; bytes_today: number };
   /** The download speed tests' QoS verdict and last valid test (absent: the record predates them). */
   speed?: RelaySpeed;
+  /** The address family the leg in use dials (absent: an older record). */
+  outer?: "v4" | "v6";
+  /** A dual leg (经 IPv6 拨号 with both endpoints): its last switch and why. */
+  outer_since?: string;
+  outer_reason?: string;
 }
 
 export interface RelaySpeed {

@@ -14,7 +14,8 @@
 .ucell { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
 .ucell-unlocked { color: var(--m-ok); font-weight: 500; }
 .ucell-blocked { color: var(--m-bad); }
-.ucell-local, .ucell-unverified { color: var(--m-warn); }
+.ucell-local { color: var(--m-warn); }
+.ucell-unverified { color: var(--m-text-2); }
 .ucell-untested { color: var(--m-text-2); }
 .ucell[tabindex]:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 2px; border-radius: 2px; }
 .ucell-region { font-size: 11px; color: var(--m-text-2); font-family: var(--m-mono, ui-monospace, monospace); }
@@ -37,3 +38,7 @@
 .help-section p { margin: 0; line-height: 1.6; }
 .help-page-details .page-help-item { margin-top: 10px; }
 .help-page-details .page-help-title { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
+.help-guide-scrim { position: fixed; inset: 0; z-index: 899; background: var(--m-backdrop); }
+/* The service name stays put while the exits scroll sideways (which row the 采用 belongs to stays visible). */
+.unlock-table th[scope="row"], .unlock-table thead th:first-child { position: sticky; left: 0; z-index: 2; background: var(--m-surface); box-shadow: 1px 0 0 var(--m-line); }
+.unlock-table thead th:first-child { z-index: 3; }

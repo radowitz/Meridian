@@ -565,13 +565,25 @@ func gatewayWGOuter(t model.Topology, tunnels []Tunnel) ([]wgOuter, []wgNoEndpoi
 			}
 			o.Oif = "lo"
 		}
-		key := fmt.Sprintf("%s|%s|%d", o.Oif, o.Addr, o.Port)
-		if i, ok := at[key]; ok {
-			out[i].Ifaces = append(out[i].Ifaces, ifc)
-			continue
+		outs := []wgOuter{o}
+		if tun.DualV6 {
+			// IPv4 first, the listener's IPv6 while IPv4 does not answer
+			// (the failover controller switches): both are its outer packets.
+			if a6, err := netip.ParseAddr(tun.Listener().EndpointV6); err == nil {
+				o6 := o
+				o6.Ifaces, o6.Addr = []string{ifc}, a6
+				outs = append(outs, o6)
+			}
 		}
-		at[key] = len(out)
-		out = append(out, o)
+		for _, o := range outs {
+			key := fmt.Sprintf("%s|%s|%d", o.Oif, o.Addr, o.Port)
+			if i, ok := at[key]; ok {
+				out[i].Ifaces = append(out[i].Ifaces, ifc)
+				continue
+			}
+			at[key] = len(out)
+			out = append(out, o)
+		}
 	}
 	return out, none
 }

@@ -3,18 +3,17 @@
 // domestic relays, tunnels (only abnormal ones), remote access. Every fact
 // is real data or an explicit unknown; unknown never reads as normal.
 
-import { Typography } from "antd";
-import type { ReactNode } from "react";
-import type { Carrying, LinkLogAnswer, RegionGroupView, RegionGroupsView, Sharing, SharingRelay } from "./types";
+import { Button, Space, Typography } from "antd";
+import { useEffect, type ReactNode } from "react";
+import type { LinkLogAnswer, RegionGroupView, RegionGroupsView, Sharing, SharingRelay } from "./types";
 import { ExitLatencyValue, useExitLatency } from "./ExitLatency";
 import { useHubAutoRead } from "./hub_read";
 import { inactiveObjects, isCurrent } from "./link_scope";
 import * as api from "./api";
-import { ACTUAL_CODE, CarryingLine, actualTag } from "./status_words";
-import { RELAY_STATUS, SpeedLine } from "./RelaySharing";
-import { LeakStatusLine } from "./leak_status";
+import { ACTUAL_CODE, actualTag } from "./status_words";
+import { SpeedLine, relayStatusView } from "./RelaySharing";
 import TrafficChart from "./TrafficChart";
-import { href, useStatus, useTopologyDoc, type InstallState } from "./state";
+import { href, useStatus, useTopologyDoc } from "./state";
 import {
   ApiErrorAlert,
   EllipsisText,
@@ -31,12 +30,19 @@ import {
   useApi,
   type ApiState,
   PROBLEM,
+  Fold, Tip,
 } from "./ui";
 
 /** Tile body for one API: skeleton text, error or the content. */
 function TileData<T>({ state, children }: { state: ApiState<T>; children: (d: T) => ReactNode }) {
   if (state.data === undefined) {
-    if (state.error) return <Typography.Text type="danger">{errorTitle(state.error)}</Typography.Text>;
+    if (state.error)
+      return (
+        <Space size={8} wrap>
+          <Typography.Text type="danger">{errorTitle(state.error)}</Typography.Text>
+          <Button size="small" onClick={() => void state.reload()}>重试</Button>
+        </Space>
+      );
     return <Typography.Text type="secondary">读取中…</Typography.Text>;
   }
   return <>{children(state.data)}</>;
@@ -81,38 +87,7 @@ function GroupActualCell({ g, nodeName }: { g: RegionGroupView; nodeName: (id: s
   );
 }
 
-function installText(i: InstallState): { kind: Parameters<typeof StatusTag>[0]["kind"]; label: string } {
-  switch (i.kind) {
-    case "in_sync":
-      return { kind: "ok", label: `已同步 v${i.version}` };
-    case "changed":
-      return { kind: "attention", label: i.appliedOnly ? "已应用，未安装" : "有改动未安装" };
-    case "not_installed":
-      return { kind: "neutral", label: "未安装" };
-    case "error":
-      return { kind: "failed", label: "无法编译" };
-    case "loading":
-      return { kind: "neutral", label: "读取中" };
-    default:
-      return { kind: "unverified", label: "未知" };
-  }
-}
 
-/** 当前路径: 主链路 or 备用枢纽 from the gateway's report; unknown says so. */
-function PathFact({ c }: { c?: Carrying }) {
-  if (!c) return <Typography.Text type="secondary">读取中</Typography.Text>;
-  const s = c.sharing;
-  if (s?.known && s.path) {
-    return (
-      <span data-testid="sharing-path">
-        {s.path === "backup" ? <StatusTag kind="attention">备用枢纽 {s.backup?.name ?? s.backup_group?.name ?? ""}</StatusTag> : "主链路"}
-      </span>
-    );
-  }
-  if (c.mode === "dual") return <CarryingLine c={c} />;
-  if (!c.known && c.source === "gateway") return <StatusTag kind="unverified">未知</StatusTag>;
-  return <span data-testid="sharing-path">主链路</span>;
-}
 
 /** Every group fits next to the chart; more than this links to 出口. */
 const EXIT_ROWS = 8;
@@ -124,15 +99,22 @@ function attentionFirst(groups: RegionGroupView[]): RegionGroupView[] {
   return groups.map((g, i) => ({ g, i })).sort((a, b) => bad(a.g) - bad(b.g) || a.i - b.i).map((x) => x.g);
 }
 
+/** A relay's share of new connections (per mille): small shares keep a decimal, never "0%". */
+function shareText(w: number) {
+  return w < 100 ? `${(w / 10).toFixed(1)}%` : `${Math.round(w / 10)}%`;
+}
+
 function RelayCard({ s }: { s: Sharing }) {
   if (!s.known) return <StatusTag kind="unverified">中继状态未知</StatusTag>;
   const row = (r: SharingRelay) => {
-    const st = RELAY_STATUS[r.status] ?? RELAY_STATUS.unknown;
+    const st = relayStatusView(r, s.relays);
     return (
       <li key={r.id} data-testid={`ov-relay-${r.id}`}>
         <EllipsisText text={r.name} />
         <span>
-          {PROBLEM.has(st.kind) ? <StatusTag kind={st.kind}>{st.label}</StatusTag> : null} <SpeedLine sp={r.speed} />
+          {PROBLEM.has(st.kind) ? <StatusTag kind={st.kind}>{st.label}</StatusTag> : null}
+          {r.weight > 0 ? <span className="muted">{`份额 ${shareText(r.weight)} · `}</span> : null}
+          <SpeedLine sp={r.speed} />
         </span>
       </li>
     );
@@ -160,12 +142,14 @@ function RelayCard({ s }: { s: Sharing }) {
   return (
     <ul className="ov-list" data-testid="relay-sharing">
       {s.relays.map((r) => {
-        const st = RELAY_STATUS[r.status] ?? RELAY_STATUS.unknown;
+        const st = relayStatusView(r, s.relays);
         return (
           <li key={r.id} data-testid={`ov-relay-${r.id}`}>
             <EllipsisText text={r.name} />
             <span>
-              {PROBLEM.has(st.kind) ? <StatusTag kind={st.kind}>{st.label}</StatusTag> : null} <SpeedLine sp={r.speed} />
+              {PROBLEM.has(st.kind) ? <StatusTag kind={st.kind}>{st.label}</StatusTag> : null}
+              {r.weight > 0 ? <span className="muted">{`份额 ${shareText(r.weight)} · `}</span> : null}
+              <SpeedLine sp={r.speed} />
             </span>
           </li>
         );
@@ -192,8 +176,12 @@ function TunnelCard({ d, inactive }: { d: LinkLogAnswer; inactive: string[] }) {
   const history = new Set([...sum.abnormal, ...sum.unknown].filter((o) => !isCurrent(o, inactive)).map((o) => `${o.kind}|${o.id}`)).size;
   if (bad.length === 0) {
     return (
-      <span data-testid="ov-tunnels" data-state="ok">
-        全部正常 · {sum.objects - history} 条
+      <span data-testid="ov-tunnels" data-state="ok" className="ov-status-value">
+        <StatusTag kind="ok">全部正常</StatusTag>
+        <span className="ov-status-count">
+          <span className="sr-only"> · </span>
+          {sum.objects - history} 条
+        </span>
       </span>
     );
   }
@@ -227,11 +215,28 @@ export default function OverviewPage() {
   const creds = useApi(() => api.listCredentials(), []);
   const groups = useApi(() => api.listGroups(), []);
   const remote = useApi(() => api.getRemoteAccess(), []);
+  // Who is online changes: read it again every minute while the page is visible.
+  useEffect(() => {
+    const iv = setInterval(() => {
+      if (!document.hidden) void remote.reload();
+    }, 60_000);
+    const back = () => {
+      if (!document.hidden) void remote.reload();
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      clearInterval(iv);
+      document.removeEventListener("visibilitychange", back);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const unlock = useApi(() => api.getUnlockJobs(), []);
   const upstream = useApi(() => api.getUpstream(), []);
   const tunnels = useApi(() => api.getLinkLogCurrent(), []);
   const linkView = useApi(() => api.getLinkLog(), []);
   const latency = useExitLatency();
+  // 测延迟 runs on the gateway: offered only while the host channel answers.
+  const hostOk = !!useStatus().status?.agent.ok;
   const latencies = new Map((latency.view.data?.rows ?? []).map((r) => [r.exit_id, r]));
   // The exits card shows what the hub reports: read it once if the last read is old.
   useHubAutoRead(groups.data, () => {
@@ -363,25 +368,34 @@ export default function OverviewPage() {
     </>
   );
 
-  const inst = installText(install);
-
   return (
     <Page title="概览">
-      <div className="overview-status" data-testid="overview-status">
-        <span className="ov-fact" data-testid="ov-gateway">
-          <span className="ov-label">网关</span>
-          <StatusTag kind={inst.kind}>{inst.label}</StatusTag>
-        </span>
-        <span className="ov-fact" data-testid="ov-path">
-          <span className="ov-label">当前路径</span>
-          {upstream.error && !upstream.data ? <StatusTag kind="unverified">未知</StatusTag> : <PathFact c={upstream.data} />}
-        </span>
-        <LeakStatusLine />
-      </div>
-      {firstOpen === -1 ? null : <Section title="下一步">{nextSteps}</Section>}
+      {firstOpen === -1 ? null : steps.find((s) => s.title === "安装到网关")?.done === true ? (
+        // Installed and running: the optional rest (an idle server, a first unlock probe) folds into one line.
+        <Fold title="下一步" summary={`${steps.filter((s) => s.done !== true).length} 项可选`} testId="ov-next-fold">
+          {nextSteps}
+        </Fold>
+      ) : (
+        <Section title="下一步">{nextSteps}</Section>
+      )}
       <div className="overview-workspace">
         <TrafficChart />
-        <Tile title="出口" to={href("exits")}>
+        <Tile
+          title="出口"
+          to={href("exits")}
+          extra={
+            <Space size={12}>
+              {/* No latency read yet: measure from here (once; the gateway answers in seconds). */}
+              {latency.view.data?.available && hostOk && !latency.view.data.rows.some((r) => r.state === "ok" || r.state === "partial") ? (
+                <Button size="small" type="link" className="tile-link" loading={latency.busy} onClick={() => void latency.refresh()}>
+                  测延迟
+                </Button>
+              ) : null}
+              {latency.error ? <Typography.Text type="danger" style={{ fontSize: 12 }}>{`测延迟失败：${errorTitle(latency.error)}`}</Typography.Text> : null}
+              <Link className="tile-link" to={href("exits")}>全部 →</Link>
+            </Space>
+          }
+        >
           <TileData state={groups}>
             {(d) =>
               d.groups.length === 0 ? (
@@ -413,33 +427,40 @@ export default function OverviewPage() {
           </TileData>
         </Tile>
       </div>
-      <div className="tile-grid">
+      {/* Second row on the same two columns as the first: relays under the traffic,
+          the tunnels and remote access as two rows of one card under the exits. */}
+      <div className={`overview-workspace ov-bottom${upstream.data?.sharing ? "" : " no-relay"}`}>
         {upstream.data?.sharing ? (
           <Tile title="国内中继" to={href("exits")}>
             <RelayCard s={upstream.data.sharing} />
           </Tile>
         ) : null}
 
-        <Tile title="隧道" to={href("link-log")}>
-          <TileData state={tunnels}>{(d) => (linkView.data || linkView.error ? <TunnelCard d={d} inactive={inactiveObjects(linkView.data?.scope)} /> : <Typography.Text type="secondary">读取中…</Typography.Text>)}</TileData>
+        <Tile title="连接状态">
+          <div className="ov-status">
+            <div className="ov-status-row">
+              <Link className="ov-status-name" to={href("link-log")}>隧道</Link>
+              <TileData state={tunnels}>{(d) => (linkView.data || linkView.error ? <TunnelCard d={d} inactive={inactiveObjects(linkView.data?.scope)} /> : <Typography.Text type="secondary">读取中…</Typography.Text>)}</TileData>
+            </div>
+            {remote.data?.settings.enabled ? (
+              <div className="ov-status-row">
+                <Link className="ov-status-name" to={href("remote")}>远程接入</Link>
+                <span data-testid="ov-remote" className="ov-status-value">
+                  {remote.data.runtime?.available && !remote.error ? (
+                    <>
+                      <span className="ov-status-num">{`${remote.data.devices.filter((x) => x.runtime?.online).length} / ${remote.data.devices.length} 台在线`}</span>
+                      <span className="ov-status-sub">
+                        {remote.data.devices.filter((x) => x.runtime?.online).map((x) => x.name).join("、") || "暂无设备在线"}
+                      </span>
+                    </>
+                  ) : (
+                    <Tip title={remote.data.runtime?.reason}><Typography.Text type="secondary" tabIndex={0}>在线数未知</Typography.Text></Tip>
+                  )}
+                </span>
+              </div>
+            ) : null}
+          </div>
         </Tile>
-
-        {remote.data?.settings.enabled ? (
-          <Tile title="远程接入" to={href("remote")}>
-            <span data-testid="ov-remote">
-              {remote.data.runtime?.available ? (
-                `${remote.data.devices.filter((x) => x.runtime?.online).length} / ${remote.data.devices.length} 台在线`
-              ) : (
-                <Typography.Text type="secondary" title={remote.data.runtime?.reason}>
-                  在线数未知
-                </Typography.Text>
-              )}
-            </span>
-          </Tile>
-        ) : null}
-      </div>
-      <div className="tile-more" data-testid="overview-log-links">
-        <Link to={href("dns-log")}>解析日志</Link> · <Link to={href("conn-log")}>连接日志</Link> · <Link to={href("link-log")}>链路日志</Link>
       </div>
     </Page>
   );

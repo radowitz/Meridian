@@ -160,7 +160,7 @@ Debian 13 上请用 `docker compose`（来自 `docker-compose-v2`）。只有旧
 
 **下发前预检。** 在「部署 → 远端节点」点「生成密钥并下发」或「下发」，面板先经已固定指纹的 SSH 运行一份固定的**只读**预检脚本，列出：目标（服务器、地址、端口、固定指纹、凭据）、要做的变更（新建或替换的文件、接口、监听端口、路由、规则、nft 表、服务、软件包、会打开的转发）和与主机上已有东西的冲突（按「阻断 / 警告 / 信息」分组，每条都写了发现了什么、怎么处理）。有阻断项时「执行」按钮不可用，面板这一版**不能跳过**阻断项，也**不会替你改**别的服务（例如 Docker 的 `FORWARD DROP`）。确认后执行，面板在执行前还会在同一台主机上再预检一次，结果变了就拒绝并显示新结果。安装到网关同理：「安装前预检」经 `meridian-host` 的只读动作做同样的检查，第一次安装前必须先做。
 
-预检会拒绝的典型情况：不是支持的系统（Debian 12 / 13 x86_64、Ubuntu 20.04 aarch64 以外的发行版、版本或架构组合）、不是 root、没有 systemd；FORWARD 策略是 DROP（通常是 Docker）；接口名、监听端口（WireGuard、WSS 443、wstunnel 本地端口、解析器的隧道地址:53）、隧道地址或路由与已有的重叠；路由表、防火墙标记、`inet meridian` 已被别人用；要写的路径上有不属于 Meridian 的文件（例如另一份 `/etc/smartdns/smartdns.conf`）；主机已被另一个节点或另一个面板装过；面板没有这台主机架构的已校验 wstunnel / SmartDNS（`wstunnel_missing` / `smartdns_unavailable`，面板镜像缺文件或摘要不符时）；要跑解析器而可用内存低于预算（`memory_budget`）。完整列表、判定方法和它**不检查**的东西见 [架构](architecture.md)「下发前预检」。
+预检会拒绝的典型情况：不是支持的系统（Debian 12 / 13 x86_64 或 aarch64、Ubuntu 20.04 aarch64 以外的发行版、版本或架构组合）、不是 root、没有 systemd；FORWARD 策略是 DROP（通常是 Docker）；接口名、监听端口（WireGuard、WSS 443、wstunnel 本地端口、解析器的隧道地址:53）、隧道地址或路由与已有的重叠；路由表、防火墙标记、`inet meridian` 已被别人用；要写的路径上有不属于 Meridian 的文件（例如另一份 `/etc/smartdns/smartdns.conf`）；主机已被另一个节点或另一个面板装过；面板没有这台主机架构的已校验 wstunnel / SmartDNS（`wstunnel_missing` / `smartdns_unavailable`，面板镜像缺文件或摘要不符时）；要跑解析器而可用内存低于预算（`memory_budget`）。完整列表、判定方法和它**不检查**的东西见 [架构](architecture.md)「下发前预检」。
 
 第一次下发失败时，脚本会补偿：撤掉这次新建的文件、接口、nft 表、规则、路由和服务，恢复被替换的文件和 sysctl；装上的软件包保留并列出。撤不掉的会逐项列出，也写在服务器的 `/var/lib/meridian/node/journal`；在处理之前，下一次预检会阻止再装。遇到「上一次下发没有正常结束」（`previous_run_incomplete`）时，在部署页对这个节点点「恢复中断的下发」：面板先只读列出这次运行做过的事，你确认后按服务器上的工作目录跑同一套补偿（见第 9 节）。工作目录不在了时面板会拒绝并说明，这时才需要登录服务器按 journal 手工处理。
 
@@ -172,7 +172,7 @@ Debian 13 上请用 `docker compose`（来自 `docker-compose-v2`）。只有旧
 
 **构建镜像需要联网一次**：`docker buildx build --platform linux/amd64 -f deploy/Dockerfile …` 的 `artifacts` 阶段要访问 `deb.debian.org`（装 curl）和 `github.com` / `objects.githubusercontent.com`（下载上面四个文件），下载后核对 SHA-256，不符则构建失败。构建机连不上 GitHub 时，把四个上游文件（`wstunnel_11.1.0_linux_amd64.tar.gz`、`wstunnel_11.1.0_linux_arm64.tar.gz`、`smartdns-x86_64`、`smartdns-aarch64`，即锁文件里 URL 的最后一段）放进 `deploy/artifacts/` 再构建，同样核对摘要。部署页「面板下发的二进制」显示面板持有的副本是否通过校验。
 
-**支持的远端系统**：Debian 12 / 13（x86_64）和 Ubuntu 20.04（aarch64，内核 5.15）。缺的 wireguard-tools、nftables 会列进预检的安装计划并经 apt 安装（不装推荐包）；Ubuntu 20.04 上不会切换 iptables 的 legacy 后端，也不碰已有的 legacy 规则（两者如何共存、预检看了什么没看什么，见[架构](architecture.md)「与 iptables-legacy 共存」）。其他系统、架构和 5.6 以前的内核被拒绝并说明原因。要在本机跑出口解析器的节点，可用内存低于预算（基础余量 48 MB + SmartDNS 48 MB，有 WSS 再加 32 MB）时预检阻断，不会去掉解析器或改用别的解析器。
+**支持的远端系统**：Debian 12 / 13（x86_64 或 aarch64）和 Ubuntu 20.04（aarch64，内核 5.15）。缺的 wireguard-tools、nftables 会列进预检的安装计划并经 apt 安装（不装推荐包）；Ubuntu 20.04 上不会切换 iptables 的 legacy 后端，也不碰已有的 legacy 规则（两者如何共存、预检看了什么没看什么，见[架构](architecture.md)「与 iptables-legacy 共存」）。其他系统、架构和 5.6 以前的内核被拒绝并说明原因。要在本机跑出口解析器的节点，可用内存低于预算（基础余量 48 MB + SmartDNS 48 MB，有 WSS 再加 32 MB）时预检阻断，不会去掉解析器或改用别的解析器。
 
 以上预检、二进制下发、复核和补偿只在仓库的自动化测试里跑过（进程内 SSH 服务器、假宿主代理、带桩命令的本机沙箱、假二进制），**还没有在真实服务器上执行过**；固定版本的 wstunnel / SmartDNS 也没有在 Ubuntu 20.04 arm64 或 Debian 12 上实际运行过。
 

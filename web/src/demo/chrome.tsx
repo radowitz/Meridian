@@ -59,7 +59,10 @@ export function DemoChrome({ params }: { params: DemoParams }) {
     // Room for the bar below the page (it wraps on narrow windows); the
     // title always says it is a demo.
     const pad = () => {
-      document.body.style.paddingBottom = `${Math.max(BAR_HEIGHT, barRef.current?.offsetHeight ?? 0) + 8}px`;
+      const h = Math.max(BAR_HEIGHT, barRef.current?.offsetHeight ?? 0);
+      document.body.style.paddingBottom = `${h + 8}px`;
+      // The panel's floating dock sits above the bar (styles.css --m-demo-bar).
+      document.documentElement.style.setProperty("--m-demo-bar", `${h}px`);
     };
     pad();
     const ro = typeof ResizeObserver === "function" && barRef.current ? new ResizeObserver(pad) : null;

@@ -254,6 +254,8 @@ type Platform struct {
 var SupportedPlatforms = []Platform{
 	{OSID: "debian", Version: "12", Arch: "x86_64", Name: "Debian 12 x86_64"},
 	{OSID: "debian", Version: "13", Arch: "x86_64", Name: "Debian 13 x86_64"},
+	{OSID: "debian", Version: "12", Arch: "aarch64", Name: "Debian 12 aarch64"},
+	{OSID: "debian", Version: "13", Arch: "aarch64", Name: "Debian 13 aarch64"},
 	{OSID: "ubuntu", Version: "20.04", Arch: "aarch64", Name: "Ubuntu 20.04 aarch64"},
 }
 
@@ -1657,6 +1659,15 @@ func (e *eval) samePlannedRoute(x Route) bool {
 		if rp.Blackhole && x.Type != "" && rp.Metric == x.Metric {
 			return true
 		}
+		// On a host this install already manages, a blackhole for exactly a
+		// single address the bundle routes, at the same metric, is its own
+		// failover's doing (a hub replaces an exit's resolver route by a
+		// blackhole while neither of the exit's legs answers, e.g. a Mesh
+		// leg not up yet). Any other blackhole (another metric, a prefix)
+		// is not.
+		if !rp.Blackhole && x.Type == "blackhole" && e.out.Ownership == OwnSame && rp.Dst.IsSingleIP() && x.Dev == "lo" && !strings.Contains(" "+x.Raw+" ", " from ") && effMetric(rp.Metric, rp.Family) == effMetric(x.Metric, x.Family) {
+			return true
+		}
 		if !rp.Blackhole && x.Type == "" && rp.Dev != "" && rp.Dev == x.Dev {
 			return true
 		}
@@ -2756,4 +2767,13 @@ func alpineVersionOK(v string) bool {
 		return false
 	}
 	return maj > 3 || maj == 3 && min >= 19
+}
+
+// effMetric is a route's metric as the kernel reports it: unset is 1024
+// for IPv6 and 0 for IPv4.
+func effMetric(m, family int) int {
+	if m == 0 && family == 6 {
+		return 1024
+	}
+	return m
 }

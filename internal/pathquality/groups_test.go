@@ -161,3 +161,31 @@ func TestGroupNoSwitchWhenBackupGroupDown(t *testing.T) {
 		t.Fatalf("everything down: %+v alert %s", d, g.st.Alert)
 	}
 }
+
+// The main group's only relay stays retained after a short outage of every
+// relay (no other relay of its group can carry, so nothing releases it) —
+// the failover around it unchanged — but answering well and not throttled
+// it raises no all-relays-poor alert; it carries the whole share. (A
+// throttled one keeps its alert: qos_test.go.)
+func TestLoneRetainedRelayHealthyRaisesNoAlert(t *testing.T) {
+	c := groupConfig(t)
+	g := gsim{newSim(t, c)}
+	g.passes(10, good(30), good(50), good(60))
+	g.passes(c.Settings.DownAfterSec/PassInterval+2, down(), down(), down())
+	g.passes(c.Settings.RecoverAfterSec/PassInterval+2, good(30), good(50), good(60))
+	r := g.relay("access")
+	if r.Reason != ReasonRetained || g.d.Upstream != UpstreamMain {
+		t.Fatalf("the retained state changed: %+v %s", r, g.d.Upstream)
+	}
+	if g.st.Alert != AlertNone {
+		t.Fatalf("alert for a healthy lone relay: %s", g.st.Alert)
+	}
+	if w := w3(g.d); w[0] != 1000 {
+		t.Fatalf("weights %v", w)
+	}
+	// Not answering well, it is poor again.
+	g.pass(down(), good(50), good(60))
+	if g.st.Alert == AlertNone {
+		t.Fatalf("no alert for a lone relay that stopped answering: %+v", g.relay("access"))
+	}
+}

@@ -51,6 +51,9 @@ var ErrHostAgentFailed = errors.New("宿主执行通道不可用，已停止，�
 // snapshot to go back to.
 var ErrNoPrevious = errors.New("没有可回滚的上一份配置")
 
+// ErrPreviousChanged: the previous snapshot is not the one the rollback was confirmed for.
+var ErrPreviousChanged = errors.New("上一份已不是确认时的版本（可能在别的页面回滚过）；刷新后看清要回到哪个版本再回滚。什么都没有改")
+
 const manifestSchema = 1
 
 // ManagedFile is one host file Meridian owns.

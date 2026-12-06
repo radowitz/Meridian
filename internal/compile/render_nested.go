@@ -677,6 +677,31 @@ func refreshTunnels(n model.Node, tunnels []Tunnel) []Tunnel {
 	return out
 }
 
+// rebindTunnels are the UDP tunnels n dials from behind a NAT it does not
+// control (nat_dial_out). When such a node's public address changes, the
+// NAT in front of it may keep translating the tunnel's flow to the old
+// address as long as packets keep coming (every keepalive refreshes the
+// stale entry): the peer never hears from it again. A new source port is a
+// new flow, mapped afresh.
+func rebindTunnels(n model.Node, tunnels []Tunnel) []Tunnel {
+	if !n.NatDialOut || n.OS == model.OSAlpine {
+		// (Alpine: no timer there, validate.checkNodeOS.)
+		return nil
+	}
+	var out []Tunnel
+	for _, tun := range tunnels {
+		if tun.Mode == "udp" && tun.Dialer().ID == n.ID && !tun.MeshLeg() {
+			out = append(out, tun)
+		}
+	}
+	return out
+}
+
+// endpointRefresh: n gets the endpoint refresh timer.
+func endpointRefresh(n model.Node, tunnels []Tunnel) bool {
+	return len(refreshTunnels(n, tunnels)) > 0 || len(rebindTunnels(n, tunnels)) > 0
+}
+
 // dialHost is the DNS name the dialer of tun targets ("" for an address).
 func dialHost(tun Tunnel) string {
 	if tun.MeshLeg() {
@@ -715,6 +740,33 @@ func renderEndpointRefresh(n model.Node, tunnels []Tunnel) string {
   fi
 }
 `)
+	if rb := rebindTunnels(n, tunnels); len(rb) > 0 {
+		// Each of these interfaces has the one peer it dials, and nothing
+		// dials this node: a new listen port only changes the source port.
+		sb.WriteString(`# This node dials out from behind a NAT: a peer silent for as long also gets
+# a new source port (a new flow through the NAT, mapped to the current
+# public address; the old flow may stay mapped to a previous one).
+rebind() {
+  local iface="$1" pub="$2" hs now old new
+  ip link show "$iface" >/dev/null 2>&1 || return 0
+  hs=$(wg show "$iface" latest-handshakes 2>/dev/null | awk -v k="$pub" '$1==k {print $2}')
+  # Not this peer (yet): an install is replacing it; leave the port alone.
+  case "$hs" in ''|*[!0-9]*) return 0 ;; esac
+  now=$(date +%s)
+  if [ "$hs" -ne 0 ] && [ $((now-hs)) -le "$STALE" ]; then return 0; fi
+  old=$(wg show "$iface" listen-port 2>/dev/null)
+  if timeout 20 wg set "$iface" listen-port 0; then
+    new=$(wg show "$iface" listen-port 2>/dev/null)
+    echo "meridian-endpoint-refresh: $iface silent; source port $old -> $new"
+  else
+    echo "meridian-endpoint-refresh: $iface silent; the source port could not be changed" >&2
+  fi
+}
+`)
+		for _, tun := range rb {
+			fmt.Fprintf(&sb, "rebind %s %s\n", shQuote(tun.Iface()), shQuote(pubkey(tun.Listener())))
+		}
+	}
 	for _, tun := range refreshTunnels(n, tunnels) {
 		fmt.Fprintf(&sb, "refresh %s %s %s\n", shQuote(tun.Iface()), shQuote(pubkey(tun.Listener())), shQuote(fmt.Sprintf("%s:%d", dialHost(tun), tun.WGPort)))
 	}

@@ -23,7 +23,11 @@ describe("usage guide", () => {
       const page = screen.getByTestId("page");
       // No description, no 「说明」 toggle in the page header, no visible moved explanation.
       expect(page.querySelector(".page-header-desc, [data-testid='page-help'] button")).toBeNull();
-      expect(within(page.querySelector(".page-header")!).queryByRole("button", { name: /说明/ })).toBeNull();
+      // (The shell's 使用说明 button sits in the title row's tools, outside the page's own actions.)
+      const own = page.querySelector<HTMLElement>(".page-header-text");
+      expect(within(own!).queryByRole("button", { name: /说明/ })).toBeNull();
+      const actions = page.querySelector<HTMLElement>(".page-header-extra");
+      if (actions) expect(within(actions).queryByRole("button", { name: /说明/ })).toBeNull();
       expect(screen.getByTestId("page-help")).not.toBeVisible();
       const btn = screen.getByRole("button", { name: "使用说明" });
       expect(btn.querySelector("svg")).not.toBeNull();

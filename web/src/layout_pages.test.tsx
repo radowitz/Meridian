@@ -54,15 +54,15 @@ describe("rules page with 165 rules", () => {
     expect(table.querySelector(".ant-pagination")).not.toBeNull();
     expect(table).toHaveTextContent("共 165 条");
 
-    // Page 2 starts at the 51st rule, numbered 51 (not 1).
+    // Page 2 starts at the 21st rule, numbered 21 (not 1).
     fireEvent.click(table.querySelector(".ant-pagination-item-2")!);
-    const r051 = await screen.findByTestId("rule-row-r051");
-    expect(screen.getByTestId("rule-pos-r051")).toHaveTextContent(/^51$/);
+    const r021 = await screen.findByTestId("rule-row-r021");
+    expect(screen.getByTestId("rule-pos-r021")).toHaveTextContent(/^21$/);
     expect(screen.queryByTestId("rule-row-r001")).toBeNull();
 
-    // Moving the first row of page 2 up puts it at 50, on page 1, and the table follows it.
-    fireEvent.click(within(r051).getByRole("button", { name: `提前 ${rule(51).name}` }));
-    await waitFor(() => expect(screen.getByTestId("rule-pos-r051")).toHaveTextContent(/^50$/));
+    // Moving the first row of page 2 up puts it at 20, on page 1, and the table follows it.
+    fireEvent.click(within(r021).getByRole("button", { name: `提前 ${rule(21).name}` }));
+    await waitFor(() => expect(screen.getByTestId("rule-pos-r021")).toHaveTextContent(/^20$/));
     expect(screen.getByTestId("rule-row-r001")).toBeInTheDocument();
   });
 
@@ -78,7 +78,7 @@ describe("rules page with 165 rules", () => {
     await userEvent.type(box, "120");
     await userEvent.click(within(dlg).getByRole("button", { name: /移\s*动/ }));
     await waitFor(() => expect(screen.getByTestId("rule-pos-r001")).toHaveTextContent(/^120$/));
-    // Page 3 (positions 101–150) is shown: r102 moved up to 101; r101 (now 100) is on page 2.
+    // Page 6 (positions 101–120) is shown: r102 moved up to 101; r101 (now 100) is on page 5.
     expect(screen.queryByTestId("rule-row-r002")).toBeNull();
     expect(screen.getByTestId("rule-pos-r102")).toHaveTextContent(/^101$/);
     expect(screen.queryByTestId("rule-row-r101")).toBeNull();

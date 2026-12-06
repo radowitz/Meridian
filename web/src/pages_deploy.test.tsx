@@ -203,7 +203,7 @@ describe("deploy", () => {
     await userEvent.click(rb);
     await confirmModal("回滚");
     await waitFor(() => expect(api.find("POST /api/rollback")).toHaveLength(1));
-    expect(api.find("POST /api/rollback")[0].body).toEqual({ install: true });
+    expect(api.find("POST /api/rollback")[0].body).toEqual({ install: true, expect_previous: 2 });
   });
 
   it("uses snapshot-only rollback when nothing is installed and blocks install while the topology does not compile", async () => {
@@ -230,7 +230,7 @@ describe("deploy", () => {
     await userEvent.click(rb);
     await confirmModal("回滚");
     await waitFor(() => expect(api.find("POST /api/rollback")).toHaveLength(1));
-    expect(api.find("POST /api/rollback")[0].body).toEqual({ snapshot_only: true });
+    expect(api.find("POST /api/rollback")[0].body).toEqual({ snapshot_only: true, expect_previous: 2 });
   });
 });
 

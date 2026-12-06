@@ -1,25 +1,21 @@
-import { AutoDeployProvider } from "./AutoDeployProgress";
+import { IslandFactContext, islandFactFor, nextIslandFact, type IslandFact } from "./island";
+import { AutoDeployProvider, useOptionalAutoDeployProgress } from "./AutoDeployProgress";
+import { DOCK_ICONS, LineIcon, LiquidDock, type DockItem } from "./glass/LiquidDock";
 // Application shell: theme, panel token gate, sidebar + top bar, hash routes.
 
 import {
-  ApartmentOutlined,
   BranchesOutlined,
   CloudOutlined,
   CloudServerOutlined,
   CompassOutlined,
-  DashboardOutlined,
-  DeploymentUnitOutlined,
+  CloudUploadOutlined,
   FileSearchOutlined,
-  GlobalOutlined,
   HistoryOutlined,
   KeyOutlined,
   LockOutlined,
   UserOutlined,
-  MenuFoldOutlined,
-  MenuOutlined,
-  MenuUnfoldOutlined,
+  AppstoreOutlined,
   MoonOutlined,
-  ProfileOutlined,
   SunOutlined,
   UnorderedListOutlined,
   WifiOutlined,
@@ -31,12 +27,9 @@ import {
   App as AntApp,
   Button,
   ConfigProvider,
-  Drawer,
   Dropdown,
   Form,
-  Grid,
   Input,
-  Layout,
   Menu,
   Modal,
   Result,
@@ -66,13 +59,15 @@ import * as api from "./api";
 import { PanelUpdate } from "./PanelUpdate";
 import { RouteOverride, RouterProvider, StatusProvider, TopologyProvider, href, parseHash, useRouter, useStatus, type Route } from "./state";
 import { HelpGuide, HelpIcon } from "./HelpGuide";
-import { HelpSlotContext, formatAbsolute } from "./ui";
+import { HelpSlotContext, formatAbsolute, formatRelative, Tip } from "./ui";
+import { LeakStatusLine } from "./leak_status";
+import type { Carrying } from "./types";
 import { Logo } from "./Logo";
 import { themeConfig } from "./theme";
 import { wizardEvents } from "./wizard_events";
 // The shell imports only ui_base (not ui.tsx): the table, dialog and pagination
 // code every page shares stays out of the entry chunk (web/README.md「首屏与拆包」).
-import { ApiErrorAlert, CommandBlock, Link, PendingInstallIndicator, StatusTag, errorTitle } from "./ui_base";
+import { ApiErrorAlert, CommandBlock, Link, PendingInstallIndicator, errorTitle } from "./ui_base";
 
 // ==================================================================== theme ===
 
@@ -151,13 +146,13 @@ interface RouteGroup {
 
 /** The information architecture. Keys are the first hash segment. */
 export const NAV: RouteGroup[] = [
-  { label: null, routes: [route("", "概览", <DashboardOutlined />, () => import("./OverviewPage"))] },
+  { label: null, routes: [route("", "概览", <LineIcon d={DOCK_ICONS.overview} />, () => import("./OverviewPage"))] },
   {
     // Everything that decides where traffic goes, the resolution settings included.
     label: "网络",
     routes: [
-      route("topology", "拓扑", <ApartmentOutlined />, () => import("./TopologyPage")),
-      route("exits", "出口", <GlobalOutlined />, () => import("./ExitsPage")),
+      route("topology", "拓扑", <LineIcon d={DOCK_ICONS.topology} />, () => import("./TopologyPage")),
+      route("exits", "出口", <LineIcon d={DOCK_ICONS.exits} />, () => import("./ExitsPage")),
       route("rules", "分流规则", <BranchesOutlined />, () => import("./RulesPage")),
       // A bare `#dns` (the old anchor of the resolution section on the lists page) parses to the page "dns".
       route("dns", "解析设置", <CompassOutlined />, () => import("./DNSView")),
@@ -167,10 +162,10 @@ export const NAV: RouteGroup[] = [
   {
     label: "运维",
     routes: [
-      route("conn-log", "连接日志", <ProfileOutlined />, () => import("./ConnectionLogsPage")),
+      route("conn-log", "连接日志", <LineIcon d={DOCK_ICONS.logs} />, () => import("./ConnectionLogsPage")),
       route("dns-log", "解析日志", <FileSearchOutlined />, () => import("./DNSLogsPage")),
       route("link-log", "链路日志", <HistoryOutlined />, () => import("./LinkLogsPage")),
-      route("deploy", "部署", <DeploymentUnitOutlined />, () => import("./DeployPage")),
+      route("deploy", "部署", <CloudUploadOutlined />, () => import("./DeployPage")),
       route("unlock", "解锁", <PlayCircleOutlined />, () => import("./UnlockPage")),
     ],
   },
@@ -199,77 +194,31 @@ function rawHash(r: Route) {
 const ROUTES = new Map(NAV.flatMap((g) => g.routes).map((r) => [r.key, r]));
 const PAGE_SHORTCUTS = NAV.flatMap(group => group.routes.map(page => ({ page, group: group.label })));
 
-function PageSearch({ active }: { active: string }) {
-  const { navigate } = useRouter();
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [cursor, setCursor] = useState(0);
-  const results = PAGE_SHORTCUTS.filter(({ page, group }) =>
-    `${page.label} ${page.key || "overview"} ${group ?? ""} ${tabGroupOf(page.key)?.title ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()),
-  );
-  const show = useCallback(() => {
-    setQuery("");
-    setCursor(0);
-    setOpen(true);
-  }, []);
-  useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        if (!event.repeat) show();
-      }
-    };
-    window.addEventListener("keydown", shortcut);
-    return () => window.removeEventListener("keydown", shortcut);
-  }, [show]);
-  const go = (key: string) => {
-    setOpen(false);
-    navigate(href(key));
-  };
-  return <>
-    <Button className="page-search-trigger" icon={<SearchOutlined />} aria-label="快速跳转" onClick={show}>
-      <span className="page-search-label">快速跳转</span><kbd>⌘/Ctrl K</kbd>
-    </Button>
-    <Modal open={open} title="快速跳转" onCancel={() => setOpen(false)} footer={null} width={520} destroyOnHidden
-      afterOpenChange={visible => { if (visible) document.getElementById("meridian-page-search")?.focus(); }}>
-      <Input id="meridian-page-search" prefix={<SearchOutlined />} value={query} aria-label="搜索页面"
-        placeholder="搜索页面，例如出口、部署"
-        onChange={event => { setQuery(event.target.value); setCursor(0); }}
-        onKeyDown={event => {
-          if (!results.length) return;
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            const delta = event.key === "ArrowDown" ? 1 : -1;
-            const index = (cursor + delta + results.length) % results.length;
-            setCursor(index);
-            document.getElementById(`page-search-result-${index}`)?.scrollIntoView?.({ block: "nearest" });
-          } else if (event.key === "Enter") {
-            event.preventDefault();
-            go(results[cursor].page.key);
-          }
-        }} />
-      <ul className="page-search-results">
-        {results.map(({ page, group }, index) => <li key={page.key}>
-          <button id={`page-search-result-${index}`} type="button" className={index === cursor ? "page-search-selected" : undefined}
-            aria-current={page.key === active ? "page" : undefined} onClick={() => go(page.key)}>
-            {page.icon}<span>{page.label}</span><small>{group}</small>
-          </button>
-        </li>)}
-      </ul>
-      {results.length === 0 ? <Typography.Text type="secondary">没有匹配的页面</Typography.Text> : null}
-    </Modal>
-  </>;
+/** Pages matching a query (name, key, group), for the command palette. */
+function searchPages(query: string) {
+  const q = query.trim().toLowerCase();
+  return PAGE_SHORTCUTS.filter(({ page, group }) => `${page.label} ${page.key || "overview"} ${group ?? ""} ${tabGroupOf(page.key)?.title ?? ""}`.toLowerCase().includes(q));
 }
 
 /** Removed pages: their old addresses open the overview (service groups: the rules, which now target region groups). */
 export const REDIRECTS: Record<string, string> = { leak: "", acceptance: "", "service-groups": "rules" };
 
-function menuItems(): MenuProps["items"] {
+/** `pendingDeploy`: the 部署 entry carries the same dot as 全部 (what the dot is about). */
+function menuItems(pendingDeploy = false): MenuProps["items"] {
   return NAV.map((g, i) => {
     // A tab group has one entry: its first tab, named after the group.
     const children = g.routes
       .filter((r) => menuKeyOf(r.key) === r.key)
-      .map((r) => ({ key: r.key || "overview", icon: r.icon, label: <a href={href(r.key)} onClick={(e) => e.preventDefault()}>{tabGroupOf(r.key)?.title ?? r.label}</a> }));
+      .map((r) => ({
+        key: r.key || "overview",
+        icon: r.icon,
+        label: (
+          <a href={href(r.key)} onClick={(e) => e.preventDefault()}>
+            {tabGroupOf(r.key)?.title ?? r.label}
+            {pendingDeploy && r.key === "deploy" ? <span className="menu-dot" aria-hidden="true" title="有改动待部署" /> : null}
+          </a>
+        ),
+      }));
     if (!g.label) return children[0];
     return { type: "group" as const, key: `g${i}`, label: g.label, children };
   });
@@ -360,17 +309,41 @@ function TokenScreen({ onUnlocked, error }: { onUnlocked: () => void; error: api
   // An administrator password exists: log in with it; the token stays a fallback.
   const [admin, setAdmin] = useState(false);
   const [useToken, setUseToken] = useState(false);
+  // Which form applies is known only after the setup status: until then no field (it would switch under the typing).
+  const [known, setKnown] = useState(false);
+  const shown = useRef(false);
   useEffect(() => {
     let live = true;
     api.getSetupStatus().then(
-      (s) => live && setAdmin(Boolean(s && s.admin)),
-      () => undefined,
+      (s) => {
+        // Late (after the form was shown): do not switch the form under the typing.
+        if (!live || shown.current) return;
+        setAdmin(Boolean(s && s.admin));
+        setKnown(true);
+      },
+      () => live && setKnown(true),
     );
+    // A hanging answer must not keep the form away: after 4 s show the password form (口令 stays one tap away).
+    const t = window.setTimeout(() => {
+      if (!live) return;
+      shown.current = true;
+      setKnown((k) => {
+        if (!k) setAdmin(true);
+        return true;
+      });
+    }, 4000);
     return () => {
       live = false;
+      window.clearTimeout(t);
     };
   }, []);
   const passwordMode = admin && !useToken;
+  if (!known)
+    return (
+      <GateCard subtitle="正在读取登录方式…">
+        <Skeleton active title={false} paragraph={{ rows: 2 }} />
+      </GateCard>
+    );
   return (
     <GateCard subtitle={passwordMode ? "管理员登录（只存在本标签页，关闭即清除）" : "输入面板口令（只存在本标签页，关闭即清除）"}>
       {err ? <ApiErrorAlert error={err} /> : null}
@@ -562,54 +535,114 @@ export function PageSlot({ page, component: Page }: { page: string; component: C
 
 // ================================================================== top bar ===
 
-function GlobalStatus() {
-  const { status, statusError, jobs } = useStatus();
+/** The carrying path in a few words, for the island (主链路 · hk10 / 备用 · hk5). */
+function carryingWords(c: Carrying | undefined, failed: boolean): string {
+  if (failed) return "未知";
+  if (!c) return "读取中";
+  const s = c.sharing;
+  if (s?.known && s.path === "backup") return `备用 · ${s.backup?.name ?? s.backup_group?.name ?? "枢纽"}`;
+  // Hub failover without relay sharing: the gateway's record says which hub carries.
+  if (c.known && (c.tier === "backup" || c.path === "backup")) return `备用 · ${c.hub_name ?? "枢纽"}`;
+  if (!c.known && c.source === "gateway") return "未知";
+  return c.known && c.hub_name ? `主链路 · ${c.hub_name}` : "主链路";
+}
+
+/** The carrying path, read with the status poll's rhythm (20 s). */
+function useCarrying(): [Carrying | undefined, boolean] {
+  const [c, setC] = useState<Carrying>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    let busy = false;
+    const read = () => {
+      // One read at a time, none while the tab is in the background.
+      if (busy || document.visibilityState === "hidden") return;
+      busy = true;
+      api.getUpstream().then(
+        (v) => {
+          if (!live) return;
+          setC(v);
+          setFailed(false);
+        },
+        () => live && setFailed(true),
+      ).finally(() => {
+        busy = false;
+      });
+    };
+    read();
+    const t = setInterval(read, 20_000);
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      live = false;
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", read);
+    };
+  }, []);
+  return [c, failed];
+}
+
+/**
+ * The top of every page (design B, after dinggao-ui's dynamic island): one
+ * centered island with the state that matters at a glance (the gateway
+ * alive, the carrying path, the installed version) and satellite capsules
+ * beside it for 防泄露 and for anything that needs a look (host channel down,
+ * an unfinished install transaction, pending changes, running jobs).
+ */
+function IslandHeader({ page, label, fact }: { page: string; label?: string; fact: string | null }) {
+  const { status, statusError, jobs, install } = useStatus();
   const { navigate } = useRouter();
-  const items: ReactNode[] = [];
+  const [carrying, carryingFailed] = useCarrying();
   const go = (to: string) => (e: React.MouseEvent) => {
     e.preventDefault();
     navigate(to);
   };
+  const agentOk = !!status?.agent.ok && !statusError;
+  // The version number means nothing to the owner: say whether the gateway runs
+  // the saved configuration, and since when (the version stays in the tooltip).
+  const version = status?.install.installed_version;
+  const installedAt = status?.install.installed_at;
+  const gateway = !status
+    ? "读取中"
+    : install.kind === "in_sync"
+      ? `已同步${installedAt ? ` · ${formatRelative(new Date(installedAt))}安装` : ""}`
+      : install.kind === "changed"
+        ? "有改动待安装"
+        : install.kind === "not_installed"
+          ? install.withdrawn
+            ? "已撤回"
+            : "未安装"
+          : install.kind === "error"
+            ? "配置有误"
+            : "状态未知";
+  const warn = !!statusError || (status && !status.agent.ok) || !!status?.pending;
+  const pills: ReactNode[] = [];
   if (statusError) {
-    items.push(
-      <StatusTag key="status" kind="failed" title={statusError.message}>
-        {errorTitle(statusError)}
-      </StatusTag>,
+    pills.push(
+      <Tooltip key="status" title={statusError.message} trigger={["hover", "click"]}>
+        <span className="sat-pill is-bad" tabIndex={0}>
+          <span className="sat-dot" aria-hidden="true" />
+          {errorTitle(statusError)}
+        </span>
+      </Tooltip>,
     );
-  } else if (status) {
-    items.push(
-      status.agent.ok ? (
-        <StatusTag key="agent" kind="ok" title="meridian-host 刚刚应答了健康检查">
-          宿主通道正常
-        </StatusTag>
-      ) : (
-        <StatusTag key="agent" kind="attention" title={status.agent.error || "meridian-host 不可达"}>
+  } else if (status && !status.agent.ok) {
+    pills.push(
+      <Tooltip key="agent" title={status.agent.error || "meridian-host 不可达"} trigger={["hover", "click"]}>
+        <span className="sat-pill is-warn" tabIndex={0}>
+          <span className="sat-dot" aria-hidden="true" />
           宿主通道不可用
-        </StatusTag>
-      ),
+        </span>
+      </Tooltip>,
     );
-    if (status.pending) {
-      const p = status.pending;
-      items.push(
-        <a key="txn" href={`${href("deploy")}?section=gateway-install`} onClick={go(`${href("deploy")}?section=gateway-install`)}>
-          <StatusTag kind="failed" title={`事务 ${p.id}：${p.phase}${p.error ? `，${p.error}` : ""}。在部署页恢复。`}>
-            安装事务未完成
-          </StatusTag>
-        </a>,
-      );
-    }
-    items.push(
-      status.install.installed_version != null ? (
-        <Tooltip key="ver" title={status.install.installed_at ? `安装于 ${formatAbsolute(new Date(status.install.installed_at))}` : undefined}>
-          <span className="topbar-fact">
-            已安装 <span className="mono">v{status.install.installed_version}</span>
-          </span>
-        </Tooltip>
-      ) : (
-        <StatusTag key="ver" kind="neutral">
-          网关配置未安装
-        </StatusTag>
-      ),
+  }
+  if (status?.pending) {
+    const p = status.pending;
+    const to = `${href("deploy")}?section=gateway-install`;
+    pills.push(
+      <a key="txn" className="sat-pill is-bad" href={to} onClick={go(to)} title={`事务 ${p.id}：${p.phase}${p.error ? `，${p.error}` : ""}。在部署页恢复。`}>
+        <span className="sat-dot" aria-hidden="true" />
+        安装事务未完成
+      </a>,
     );
   }
   const running: [boolean, string, string][] = [
@@ -617,15 +650,89 @@ function GlobalStatus() {
     [jobs.unlock, "解锁探测中", href("unlock")],
     [jobs.mesh, "Mesh 部署进行中", href("cloudflare") + "?section=mesh"],
   ];
+  // A deployment keeps running when the page changes: say so on every page.
+  const auto = useOptionalAutoDeployProgress()?.progress;
+  const run = status?.deploy_run;
+  const guide = `${href("deploy")}?section=guide`;
+  // A paused automatic run counts only while the server still has the run (cancelled: gone).
+  const runOpen = !!run && (run.state === "active" || run.state === "stopped");
+  // …and only the same run (a new run started by hand after a cancel is not the paused one).
+  const sameRun = !auto?.view?.run?.id || auto.view.run.id === run?.id;
+  if (auto && (auto.phase === "running" || (auto.phase === "stopped" && runOpen && sameRun))) {
+    const steps = auto.view?.run?.steps ?? [];
+    const done = steps.filter((x) => x.phase === "done").length;
+    pills.push(
+      <a key="auto" className={`sat-pill ${auto.phase === "running" ? "is-run" : "is-warn"}`} href={guide} onClick={go(guide)}>
+        <span className="sat-dot" aria-hidden="true" />
+        {auto.phase === "running" ? `自动部署中${steps.length ? ` ${done}/${steps.length}` : ""}` : "部署已暂停"}
+      </a>,
+    );
+  } else if (run && runOpen) {
+    pills.push(
+      <a key="run" className={`sat-pill ${run.state === "active" ? "is-run" : "is-warn"}`} href={guide} onClick={go(guide)}>
+        <span className="sat-dot" aria-hidden="true" />
+        {run.state === "active" ? `部署进行中 ${run.done}/${run.total}` : `部署已暂停 ${run.done}/${run.total}`}
+      </a>,
+    );
+  }
   for (const [on, label, to] of running) {
     if (on)
-      items.push(
-        <a key={label} href={to} onClick={go(to)}>
-          <StatusTag kind="running">{label}</StatusTag>
+      pills.push(
+        <a key={label} className="sat-pill is-run" href={to} onClick={go(to)}>
+          <span className="sat-dot" aria-hidden="true" />
+          {label}
         </a>,
       );
   }
-  return <Space size={4} wrap className="global-status" data-testid="global-status">{items}</Space>;
+  return (
+    <header className="island-bar">
+      <div className="island-group" data-testid="global-status">
+        <div className={`dynamic-island${page ? " is-paged" : ""}${page && fact ? " has-fact" : ""}`} data-testid="island">
+          <a className="island-brand" href={href("")} aria-label="Meridian 首页" onClick={go(href(""))}>
+            <span className={`pulse-dot${warn ? " warn" : ""}`} aria-hidden="true" />
+            <span className="island-brand-name">Meridian</span>
+          </a>
+          {page && label ? (
+            <span key={`p-${page}`} className="island-page island-swap">
+              {label}
+            </span>
+          ) : null}
+          <span className="sr-only">{!status && !statusError ? "宿主通道读取中" : agentOk ? "宿主通道正常" : statusError ? "宿主通道状态读取失败" : "宿主通道不可用"}</span>
+          <span className="island-sep island-carry" aria-hidden="true" />
+          <a className="island-stat island-carry island-link" href={href("exits")} onClick={go(href("exits"))} title="出口与承载路径">
+            承载 <strong>{carryingWords(carrying, carryingFailed)}</strong>
+          </a>
+          <span className="island-sep hide-sm" aria-hidden="true" />
+          {page && fact ? (
+            <span key={`f-${page}`} className="island-stat island-swap hide-sm" data-testid="island-fact">
+              <strong>{fact}</strong>
+            </span>
+          ) : (
+          <a key="gateway" className="island-stat island-swap island-link hide-sm" href={`${href("deploy")}?section=gateway-install`} onClick={go(`${href("deploy")}?section=gateway-install`)}>
+            {installedAt ? (
+              <Tip title={`配置版本 v${version}，安装于 ${formatAbsolute(new Date(installedAt))}`}>
+                <span>
+                  网关 <strong>{gateway}</strong>
+                </span>
+              </Tip>
+            ) : (
+              <>
+                网关 <strong>{gateway}</strong>
+              </>
+            )}
+          </a>
+          )}
+          <span className={`eq-bars hide-sm${agentOk && !warn ? "" : " is-quiet"}`} aria-hidden="true">
+            <i /><i /><i /><i /><i /><i /><i />
+          </span>
+        </div>
+        {/* Problems first: on a narrow screen they stay in view, 防泄露 scrolls. */}
+        {pills}
+        <PendingInstallIndicator compact />
+        <LeakStatusLine pill />
+      </div>
+    </header>
+  );
 }
 
 function ThemeMenu({ pref, setPref }: { pref: ThemePref; setPref: (p: ThemePref) => void }) {
@@ -640,7 +747,10 @@ function ThemeMenu({ pref, setPref }: { pref: ThemePref; setPref: (p: ThemePref)
         onClick: ({ key }) => setPref(key as ThemePref),
       }}
     >
-      <Button type="text" aria-label="外观" icon={pref === "dark" ? <MoonOutlined /> : pref === "light" ? <SunOutlined /> : <DesktopOutlined />} />
+      <button type="button" className="ghost-btn" aria-label="外观">
+        {pref === "dark" ? <MoonOutlined /> : pref === "light" ? <SunOutlined /> : <DesktopOutlined />}
+        <span>{labels[pref]}</span>
+      </button>
     </Dropdown>
   );
 }
@@ -670,9 +780,10 @@ function AccountButton() {
   };
   return (
     <>
-      <Tooltip title="管理员账户">
-        <Button type="text" aria-label="管理员账户" icon={<UserOutlined />} onClick={() => { setOpen(true); setErr(null); }} />
-      </Tooltip>
+      <button type="button" className="ghost-btn" aria-label="管理员账户" onClick={() => { setOpen(true); setErr(null); }}>
+        <UserOutlined />
+        <span>管理员账户</span>
+      </button>
       <Modal open={open} title="管理员账户" onCancel={() => setOpen(false)} footer={null} destroyOnClose>
         {err ? <ApiErrorAlert error={err} /> : null}
         <Form form={form} layout="vertical" onFinish={(v) => void submit(v)} initialValues={{ username: "admin" }}>
@@ -755,15 +866,63 @@ function Shell({ themePref, setThemePref }: { themePref: ThemePref; setThemePref
   });
   const closeHelp = () => navigate(lastPage.current.page === helpFor ? rawHash(lastPage.current) : href(helpFor));
   const lock = useContext(LockContext);
-  const screens = Grid.useBreakpoint();
-  const wide = screens.lg !== false && (screens.lg ?? true);
-  const [collapsed, setCollapsed] = useState(false);
-  const [drawer, setDrawer] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const sheetRef = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Closing from the keyboard or outside puts focus back on the button.
+  const opener = useRef<HTMLElement | null>(null);
+  const closeSheet = useCallback(() => {
+    setSheet(false);
+    (opener.current && opener.current.isConnected ? opener.current : trigger.current)?.focus();
+  }, []);
+  const closeSheetRef = useRef(closeSheet);
+  closeSheetRef.current = closeSheet;
+  useEffect(() => {
+    if (!sheet) return;
+    // Into the search field (type to filter, or Tab on into the menu).
+    const id = requestAnimationFrame(() => document.getElementById("meridian-page-search")?.focus());
+    return () => cancelAnimationFrame(id);
+  }, [sheet]);
+  const narrow = useNarrow(380);
+  const [query, setQuery] = useState("");
+  const [cursor, setCursor] = useState(0);
+  const results = query.trim() ? searchPages(query) : [];
+  // The highlighted result stays in view.
+  useEffect(() => {
+    document.getElementById(`page-search-result-${cursor}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [cursor]);
+  const openSheet = useCallback(() => {
+    // Focus goes back where it was when the palette closes.
+    if (!document.getElementById("nav-sheet")?.contains(document.activeElement)) opener.current = document.activeElement as HTMLElement | null;
+    setQuery("");
+    setCursor(0);
+    setSheet(true);
+  }, []);
+  // ⌘K / Ctrl+K anywhere: the command palette (design B's 全部 ⌘K).
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (event.repeat) return;
+        // Pressed again while the palette is open: it closes (a toggle, like the 全部 button).
+        if (document.getElementById("nav-sheet")?.classList.contains("is-open")) closeSheetRef.current();
+        else openSheet();
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [openSheet]);
+  const goPage = (key: string) => {
+    setSheet(false);
+    navigate(href(key === "overview" ? "" : key));
+    // Off the closing menu: to the page (also when an unsaved-changes guard keeps this page).
+    requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
+  };
+  const mainRef = useRef<HTMLElement>(null);
   const wizardPage = route.page === "setup";
   const current = wizardPage ? { key: "setup", label: "首次配置", component: SetupWizardPage } : ROUTES.get(route.page);
   const Component = current?.component;
   const guideGroups = useMemo(() => (helpFor === "setup" ? [{ label: null, routes: [{ key: "setup", label: "首次配置" }] }, ...GUIDE_GROUPS] : GUIDE_GROUPS), [helpFor]);
-  const items = useMemo(menuItems, []);
   const selected = [menuKeyOf(route.page) || "overview"];
   const redirect = Object.prototype.hasOwnProperty.call(REDIRECTS, route.page) ? REDIRECTS[route.page] : undefined;
   useEffect(() => {
@@ -773,79 +932,41 @@ function Shell({ themePref, setThemePref }: { themePref: ThemePref; setThemePref
   useEffect(() => {
     document.title = current ? `${current.label} · Meridian` : "Meridian";
     // (A tab keeps its own name in the document title: 解析日志 · Meridian.)
-    setDrawer(false);
-  }, [current, route.page]);
+    setSheet(false);
+    // (Keyed on the label: the setup page's entry is a new object every render.)
+  }, [current?.label, route.page]);
+  useEffect(() => {
+    if (!sheet) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && closeSheet();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [sheet, closeSheet]);
 
-  const menu = (
-    <nav aria-label="主导航" data-testid="main-nav">
-    <Menu
-      mode="inline"
-      selectedKeys={selected}
-      items={items}
-      inlineCollapsed={wide ? collapsed : false}
-      onClick={({ key }) => navigate(href(key === "overview" ? "" : key))}
-      className="nav-menu"
-    />
-    </nav>
+  const [islandFacts, setIslandFacts] = useState<IslandFact | null>(null);
+  // Only the current page's own fact is shown; a cleared fact only clears its own page.
+  const setIslandFact = useCallback(
+    (page: string, fact: string | null) => setIslandFacts((cur) => nextIslandFact(cur, page, fact)),
+    [],
   );
-
-  const brand = (
-    <a className="brand" href={href("")} aria-label="Meridian 首页" onClick={event => { event.preventDefault(); navigate(href("")); setDrawer(false); }}>
-      <Logo className="brand-mark" />
-      {!collapsed || !wide ? <span className="brand-name">Meridian</span> : null}
-    </a>
-  );
+  const islandFact = islandFactFor(islandFacts, route.page);
+  // A dot on 全部 while something waits for deployment (部署 lives in that menu).
+  const { install: shellInstall, status: shellStatus } = useStatus();
+  const pendingAny = shellInstall.kind === "changed" || shellInstall.kind === "not_installed" || shellInstall.kind === "error" || (shellStatus?.pending_nodes ?? 0) > 0;
+  const items = useMemo(() => menuItems(pendingAny), [pendingAny]);
+  const dockActive = DOCK.find((d) => d.key === (menuKeyOf(route.page) || "overview"))?.key ?? null;
 
   return (
-    <Layout className="shell">
-      {wide ? (
-        <Layout.Sider width={216} collapsedWidth={64} collapsed={collapsed} trigger={null} className="sider">
-          {brand}
-          {menu}
-        </Layout.Sider>
-      ) : (
-        <Drawer placement="left" open={drawer} onClose={() => setDrawer(false)} width={248} styles={{ body: { padding: 8 } }} title={brand}>
-          {menu}
-        </Drawer>
-      )}
-      <Layout>
-        <Layout.Header className="topbar">
-          <Button
-            type="text"
-            aria-label={wide ? (collapsed ? "展开侧栏" : "收起侧栏") : "打开导航"}
-            icon={wide ? (collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />) : <MenuOutlined />}
-            onClick={() => (wide ? setCollapsed((c) => !c) : setDrawer(true))}
-          />
-          {!wide ? <span className="brand-name topbar-brand">Meridian</span> : null}
-          <div className="topbar-status">
-            <GlobalStatus />
-          </div>
-          <div className="topbar-right">
-            <PendingInstallIndicator compact={!wide} />
-            <PageSearch active={route.page} />
-            <Tooltip title="使用说明">
-              <Button
-                type="text"
-                aria-label="使用说明"
-                data-testid="help-button"
-                aria-pressed={helpOpen}
-                icon={<HelpIcon />}
-                onClick={() => (helpOpen ? closeHelp() : navigate(href("help", route.page || "overview")))}
-              />
-            </Tooltip>
-            <ThemeMenu pref={themePref} setPref={setThemePref} />
-            <AccountButton />
-            <Tooltip title="锁定：清除这个标签页里的面板口令">
-              <Button type="text" aria-label="锁定" icon={<LockOutlined />} onClick={() => guarded(lock, "放弃修改并锁定")} />
-            </Tooltip>
-          </div>
-        </Layout.Header>
-        <Layout.Content className="content">
+    <div className="shell">
+      <div className="stage-aura" aria-hidden="true" />
+      <IslandHeader page={route.page} label={current?.label} fact={islandFact} />
+      <main className="content" ref={mainRef} tabIndex={-1} {...{ inert: sheet || helpOpen ? "" : undefined }}>
           {redirect !== undefined ? null : Component ? (
             <HelpSlotContext.Provider value={slot}>
-              <RouteOverride route={route}>
-                <PageSlot page={route.page} component={Component} />
-              </RouteOverride>
+              <IslandFactContext.Provider value={setIslandFact}>
+                <RouteOverride route={route}>
+                  <PageSlot page={route.page} component={Component} />
+                </RouteOverride>
+              </IslandFactContext.Provider>
             </HelpSlotContext.Provider>
           ) : (
             <Result
@@ -855,13 +976,151 @@ function Shell({ themePref, setThemePref }: { themePref: ThemePref; setThemePref
               extra={<Link to={href("")}>回到概览</Link>}
             />
           )}
-        </Layout.Content>
-        <div ref={store} hidden data-testid="page-help-store" />
-        {helpOpen ? <HelpGuide groups={guideGroups} page={helpFor} slot={slot} onClose={closeHelp} /> : null}
-      </Layout>
-    </Layout>
+      </main>
+      <div ref={store} hidden data-testid="page-help-store" />
+      {helpOpen ? <HelpGuide groups={guideGroups} page={helpFor} slot={slot} onClose={closeHelp} /> : null}
+      {sheet ? <div className="nav-sheet-scrim" onClick={closeSheet} aria-hidden="true" /> : null}
+      <div id="nav-sheet" className={`nav-sheet${sheet ? " is-open" : ""}`} {...{ inert: sheet ? undefined : "" }}>
+        <div className="cmd-input-row">
+          <SearchOutlined aria-hidden="true" />
+          <input
+            id="meridian-page-search"
+            value={query}
+            aria-label="搜索页面"
+            role="combobox"
+            aria-expanded={!!query.trim()}
+            aria-controls="page-search-results"
+            aria-activedescendant={query.trim() && results.length ? `page-search-result-${cursor}` : undefined}
+            placeholder="搜索页面，例如出口、部署"
+            autoComplete="off"
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setCursor(0);
+            }}
+            onKeyDown={(e) => {
+              // Not while an input method is composing (its arrows and Enter are its own).
+              if (e.nativeEvent.isComposing) return;
+              // Nothing typed: ↓ goes into the page menu (it moves with the arrow keys itself).
+              if (!results.length) {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  document.querySelector<HTMLElement>('#nav-sheet .nav-menu [role="menuitem"]')?.focus();
+                }
+                return;
+              }
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                setCursor((c) => (c + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length);
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                goPage(results[cursor].page.key);
+              }
+            }}
+          />
+          <kbd className="dock-kbd">esc</kbd>
+        </div>
+        {query.trim() ? (
+          <ul className="page-search-results" id="page-search-results" role="listbox" aria-label="匹配的页面">
+            {results.map(({ page, group }, index) => (
+              <li key={page.key} role="presentation">
+                <button
+                  type="button"
+                  role="option"
+                  id={`page-search-result-${index}`}
+                  aria-selected={index === cursor}
+                  tabIndex={-1}
+                  className={index === cursor ? "page-search-selected" : undefined}
+                  aria-current={page.key === route.page ? "page" : undefined}
+                  onClick={() => goPage(page.key)}
+                >
+                  {page.icon}
+                  <span>{page.label}</span>
+                  <small>{group}</small>
+                </button>
+              </li>
+            ))}
+            {results.length === 0 ? <li className="page-search-empty">没有匹配的页面</li> : null}
+          </ul>
+        ) : null}
+        <nav aria-label="主导航" data-testid="main-nav" ref={sheetRef} hidden={!!query.trim()}>
+          <Menu mode="inline" selectedKeys={selected} items={items} onClick={({ key }) => goPage(key)} className="nav-menu" />
+        </nav>
+        <div className="cmd-foot">
+          <button
+            type="button"
+            className="ghost-btn help-button"
+            aria-label="使用说明"
+            data-testid="help-button"
+            aria-pressed={helpOpen}
+            onClick={() => {
+              setSheet(false);
+              if (helpOpen) closeHelp();
+              else navigate(href("help", route.page || "overview"));
+            }}
+          >
+            <HelpIcon />
+            <span>使用说明</span>
+          </button>
+          <ThemeMenu pref={themePref} setPref={setThemePref} />
+          <span className="cmd-foot-gap" />
+          <AccountButton />
+          <button type="button" className="ghost-btn" aria-label="锁定" title="锁定：清除这个标签页里的面板口令" onClick={() => guarded(lock, "放弃修改并锁定")}>
+            <LockOutlined />
+            <span>锁定</span>
+          </button>
+        </div>
+      </div>
+      <div className="dock-bar">
+        <nav aria-label="常用页面">
+          <LiquidDock
+            items={DOCK}
+            slot={narrow ? 54 : 62}
+            active={dockActive}
+            onSelect={(key, e) => {
+              e?.preventDefault();
+              navigate(href(key === "overview" ? "" : key));
+            }}
+          />
+        </nav>
+        <button
+          ref={trigger}
+          type="button"
+          className={`dock-all${sheet ? " is-open" : ""}`}
+          aria-label="全部页面"
+          aria-expanded={sheet}
+          aria-controls="nav-sheet"
+          title="全部页面（⌘K）"
+          onClick={() => (sheet ? closeSheet() : openSheet())}
+        >
+          <AppstoreOutlined />
+          <span className="dock-all-label">全部</span>
+          {pendingAny ? <span className="dock-all-dot" aria-label="有改动待部署" /> : null}
+          <kbd className="dock-kbd hide-sm">⌘K</kbd>
+        </button>
+      </div>
+    </div>
   );
 }
+
+/** Whether the window is narrower than `px` (follows resizes). */
+function useNarrow(px: number): boolean {
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < px);
+  useEffect(() => {
+    const on = () => setNarrow(window.innerWidth < px);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, [px]);
+  return narrow;
+}
+
+/** The four pages in the dock; every page is in the full menu. */
+const DOCK: DockItem[] = [
+  { key: "overview", label: "概览", href: href(""), icon: DOCK_ICONS.overview },
+  { key: "topology", label: "拓扑", href: href("topology"), icon: DOCK_ICONS.topology },
+  { key: "exits", label: "出口", href: href("exits"), icon: DOCK_ICONS.exits },
+  // The log pages are tabs of one entry (page_tabs.ts): lit on all three.
+  { key: "conn-log", label: "日志", href: href("conn-log"), icon: DOCK_ICONS.logs },
+];
 
 // ===================================================================== root ===
 

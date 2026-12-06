@@ -10,7 +10,7 @@ describe("demo pages: degraded", () => {
   pageTests("degraded", ALL_PAGES, {
     "": async () => {
       // The tiles load independently: wait for the state, not for a clock.
-      await waitFor(() => expect(screen.getByTestId("sharing-path")).toHaveTextContent("备用枢纽"));
+      await waitFor(() => expect(screen.getByTestId("island")).toHaveTextContent("承载 备用"));
       // The relay tile names the problems (evicted relays) in its one coloured line.
       await waitFor(() => expect(screen.getByTestId("relay-sharing")).toHaveTextContent("已剔除"));
       // 服务器 tile: one row per server needing attention, the name cut (full text on hover/focus) and the tag in its own slot.

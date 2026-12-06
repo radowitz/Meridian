@@ -140,7 +140,7 @@ describe("old ways in", () => {
     expect(within(pointer).getByRole("link", { name: "解析设置" })).toHaveAttribute("href", "#/dns");
     expect(api.find("GET /api/dns")).toHaveLength(0);
     expect(scrolled).toEqual([]);
-    await userEvent.click(within(section).getByRole("link", { name: "打开解析设置" }));
+    await userEvent.click(within(pointer).getByRole("link", { name: "解析设置" }));
     expect(await screen.findByRole("heading", { level: 1, name: "解析设置" })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/dns");
     expect(await screen.findByTestId("dns-upstream-status")).toHaveAttribute("data-state", "none");
@@ -188,13 +188,11 @@ describe("links to the resolution settings", () => {
     expect(screen.queryByText(/它自己的页面/)).toBeNull();
   });
 
-  it("overview: links to the three logs", async () => {
+  it("overview: no row of log links; the tunnels card opens the link log", async () => {
     pagesApi();
     renderAt("#/");
-    const logs = await screen.findByTestId("overview-log-links");
-    expect(within(logs).getByRole("link", { name: "解析日志" })).toHaveAttribute("href", "#/dns-log");
-    expect(within(logs).getByRole("link", { name: "连接日志" })).toHaveAttribute("href", "#/conn-log");
-    expect(within(logs).getByRole("link", { name: "链路日志" })).toHaveAttribute("href", "#/link-log");
+    expect(await screen.findByRole("link", { name: "隧道" })).toHaveAttribute("href", "#/link-log");
+    expect(screen.queryByTestId("overview-log-links")).toBeNull();
   });
 
   it("gateway settings: next to the DNS switches, links to the resolution settings and the query log", async () => {

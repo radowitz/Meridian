@@ -440,8 +440,9 @@ export const listArtifacts = () => request<{ artifacts: ArtifactView[] }>("GET",
  * "snapshot" only swaps the data-dir snapshots (refused once installed unless
  * explicit). There is no implicit default.
  */
-export function rollback(mode: RollbackMode) {
-  const body = mode === "runtime" ? { install: true } : { snapshot_only: true };
+/** `expectPrevious`: the version the operator confirmed going back to (refused when it is no longer the previous one). */
+export function rollback(mode: RollbackMode, expectPrevious?: number) {
+  const body = { ...(mode === "runtime" ? { install: true } : { snapshot_only: true }), ...(expectPrevious !== undefined ? { expect_previous: expectPrevious } : {}) };
   return request<{ status: string; mode: RollbackMode; host?: HostReport | null }>("POST", "/api/rollback", body);
 }
 

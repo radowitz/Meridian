@@ -413,8 +413,47 @@ func checkLinks(t model.Topology, nodes map[string]model.Node) []Issue {
 		}
 		out = append(out, checkNATLink(t, l, a, b)...)
 		out = append(out, checkAddrConflicts(t, l)...)
+		out = append(out, checkDialV6(t, l)...)
 	}
 	return out
+}
+
+// checkDialV6: dial_v6 needs a UDP leg, a listener with an IPv6 endpoint,
+// and a dialer that is not a hub (the hubs have no IPv6).
+func checkDialV6(t model.Topology, l model.Link) []Issue {
+	if !l.DialV6 {
+		return nil
+	}
+	issue := func(code, node, format string, args ...any) []Issue {
+		return []Issue{{Code: code, Severity: SeverityError, NodeID: node, LinkID: l.ID, Field: "dial_v6", Message: fmt.Sprintf(format, args...)}}
+	}
+	if l.Transport != model.TransportDirectWG && l.Transport != model.TransportUDPWSSFailover {
+		return issue("dial_v6_transport", "", "链路 %s 设了「经 IPv6 拨号」，但它的承载方式没有 UDP 腿。只有 WG 直连和 UDP+WSS 故障切换可以经 IPv6 拨号。", linkName(l))
+	}
+	if l.DialEgress {
+		return issue("dial_v6_dial_egress", "", "链路 %s 同时设了「经 IPv6 拨号」和「连 IX 出口地址」，两者只能选一个。", linkName(l))
+	}
+	// The listener: the east end, or the west end when the east end dials
+	// out from behind NAT (compile: Tunnel.Listener).
+	dialer, listener, ok := TunnelEnds(t, l)
+	if !ok {
+		return nil
+	}
+	if listener.NatDialOut {
+		dialer, listener = listener, dialer
+	}
+	if dialer.Role == model.RoleHub {
+		return issue("dial_v6_hub", dialer.ID, "链路 %s 设了「经 IPv6 拨号」，但拨号的一端是枢纽 %s，枢纽没有 IPv6。", linkName(l), dialer.Name)
+	}
+	// The gateway's routes pick a relay link with both legs only (a plain
+	// direct_wg gateway → relay link is not routed yet).
+	if dialer.Role == model.RoleGateway && listener.Role == model.RoleRelay && l.Transport != model.TransportUDPWSSFailover {
+		return issue("dial_v6_transport", "", "链路 %s 是网关到中继的 WG 直连，暂不支持「经 IPv6 拨号」。请改用 UDP+WSS 故障切换。", linkName(l))
+	}
+	if ip, err := netip.ParseAddr(strings.TrimSpace(listener.EndpointV6)); err != nil || !ip.Is6() || ip.Is4In6() || ip.Zone() != "" || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return issue("dial_v6_without_endpoint", listener.ID, "链路 %s 设了「经 IPv6 拨号」，但被拨的一端 %s 没有可用的 IPv6 公网地址（endpoint_v6，要是公网单播地址）。", linkName(l), listener.Name)
+	}
+	return nil
 }
 
 func checkMesh(l model.Link, a, b model.Node, hasIX bool) []Issue {
@@ -1559,6 +1598,7 @@ const (
 	DefaultMTUUDP         = 1420
 	DefaultMTUFailoverUDP = 1412
 	DefaultMTUWSS         = 1360
+	DefaultMTUDialV6      = 1408
 )
 
 // LegMTU is the WireGuard MTU of one leg of a tunnel link ("udp" or "wss"),
@@ -1585,6 +1625,11 @@ func LegMTU(l model.Link, mode string) (mtu int, field string, configured int) {
 		default:
 			return orInt(l.MTU, DefaultMTUWSS), "mtu", l.MTU
 		}
+	}
+	if l.DialV6 && l.MTU == 0 {
+		// Outer IPv6: 80 bytes of headers. 1408 + 80 fits a 1492 (PPPoE)
+		// uplink with room to spare.
+		return DefaultMTUDialV6, "mtu", l.MTU
 	}
 	if l.Transport == model.TransportUDPWSSFailover {
 		return orInt(l.MTU, DefaultMTUFailoverUDP), "mtu", l.MTU

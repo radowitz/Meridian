@@ -561,7 +561,7 @@ describe("pending install indicator (GET /api/status)", () => {
     renderAt("#/keys");
     const ind = await screen.findByTestId("pending-install");
     expect(ind).toHaveTextContent("有改动尚未安装");
-    expect(screen.getByTestId("global-status")).toHaveTextContent("v3");
+    expect(screen.getByTestId("global-status")).not.toHaveTextContent("v3");
     await userEvent.click(within(ind).getByRole("button", { name: /安装/ }));
     await waitFor(() => expect(window.location.hash).toBe("#/deploy"));
     // The shell no longer polls the heavy endpoints.

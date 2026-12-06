@@ -2,12 +2,12 @@
 // the honest permission check, the Mesh account selection and — on the same
 // page — the Mesh deployment (MeshDeploy.tsx).
 
+import { useIslandFact } from "./island";
 import { PlusOutlined } from "@ant-design/icons";
 import {
   Alert,
   App as AntApp,
   Button,
-  Collapse,
   Drawer,
   Form,
   Input,
@@ -44,6 +44,7 @@ import {
   type StatusKind,
   Note,
   Facts,
+  Fold, useGuardedClose,
 } from "./ui";
 
 // ------------------------------------------------------ permission check ---
@@ -238,16 +239,17 @@ function AccountDrawer({
     if (res) onSaved(res);
   }
 
+  const guardedClose = useGuardedClose(form, onClose, open);
   return (
     <Drawer
       title={account ? `编辑 ${account.name}` : "添加 Cloudflare 账户"}
       open={open}
-      onClose={onClose}
+      onClose={guardedClose}
       width={520}
       destroyOnHidden
       footer={
         <Space>
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={guardedClose}>取消</Button>
           <Button type="primary" loading={!!act.busy} onClick={() => void save()}>
             {account ? "保存" : "添加"}
           </Button>
@@ -307,6 +309,7 @@ export default function CloudflarePage() {
   const { message } = AntApp.useApp();
   const confirm = useConfirmDanger();
   const accounts = useApi(() => api.listAccounts(), []);
+  useIslandFact(accounts.data ? `${accounts.data.accounts.length} 个账户` : null);
   const req = useApi(() => api.getCloudflareRequirements(), []);
   const act = useAction();
   const [drawer, setDrawer] = useState<{ open: boolean; account: CloudflareAccountView | null }>({ open: false, account: null });
@@ -463,18 +466,9 @@ export default function CloudflarePage() {
         </DataView>
       </Section>
 
-      <Collapse
-        style={{ marginBottom: 16 }}
-        defaultActiveKey={[]}
-        key={accounts.data ? `howto-${list.length === 0}` : "howto-loading"}
-        items={[
-          {
-            key: "howto",
-            label: "？ 如何创建 API token",
-            children: <DataView state={req}>{(r) => <TokenHowTo req={r} />}</DataView>,
-          },
-        ]}
-      />
+      <Fold title="如何创建 API token" testId="cf-howto">
+        <DataView state={req}>{(r) => <TokenHowTo req={r} />}</DataView>
+      </Fold>
 
       <div id="mesh">
         <MeshDeploy key={meshKey} accounts={list} onAccountsChanged={() => void accounts.reload()} />

@@ -31,6 +31,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -841,7 +842,24 @@ func (i *index) checkChannel(sv *model.Server) error {
 	if ch == nil {
 		return nil
 	}
+	var fb *model.ManagementChannel
+	if ch.Fallback != nil {
+		f := *ch.Fallback
+		if f.Fallback != nil {
+			return errf(CodeInvalid, "channel.fallback", "备用管理通道只能有一层")
+		}
+		probe := *sv
+		probe.Channel = &f
+		if err := i.checkChannel(&probe); err != nil {
+			return err
+		}
+		fb = probe.Channel
+		if fb == nil {
+			fb = &model.ManagementChannel{Mode: model.ChannelDirect}
+		}
+	}
 	c := *ch
+	c.Fallback = nil
 	c.Mode = strings.TrimSpace(c.Mode)
 	c.Address = strings.TrimSpace(c.Address)
 	c.ViaServerID = strings.TrimSpace(c.ViaServerID)
@@ -853,8 +871,11 @@ func (i *index) checkChannel(sv *model.Server) error {
 		if c.Address != "" || c.Port != 0 || c.ViaServerID != "" {
 			return errf(CodeInvalid, "channel", "直连不需要通道地址、端口或中继")
 		}
-		sv.Channel = nil
-		return nil
+		if fb == nil {
+			sv.Channel = nil
+			return nil
+		}
+		c.Mode = model.ChannelDirect
 	case model.ChannelTunnel:
 		if c.ViaServerID != "" {
 			return errf(CodeInvalid, "channel.via_server_id", "经隧道地址管理不经过中继；要经中继跳转请选「跳转」")
@@ -878,11 +899,37 @@ func (i *index) checkChannel(sv *model.Server) error {
 		if n < 0 {
 			return errf(CodeNotFound, "channel.via_server_id", "跳转用的服务器 %s 不存在", c.ViaServerID)
 		}
-		if i.Servers[n].Channel.ChannelMode() != model.ChannelDirect {
-			return errf(CodeInvalid, "channel.via_server_id", "跳转用的服务器 %s 自己也经通道管理；只支持一跳（中继必须是直连的）", i.Servers[n].Name)
+		if !plainDirect(i.Servers[n].Channel) {
+			return errf(CodeInvalid, "channel.via_server_id", "跳转用的服务器 %s 自己也经通道管理或设了备用通道；只支持一跳（中继必须是直连的）", i.Servers[n].Name)
 		}
 	default:
 		return errf(CodeInvalid, "channel.mode", "管理通道只能是 direct、tunnel 或 jump")
+	}
+	if fb != nil {
+		// Compared as dialed: an omitted port is the server's SSH port, a
+		// jump without an address goes to the server's address.
+		eff := func(x *model.ManagementChannel) [4]string {
+			port, addr := x.Port, x.Address
+			if port == 0 {
+				port = sv.Port
+			}
+			if addr == "" && x.ChannelMode() == model.ChannelJump {
+				addr = sv.Address
+			}
+			mode := x.ChannelMode()
+			if mode == model.ChannelDirect {
+				// Direct and a tunnel to the same address dial the same.
+				mode, addr, port = model.ChannelTunnel, sv.Address, sv.Port
+			}
+			if a, err := netip.ParseAddr(addr); err == nil {
+				addr = a.Unmap().String()
+			}
+			return [4]string{mode, addr, strconv.Itoa(port), x.ViaServerID}
+		}
+		if eff(fb) == eff(&c) {
+			return errf(CodeInvalid, "channel.fallback", "备用管理通道与主通道相同")
+		}
+		c.Fallback = fb
 	}
 	sv.Channel = &c
 	return nil
@@ -927,11 +974,20 @@ func checkChannelAddr(s string, required bool) error {
 	return nil
 }
 
+// plainDirect: reached directly with no fallback (what a jump relay must be:
+// one hop, no chains).
+func plainDirect(ch *model.ManagementChannel) bool {
+	return ch.ChannelMode() == model.ChannelDirect && (ch == nil || ch.Fallback == nil)
+}
+
 // ChannelUsers lists the servers whose jump channel goes through id.
 func (i *index) channelUsers(id string) []model.Server {
 	var out []model.Server
 	for _, sv := range i.Servers {
-		if sv.Channel != nil && sv.Channel.Mode == model.ChannelJump && sv.Channel.ViaServerID == id {
+		via := func(ch *model.ManagementChannel) bool {
+			return ch != nil && ch.Mode == model.ChannelJump && ch.ViaServerID == id
+		}
+		if sv.Channel != nil && (via(sv.Channel) || via(sv.Channel.Fallback)) {
 			out = append(out, sv)
 		}
 	}
@@ -1027,9 +1083,9 @@ func (s *Store) UpdateServer(id string, p ServerPatch) (model.Server, error) {
 	if err := next.checkServer(&sv); err != nil {
 		return model.Server{}, err
 	}
-	if sv.Channel.ChannelMode() != model.ChannelDirect {
+	if !plainDirect(sv.Channel) {
 		if users := next.channelUsers(id); len(users) > 0 {
-			return model.Server{}, errf(CodeInvalid, "channel", "服务器 %s 是 %s 的跳转中继，中继本身必须直连；先改掉那些服务器的通道", old.Name, users[0].Name)
+			return model.Server{}, errf(CodeInvalid, "channel", "服务器 %s 是 %s 的跳转中继，中继本身必须直连、不设备用通道；先改掉那些服务器的通道", old.Name, users[0].Name)
 		}
 	}
 	if !sameChannel(sv.Channel, old.Channel) {
@@ -1083,10 +1139,19 @@ func (s *Store) DeleteServer(id string) error {
 }
 
 func sameChannel(a, b *model.ManagementChannel) bool {
-	if a.ChannelMode() == model.ChannelDirect || b.ChannelMode() == model.ChannelDirect {
-		return a.ChannelMode() == b.ChannelMode()
+	if (a == nil) != (b == nil) {
+		return a.ChannelMode() == model.ChannelDirect && b.ChannelMode() == model.ChannelDirect && (a == nil || a.Fallback == nil) && (b == nil || b.Fallback == nil)
 	}
-	return *a == *b
+	if a == nil {
+		return true
+	}
+	if a.ChannelMode() != b.ChannelMode() || a.Address != b.Address || a.Port != b.Port || a.ViaServerID != b.ViaServerID {
+		return false
+	}
+	if (a.Fallback == nil) != (b.Fallback == nil) {
+		return false
+	}
+	return a.Fallback == nil || sameChannel(a.Fallback, b.Fallback)
 }
 
 var fpRe = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)

@@ -421,7 +421,7 @@ func (s *Server) deploymentPins() ([]credentials.PinnedHost, error) {
 	if j == nil || !j.Busy() {
 		return out, nil
 	}
-	ref := credentials.Ref{Kind: "mesh_deployment", ID: j.RunID, Name: "Mesh 部署（" + j.State + "）"}
+	ref := credentials.Ref{Kind: "mesh_deployment", ID: j.RunID, Name: "Mesh 部署（" + mesh.StateWord(j.State) + "）"}
 	for _, h := range j.Hosts {
 		out = append(out, credentials.PinnedHost{Deployment: ref, ServerID: h.ServerID, CredentialID: h.CredentialID,
 			Address: h.SSHHost, Port: h.SSHPort, User: h.SSHUser})

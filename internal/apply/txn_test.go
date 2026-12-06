@@ -1391,3 +1391,33 @@ func containsTag(ss []string, s string) bool {
 	}
 	return false
 }
+
+// A rollback confirmed for a snapshot without a version record (shown as
+// version 0) runs once; a second request confirmed for the same snapshot
+// (another tab) is refused: the first one swapped them.
+func TestRollbackConfirmedForLegacySnapshotRunsOnce(t *testing.T) {
+	data := t.TempDir()
+	ap := Applier{DataDir: data, LocalID: "gw"}
+	b := compileTopo(t, defaults.Example())
+	for i := 0; i < 2; i++ {
+		if _, err := ap.Apply(b, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range []string{"applied", "previous"} {
+		if err := os.Remove(filepath.Join(data, d, "manifest.json")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v, _, ok := ap.PreviousSnapshot(); !ok || v != 0 {
+		t.Fatalf("legacy previous: %d %v", v, ok)
+	}
+	zero := int64(0)
+	confirmed := Applier{DataDir: data, LocalID: "gw", ExpectPrevious: &zero}
+	if _, err := confirmed.RollbackReport(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := confirmed.RollbackReport(); !errors.Is(err, ErrPreviousChanged) {
+		t.Fatalf("second rollback for the same confirmed snapshot: %v", err)
+	}
+}

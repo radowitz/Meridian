@@ -3,6 +3,7 @@
 // group) or one pinned exit. Rules are part of the topology document, so the
 // page edits the working copy and saves through the document bar.
 
+import { useIslandFact } from "./island";
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
@@ -29,11 +30,12 @@ import {
   Radio,
   Select,
   Space,
-  Switch,
   Tooltip,
   Typography,
+  type FormInstance,
 } from "antd";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { LiquidSwitch as Switch } from "./glass/LiquidSwitch";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as api from "./api";
 import { ImportDrawer, RuleSetsSection, RuleTester } from "./RulesImport";
 import { SniffSection } from "./Sniff";
@@ -57,7 +59,7 @@ import {
   type DataColumn,
   type MoreAction,
   Note,
-  SearchInput,
+  SearchInput, useGuardedClose, Tip,
 } from "./ui";
 
 export const MATCH_TYPES: { value: string; label: string; help: string; placeholder: string }[] = [
@@ -227,16 +229,23 @@ export function RuleDrawer({
   keywordNote,
   onClose,
   onApply,
+  preset,
+  formRef,
 }: {
   open: boolean;
   rule: Rule | null;
   topo: Topology;
+  /** The page reads whether the form was changed (back to the list closes an untouched editor). */
+  formRef?: { current: FormInstance | null };
+  /** A new rule's match, filled in from a link (a log line's name: ?new=1&domain=). */
+  preset?: { match_type: string; match_value: string };
   /** The keyword capability text of the analysis (follows the sniff state). */
   keywordNote?: string;
   onClose: () => void;
   onApply: (r: Rule, insertAt?: number) => void;
 }) {
   const [form] = Form.useForm<FormValues>();
+  if (formRef) formRef.current = form;
   const [checking, setChecking] = useState(false);
   const [problems, setProblems] = useState<Issue[] | null>(null);
   const [checkError, setCheckError] = useState<api.ApiError | null>(null);
@@ -271,9 +280,9 @@ export function RuleDrawer({
         notes: rule.notes,
       }
     : {
-        name: "",
-        match_type: "domain",
-        match_value: "",
+        name: preset?.match_value ?? "",
+        match_type: preset?.match_type ?? "domain",
+        match_value: preset?.match_value ?? "",
         domains: [],
         target: "group",
         target_group: topo.settings.default_group || groups[0]?.id,
@@ -340,6 +349,13 @@ export function RuleDrawer({
     return cleanRule(out);
   }
 
+  // A check still running when the drawer is closed (discarded) must not apply the rule.
+  const openRef = useRef(open);
+  openRef.current = open;
+  // Unmounted (closed by back): a check still running must not apply over later edits.
+  useEffect(() => () => {
+    openRef.current = false;
+  }, []);
   async function submit(force: boolean) {
     let v: FormValues;
     try {
@@ -349,6 +365,7 @@ export function RuleDrawer({
     }
     const r = build(v);
     if (force) {
+      if (!openRef.current) return;
       onApply(r, v.insert_at);
       return;
     }
@@ -361,7 +378,8 @@ export function RuleDrawer({
       const mine = (res.issues ?? []).filter((i) => i.rule_id === r.id);
       const errors = mine.filter((i) => i.severity === "error");
       if (errors.length === 0) {
-        onApply(r, v.insert_at);
+        if (!openRef.current) return;
+      onApply(r, v.insert_at);
         return;
       }
       setProblems(mine);
@@ -382,20 +400,21 @@ export function RuleDrawer({
   const errors = problems?.filter((i) => i.severity === "error") ?? [];
   const warnings = problems?.filter((i) => i.severity !== "error") ?? [];
 
+  const guardedClose = useGuardedClose(form, onClose, open);
   return (
     <Drawer
       title={rule ? `编辑规则「${rule.name}」` : "添加规则"}
       open={open}
-      onClose={onClose}
+      onClose={guardedClose}
       width={560}
       destroyOnHidden
       footer={
         <Space wrap>
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={guardedClose}>取消</Button>
           {errors.length > 0 ? (
-            <Tooltip title="规则先放进工作副本；拓扑有错误时只能保存为草稿，不能安装。">
+            <Tip title="规则先放进工作副本；拓扑有错误时只能保存为草稿，不能安装。">
               <Button onClick={() => void submit(true)}>仍然放入（草稿）</Button>
-            </Tooltip>
+            </Tip>
           ) : null}
           <Button type="primary" loading={checking} onClick={() => void submit(false)}>
             {rule ? "确定修改" : "添加"}
@@ -454,18 +473,18 @@ export function RuleDrawer({
           <Radio.Group>
             <Space direction="vertical">
               <Radio value="group">
-                <Tooltip title="跟随组的模式、顺序和故障切换">地区组</Tooltip>
+                <Tip title="跟随组的模式、顺序和故障切换">地区组</Tip>
               </Radio>
               <Radio value="exit">
-                <Tooltip title="只用这一个出口，不受健康状态或解锁结果影响">固定出口</Tooltip>
+                <Tip title="只用这一个出口，不受健康状态或解锁结果影响">固定出口</Tip>
               </Radio>
               {topo.rules_ordered ? (
                 <>
                   <Radio value="direct">
-                    <Tooltip title="国内解析器解析，直连出去">直连</Tooltip>
+                    <Tip title="国内解析器解析，直连出去">直连</Tip>
                   </Radio>
                   <Radio value="reject">
-                    <Tooltip title="照常解析（只给 IPv4），连接被网关立即拒绝：TCP 复位，其它返回 ICMP 端口不可达">拒绝</Tooltip>
+                    <Tip title="照常解析（只给 IPv4），连接被网关立即拒绝：TCP 复位，其它返回 ICMP 端口不可达">拒绝</Tip>
                   </Radio>
                 </>
               ) : null}
@@ -541,7 +560,7 @@ export function RuleDrawer({
 // ------------------------------------------------------------------ page ---
 
 /** Rows per page of the rules table (the order numbers stay global across pages). */
-export const RULES_PAGE_SIZE = 50;
+export const RULES_PAGE_SIZE = 20;
 
 export default function RulesPage() {
   const { message } = AntApp.useApp();
@@ -549,22 +568,75 @@ export default function RulesPage() {
   const { route, navigate } = useRouter();
   const confirm = useConfirmDanger();
   const [editing, setEditing] = useState<Rule | "new" | null>(null);
-  const [q, setQ] = useState("");
-  const [mgroup, setMgroup] = useState<string | undefined>();
+  useIslandFact(doc.topo ? `${doc.topo.rules.length} 条规则` : null);
+  // The search and the group filter live in the address (back and reload keep them).
+  const [q, setQ] = useState(() => route.query.get("q") ?? "");
+  const [mgroup, setMgroup] = useState<string | undefined>(() => route.query.get("group") || undefined);
+  const [kind, setKind] = useState<"all" | "manual" | "auto">(() => {
+    const k = route.query.get("kind");
+    return k === "manual" || k === "auto" ? k : "all";
+  });
+  const [page, setPage] = useState(() => Math.max(1, Number(route.query.get("page")) || 1));
+  const filterSynced = useRef(false);
+  // Back / forward to an address with another filter: the list follows it.
+  const routeQ = route.query.get("q") ?? "";
+  const routeGroup = route.query.get("group") || undefined;
+  const routeKind = route.query.get("kind");
+  const routePage = Math.max(1, Number(route.query.get("page")) || 1);
+  useEffect(() => {
+    // A rule's address (#/rules/<id>?...) keeps the list as it was; only the list's own address moves it.
+    if (route.params[0]) return;
+    setQ((cur) => (cur === routeQ ? cur : routeQ));
+    setMgroup((cur) => (cur === routeGroup ? cur : routeGroup));
+    setKind(routeKind === "manual" || routeKind === "auto" ? routeKind : "all");
+    setPage(routePage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeQ, routeGroup, routeKind, routePage]);
+  useEffect(() => {
+    // Not on the first render (an address with ?section= or a rule id is kept as it came).
+    if (!filterSynced.current) {
+      filterSynced.current = true;
+      return;
+    }
+    if (route.params[0] || route.query.get("new")) return;
+    // Same page: the router does not ask to leave (unsaved rules stay guarded), and its route follows.
+    const to = listHref();
+    if (window.location.hash !== to) navigate(to, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, mgroup, kind, page]);
+  /** The list's address with the current filter (closing a rule returns to it). */
+  function listHref() {
+    const p = new URLSearchParams();
+    if (q) p.set("q", q);
+    if (mgroup) p.set("group", mgroup);
+    if (kind !== "all") p.set("kind", kind);
+    if (page > 1) p.set("page", String(page));
+    return href("rules") + (p.toString() ? `?${p}` : "");
+  }
   const [retargetErr, setRetargetErr] = useState<api.ApiError | null>(null);
-  const [kind, setKind] = useState<"all" | "manual" | "auto">("all");
   const [importing, setImporting] = useState(false);
   const [analysis, setAnalysis] = useState<Map<string, RuleAnalysis>>(new Map());
   const [sharedNote, setSharedNote] = useState("");
   const [keywordNote, setKeywordNote] = useState("");
   const [upgradeNotes, setUpgradeNotes] = useState<string[]>([]);
   const [moveTo, setMoveTo] = useState<{ rule: Rule; to: number } | null>(null);
-  const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(RULES_PAGE_SIZE);
   /** Rules whose requirement / shadow detail is open (row expansion; the indicator toggles it too). */
   const [expanded, setExpanded] = useState<string[]>([]);
   const topo = doc.topo;
   const focus = route.params[0];
+  // Back from a rule's address to the list: an untouched editor closes with it; one with
+  // changes stays open (nothing typed is dropped) and still asks on its own close.
+  const drawerForm = useRef<FormInstance | null>(null);
+  useEffect(() => {
+    if (!focus) setEditing((cur) => (cur && cur !== "new" && !drawerForm.current?.isFieldsTouched() ? null : cur));
+  }, [focus]);
+  // ?new=1&domain=<name> (from a log line): open a new rule for that name.
+  const newDomain = route.query.get("new") ? (route.query.get("domain") ?? "").trim().replace(/\.$/, "") : null;
+  const hasTopo = !!topo;
+  useEffect(() => {
+    if (newDomain !== null && hasTopo) setEditing("new");
+  }, [newDomain, hasTopo]);
   const ordered = !!topo?.rules_ordered;
 
   // The static ordering analysis of the saved list (shadowing, keyword and
@@ -594,7 +666,7 @@ export default function RulesPage() {
       setEditing(r);
       const list = topo.rules_ordered ? topo.rules : effectiveOrder(topo.rules);
       const i = list.findIndex((x) => x.id === r.id);
-      if (i >= 0) setPage(Math.floor(i / RULES_PAGE_SIZE) + 1);
+      if (i >= 0) setPage(Math.floor(i / pageSize) + 1);
     }
   }, [focus, topo === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -619,7 +691,10 @@ export default function RulesPage() {
     if (kind === "auto" && r.manual) return false;
     if (mgroup && r.mihomo_group !== mgroup) return false;
     if (!q) return true;
-    const hay = [r.name, r.id, r.match_value, r.geosite, ...(r.domains ?? []), r.target_group, r.target_exit, r.mihomo_group].join(" ").toLowerCase();
+    // The target as shown (group / exit names, 直连, 拒绝): the box promises 「去向」.
+    const shownTarget =
+      r.target_action === "direct" ? "直连" : r.target_action === "reject" ? "拒绝" : r.target_exit ? topo?.nodes.find((n) => n.id === r.target_exit)?.name : topo?.region_groups?.find((g) => g.id === r.target_group)?.name;
+    const hay = [r.name, r.id, r.match_value, r.geosite, ...(r.domains ?? []), r.target_group, r.target_exit, shownTarget, r.mihomo_group].join(" ").toLowerCase();
     return hay.includes(q.toLowerCase());
   };
   const shown = sorted.filter(matches);
@@ -750,11 +825,11 @@ export default function RulesPage() {
         const last = classSize(r) - 1;
         return (
           <span className="rule-order">
-            <Tooltip title={`第 ${i + 1} 条（全部 ${sorted.length} 条中）· 优先级数值 ${r.priority}`}>
+            <Tip title={`第 ${i + 1} 条（全部 ${sorted.length} 条中）· 优先级数值 ${r.priority}`}>
               <span className="rule-pos" data-testid={`rule-pos-${r.id}`}>
                 {i + 1}
               </span>
-            </Tooltip>
+            </Tip>
             <Button type="text" size="small" icon={<ArrowUpOutlined />} aria-label={`提前 ${r.name}`} disabled={ci === 0} onClick={() => move(r, ci - 1)} />
             <Button type="text" size="small" icon={<ArrowDownOutlined />} aria-label={`推后 ${r.name}`} disabled={ci === last} onClick={() => move(r, ci + 1)} />
             <Dropdown
@@ -795,15 +870,15 @@ export default function RulesPage() {
             <div className="rule-cell-head">
               <EllipsisText className="rule-name" text={r.name} />
               {r.origin === "mihomo" ? (
-                <Tooltip title={r.source_text}>
+                <Tip title={r.source_text}>
                   <span className="state-word" tabIndex={0}>导入 · 第 {r.source_line} 行</span>
-                </Tooltip>
+                </Tip>
               ) : r.manual ? (
                 <span className="state-word">手动</span>
               ) : (
-                <Tooltip title="内置的自动规则；改动后标为「已改默认」">
+                <Tip title="内置的自动规则；改动后标为「已改默认」">
                   <span className="state-word" tabIndex={0}>内置</span>
-                </Tooltip>
+                </Tip>
               )}
               {!r.manual && r.overridden ? <span className="state-word state-on">已改默认</span> : null}
             </div>
@@ -850,7 +925,7 @@ export default function RulesPage() {
         if (!n) return <Typography.Text type="secondary">—</Typography.Text>;
         const open = expanded.includes(r.id);
         return (
-          <Tooltip title={n.summary} mouseEnterDelay={0.3}>
+          <Tip title={n.summary} mouseEnterDelay={0.3}>
             <button
               type="button"
               className="rule-hint-btn"
@@ -861,7 +936,7 @@ export default function RulesPage() {
             >
               {n.tags}
             </button>
-          </Tooltip>
+          </Tip>
         );
       },
     },
@@ -874,9 +949,9 @@ export default function RulesPage() {
         const err = iss.filter((i) => i.severity === "error");
         if (iss.length === 0) return <Typography.Text type="secondary">—</Typography.Text>;
         return (
-          <Tooltip title={iss.map((i) => i.message).join("\n")}>
+          <Tip title={iss.map((i) => i.message).join("\n")}>
             {err.length > 0 ? <StatusTag kind="failed">{err.length} 个错误</StatusTag> : <StatusTag kind="attention">{iss.length} 个提示</StatusTag>}
-          </Tooltip>
+          </Tip>
         );
       },
     },
@@ -898,7 +973,7 @@ export default function RulesPage() {
             icon={<EditOutlined />}
             onClick={() => {
               setEditing(r);
-              navigate(href("rules", r.id), { replace: true });
+              navigate(href("rules", r.id) + listHref().slice(href("rules").length), { replace: true });
             }}
           >
             编辑
@@ -958,6 +1033,18 @@ export default function RulesPage() {
     >
       <TopologyDocBar />
       <div className="toolbar-row">
+        {ordered ? (
+          // To the tester, with the cursor in its name field.
+          <Button
+            size="small"
+            onClick={() => {
+              document.getElementById("rule-tester")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              document.querySelector<HTMLInputElement>('#rule-tester input[aria-label="测试域名"]')?.focus({ preventScroll: true });
+            }}
+          >
+            测命中
+          </Button>
+        ) : null}
         <SearchInput
           allowClear
           prefix={<SearchOutlined />}
@@ -1083,10 +1170,8 @@ export default function RulesPage() {
       )}
       <IssueList issues={doc.issues.filter((i) => !i.rule_id && (i.group_id || i.code === "no_default_exit"))} />
       {ordered && upgradeNotes.length > 0 ? (
-        <>
-          <div className="status-line" style={{ marginTop: 12 }} data-testid="rules-upgrade-notes">
-            升级后的解析变化（{upgradeNotes.length} 条）
-          </div>
+        <details className="inline-fold">
+          <summary data-testid="rules-upgrade-notes">升级后的解析变化（{upgradeNotes.length} 条）</summary>
           <Note title="升级后的解析变化" testId="rules-upgrade-notes-detail">
             <ul className="plain-list">
               {upgradeNotes.map((n) => (
@@ -1094,7 +1179,7 @@ export default function RulesPage() {
               ))}
             </ul>
           </Note>
-        </>
+        </details>
       ) : null}
       <Modal
         title={moveTo ? `把「${moveTo.rule.name}」移到第几条？` : ""}
@@ -1129,13 +1214,16 @@ export default function RulesPage() {
         </>
       ) : null}
       <RuleDrawer
+        formRef={drawerForm}
+        key={editing === "new" ? `new:${newDomain ?? ""}` : editing?.id ?? "none"}
         open={editing !== null}
         rule={editing === "new" ? null : editing}
         topo={topo}
         keywordNote={keywordNote}
+        preset={editing === "new" && newDomain ? { match_type: "suffix", match_value: newDomain } : undefined}
         onClose={() => {
           setEditing(null);
-          if (focus) navigate(href("rules"), { replace: true });
+          if (focus || newDomain !== null) navigate(listHref(), { replace: true });
         }}
         onApply={(r, insertAt) => {
           const exists = topo.rules.some((x) => x.id === r.id);
@@ -1146,7 +1234,7 @@ export default function RulesPage() {
             setRules(next);
             followRow(next, r.id);
             setEditing(null);
-            if (focus) navigate(href("rules"), { replace: true });
+            if (focus || newDomain !== null) navigate(listHref(), { replace: true });
             return;
           }
           let next = exists ? topo.rules.map((x) => (x.id === r.id ? r : x)) : [...topo.rules, r];
@@ -1155,7 +1243,7 @@ export default function RulesPage() {
           setRules(next);
           if (!exists) followRow(next, r.id);
           setEditing(null);
-          if (focus) navigate(href("rules"), { replace: true });
+          if (focus || newDomain !== null) navigate(listHref(), { replace: true });
         }}
       />
     </Page>

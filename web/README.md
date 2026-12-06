@@ -14,9 +14,9 @@ npm run demo:build && npm run demo:serve   # 演示预览（合成数据，见�
 
 ### 外壳与路由（`App.tsx`、`state.tsx`）
 
-- 侧栏分组：概览 `#/` · 网络（拓扑 `#/topology`、出口 `#/exits`、分流规则 `#/rules`、名单 `#/lists`）· 解析与日志（解析设置 `#/dns`、解析日志 `#/dns-log`、连接日志 `#/conn-log`、链路日志 `#/link-log`）· 资源（服务器 `#/servers`、密钥 `#/keys`、Cloudflare `#/cloudflare`）· 接入（远程接入 `#/remote`）· 运维（部署 `#/deploy`、解锁 `#/unlock`、防泄露 `#/leak`、验收 `#/acceptance`）。路由表是 `App.tsx` 里的 `NAV`：每条路由有自己的 `load: () => import("./XxxPage")`，页面按路由懒加载（`lazyPage`），在 `PageSlot` 里渲染：下载中显示加载骨架（`role="status"`「页面加载中」），页面文件下载失败（断网，或面板升级后旧标签页要的文件已经不在）显示「面板已更新，请刷新」和「刷新」按钮（不自动刷新），页面渲染时抛错仍是「这个页面出错了」和「重试」。拆包规则见下面「首屏与拆包」。窄于 `lg` 时侧栏变成抽屉。
+- 「全部页面」菜单分组（底部 Dock 右边的按钮；Dock 本身是概览、拓扑、出口、日志）：概览 `#/` · 网络（拓扑 `#/topology`、出口 `#/exits`、分流规则 `#/rules`、名单 `#/lists`）· 解析与日志（解析设置 `#/dns`、解析日志 `#/dns-log`、连接日志 `#/conn-log`、链路日志 `#/link-log`）· 资源（服务器 `#/servers`、密钥 `#/keys`、Cloudflare `#/cloudflare`）· 接入（远程接入 `#/remote`）· 运维（部署 `#/deploy`、解锁 `#/unlock`、防泄露 `#/leak`、验收 `#/acceptance`）。路由表是 `App.tsx` 里的 `NAV`：每条路由有自己的 `load: () => import("./XxxPage")`，页面按路由懒加载（`lazyPage`），在 `PageSlot` 里渲染：下载中显示加载骨架（`role="status"`「页面加载中」），页面文件下载失败（断网，或面板升级后旧标签页要的文件已经不在）显示「面板已更新，请刷新」和「刷新」按钮（不自动刷新），页面渲染时抛错仍是「这个页面出错了」和「重试」。拆包规则见下面「首屏与拆包」。窄于 `lg` 时侧栏变成抽屉。
 - 哈希路由，自己实现，没有路由库：`useRouter()` 给出 `route.page`、`route.params`（`#/servers/srv-1` → `["srv-1"]`）、`route.query`，`navigate(href("servers", id))` 跳转。对象链接一律 `href(page, id)`：节点 `#/topology/<node>`、服务器 `#/servers/<id>`、密钥 `#/keys/<id>`、地区组 `#/exits/<id>`、规则 `#/rules/<id>`、设备 `#/remote/<id>`、Mesh 部署 `#/cloudflare?section=mesh`。页面用 `route.params[0]` 打开对应对象的详情抽屉。
-- 顶栏：宿主执行通道是否可用、数据面安装版本或「数据面未安装」、未完成的安装事务、进行中的任务（名单更新、解锁探测、Mesh 部署/撤回），以及常驻的「有改动尚未安装 / 已应用，尚未安装 / 尚未安装到网关 / 拓扑无法编译」。这些都来自一个只读接口 `GET /api/status`（`useStatus()`：`status`、`install`、`jobs`；平时 20 秒、有任务运行时 5 秒轮询一次）。它和**已安装清单**比较，不是和上一次「应用」的快照比较，所以「应用但没安装」也会显示待安装。**只改文档的修改（API 返回 `apply_required: true`）之后调用 `useStatus().markApplyRequired()`**，顶栏立即显示待安装。
+- 顶部状态胶囊：宿主执行通道是否可用、数据面安装版本或「数据面未安装」、未完成的安装事务、进行中的任务（名单更新、解锁探测、Mesh 部署/撤回），以及常驻的「有改动尚未安装 / 已应用，尚未安装 / 尚未安装到网关 / 拓扑无法编译」。这些都来自一个只读接口 `GET /api/status`（`useStatus()`：`status`、`install`、`jobs`；平时 20 秒、有任务运行时 5 秒轮询一次）。它和**已安装清单**比较，不是和上一次「应用」的快照比较，所以「应用但没安装」也会显示待安装。**只改文档的修改（API 返回 `apply_required: true`）之后调用 `useStatus().markApplyRequired()`**，顶栏立即显示待安装。
 - 拓扑文档：`useTopologyDoc()` 持有整份拓扑的工作副本（`topo`、`setTopo`、`dirty`、`save(draft)`、`validate()`、`reload()`、`issues`、`paths`）。编辑整份文档的页面放 `<TopologyDocBar/>`（校验 / 放弃 / 保存草稿 / 保存，并自动注册离开提示）。**用其他 API 改了存储里的文档（名单策略、地区组、远程接入……）之后调用 `applyServerChange(t => …)`，把同样的改动应用到工作副本**，否则之后整份保存会把旧值写回去。
 - 离开提示：`useUnsavedGuard(dirty, message?)`，覆盖站内跳转、浏览器前进后退和关闭标签页。
 
@@ -43,7 +43,7 @@ npm run demo:build && npm run demo:serve   # 演示预览（合成数据，见�
 | `TimeText value` | 相对时间，悬停显示绝对时间；空值和零时间显示「—」 |
 | `Facts items` | 详情抽屉里的键值行 |
 | `Tile` | 概览卡片 |
-| `PendingInstallIndicator` / `ApplyRequiredNotice` | 顶栏的待安装标记；页面内「已保存但还没安装」的提示 |
+| `PendingInstallIndicator` / `ApplyRequiredNotice` | 顶部工具胶囊里的待安装标记；页面内「已保存但还没安装」的提示 |
 | `TopologyDocBar` / `IssueList` | 整份拓扑的保存条和校验问题 |
 | `TABLE_SCROLL` / `RowActions` | 每个表格都用 `scroll={TABLE_SCROLL}`（`x: "max-content"`：放不下时在表格自己的框里横向滚动，页面不横向滚动）；名称列 `className: "cell-name"`（不换行，中文不会一字一行），长文字列给 `width` 和 `className: "cell-text"`，操作列 `title: "操作"`、`fixed: "right"`、`className: "cell-actions"`。操作多于两个时用 `RowActions`：常用的一个留成按钮，其余放进「…」菜单（`aria-label` 为「<名称> 的更多操作」）。在 900 px 和 600 px 下看过 |
 | `downloadText(filename, text)` | 浏览器本地生成文件下载（Blob，不经网络、不进存储），远程接入的一次性配置用它 |
@@ -56,7 +56,7 @@ npm run demo:build && npm run demo:serve   # 演示预览（合成数据，见�
 - 密码、私钥、私钥口令、API token、远程设备的一次性配置：从不从服务端读回（API 也不返回），不放进 `localStorage` / `sessionStorage` / IndexedDB / URL，不写控制台。
 - 表单里用 `SecretField`：不预填、`autocomplete` 关闭；服务端说已设置时显示「已设置 · 替换」。**请求结束后（成功或失败）立即清空这些字段**：`form.setFieldsValue({password: undefined, …})`，抽屉用 `destroyOnClose`。
 - 远程接入的配置（`createRemoteDevice` / `regenerateRemoteDevice` 返回的 `config.text`）只放组件 state；二维码用 antd `QRCode` 在浏览器里生成；下载用 `downloadText`；离开后明确说明无法再次显示，只能重新生成。
-- 面板口令：内存变量 + 镜像到 `sessionStorage`（`meridian.token`，只在本标签页、关闭即清除，刷新不用重输）；顶栏的锁按钮清除它。`localStorage` 里只有外观偏好 `meridian.theme`。
+- 面板口令：内存变量 + 镜像到 `sessionStorage`（`meridian.token`，只在本标签页、关闭即清除，刷新不用重输）；顶部工具胶囊的锁按钮清除它。`localStorage` 里只有外观偏好 `meridian.theme`。
 - 页面不发第三方请求：没有 CDN 字体或脚本、统计、远程二维码或头像服务；一切打包在内。API 字符串一律当文本渲染。
 
 ### API 客户端（`api.ts`、`types.ts`）
@@ -95,7 +95,7 @@ npm run demo:build && npm run demo:serve   # 演示预览（合成数据，见�
 
 三个日志页共用 `log_common.tsx`：开头两句话（`LogIntro`：记录什么、不记录什么、保留多久、存在哪里、谁能看）、明确的空状态（`LogEmpty`，`data-state` 区分未开启 / 未安装 / 没有运行 / 还没有数据）、范围说明的列表、解析日志与连接日志之间的跳转（`relatedHref` / `RelatedPanel`：链接只带设备地址、时间和 MAC——哈希片段，不发给服务端，也从不带名字；目标页向 related 接口查询有界时间窗，只有 `identity == "mac"` 才写「同一设备」，其余写明「未确认是同一台设备」及依据）。
 
-测试：`panel.test.tsx`（资源页、名单、顶栏）和 `pages_*.test.tsx`（上面这些页面的关键交互，按页面分成四个文件）；`log_routes.test.tsx`（四个导航入口和路由、名单页的旧入口、各处到解析设置的链接）、`log_pages.test.tsx`（解析日志和链路日志）、`sniff_journal.test.tsx`（连接日志页和嗅探卡片的入口）、`dns_view.test.tsx`（解析设置）。
+测试：`panel.test.tsx`（资源页、名单、顶部状态）和 `pages_*.test.tsx`（上面这些页面的关键交互，按页面分成四个文件）；`log_routes.test.tsx`（四个导航入口和路由、名单页的旧入口、各处到解析设置的链接）、`log_pages.test.tsx`（解析日志和链路日志）、`sniff_journal.test.tsx`（连接日志页和嗅探卡片的入口）、`dns_view.test.tsx`（解析设置）。
 
 ## 演示预览（只用于开发和验收）
 

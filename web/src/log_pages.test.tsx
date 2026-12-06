@@ -304,6 +304,8 @@ describe("DNS query log page", () => {
     expect(sw).toHaveAttribute("data-setting", "on");
     expect(sw).toHaveAttribute("data-installed", "on");
     expect(sw).toHaveTextContent("已安装，解析日志服务在运行");
+    // Running as it should: the switch is folded into one line; open it first.
+    await userEvent.click(within(screen.getByTestId("dns-log-switch-fold")).getByRole("button", { name: /开关与状态/ }));
     await userEvent.click(within(sw).getByRole("button", { name: "关闭解析日志…" }));
     const dialog = await screen.findByRole("dialog");
     const text = within(dialog).getByTestId("dns-log-disable-confirm");
@@ -699,8 +701,8 @@ describe("DNS query log page", () => {
     const devs = await screen.findByTestId("dns-log-devices");
     const label = await within(devs).findByText(LABEL64);
     expect(label.closest("td")).toHaveClass("col-flex");
-    // The counts wrap too: 29999（慢 12345） does not fit a narrow nowrap column.
-    expect(within(devs).getByText("29999（慢 12345）").closest("td")).toHaveClass("col-flex");
+    // The counts wrap too: 29,999（慢 12,345） does not fit a narrow nowrap column.
+    expect(within(devs).getByText(`${(29999).toLocaleString()}（慢 ${(12345).toLocaleString()}）`).closest("td")).toHaveClass("col-flex");
     const recsBox = screen.getByTestId("dns-log-records");
     const name = await within(recsBox).findByText(LONGNAME);
     expect(name).toHaveClass("ellipsis-text");

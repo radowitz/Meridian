@@ -55,6 +55,8 @@ Go 标准库：BSD-3-Clause。全部宽松许可，要求在分发二进制时�
 
 直接依赖（`web/package.json`）：`react` / `react-dom` 18.3.1（MIT）、`antd` 5.x（MIT）、`@ant-design/icons` 5.x（MIT）、`@xyflow/react` 12.x（MIT）。按 `web/package-lock.json`，运行时依赖树共 95 个包：MIT 86 个、ISC 8 个、BSD-3-Clause 1 个，没有 copyleft 许可。开发依赖（Vite、Vitest、TypeScript、Testing Library、jsdom 等）只在构建和测试时使用，不进产物。
 
+改编的源码（不是 npm 包）：面板的液态玻璃 Dock、开关和部署胶囊（`web/src/glass/`）的着色器和动效改编自 dinggao-ui 的 3 个免费组件（github.com/VaneAi888/dinggao-ui，**MIT**，© 2026 Vane；该仓库的 MIT 只覆盖那 12 个免费组件，不含其网站上的 Pro 组件，这里也没有用到）。许可全文在 `web/public/licenses/dinggao-ui.txt`（构建时复制进 `web/dist/licenses/`，随镜像发布，面板在 `/licenses/dinggao-ui.txt` 提供），各源文件开头注明出处。
+
 ## 6. 只做格式兼容、不使用代码的项目
 
 - **mihomo / Clash 配置**：面板能导入 mihomo 的 YAML（`internal/mihomo/import.go`，用 `gopkg.in/yaml.v3` 解析），只读取格式，不包含、不链接、不调用 mihomo 的任何代码。mihomo 的许可（GPL-3.0）不因此适用于 Meridian。

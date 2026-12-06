@@ -60,6 +60,8 @@ export function panelStatus(over: Partial<PanelStatus> & { installOver?: Partial
     pending: null,
     jobs: { lists: idle, unlock: idle, mesh: idle },
     previous_available: true,
+    // A real status names the snapshot a rollback goes back to whenever one exists.
+    previous: { version: 2, created_at: "2026-01-01T00:00:00Z" },
     ...rest,
   };
 }

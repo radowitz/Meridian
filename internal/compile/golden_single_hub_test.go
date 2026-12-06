@@ -54,6 +54,42 @@ func withoutDNSHostsInclude(b *Bundle) *Bundle {
 	return &out
 }
 
+// withoutDialOutRebind removes the source-port rebind of NAT dial-out
+// nodes (added after the pins): the refresh files of a node that has only
+// it, its timer's enable line, or its block in a refresh script that also
+// re-resolves names.
+func withoutDialOutRebind(b *Bundle) *Bundle {
+	out := *b
+	out.Files = make(map[string]string, len(b.Files))
+	only := map[string]bool{}
+	for p, body := range b.Files {
+		if strings.HasSuffix(p, EndpointRefreshScript) && strings.Contains(body, "\nrebind '") && !strings.Contains(body, "\nrefresh '") {
+			only[strings.TrimSuffix(p, EndpointRefreshScript)] = true
+		}
+	}
+	for p, body := range b.Files {
+		dir := ""
+		if rest, ok := strings.CutPrefix(p, "nodes/"); ok && strings.Contains(rest, "/") {
+			dir = "nodes/" + rest[:strings.Index(rest, "/")]
+		}
+		if dir != "" && only[dir] {
+			if strings.HasSuffix(p, EndpointRefreshScript) || strings.HasSuffix(p, EndpointRefreshUnit) || strings.HasSuffix(p, EndpointRefreshTimer) {
+				continue
+			}
+			if strings.HasSuffix(p, "/meridian-up.sh") {
+				body = strings.Replace(body, "enable_unit "+EndpointRefreshTimer+"\n", "", 1)
+			}
+		} else if strings.HasSuffix(p, EndpointRefreshScript) {
+			if i := strings.Index(body, "# This node dials out from behind a NAT"); i >= 0 {
+				j := strings.Index(body, "\nrefresh '")
+				body = body[:i] + body[j+1:]
+			}
+		}
+		out.Files[p] = body
+	}
+	return &out
+}
+
 func checkGolden(t *testing.T, name string, b *Bundle) {
 	t.Helper()
 	path := filepath.Join("testdata", name)
@@ -138,10 +174,10 @@ var preLogCompile = map[string][2]string{
 	// the digests of the compiler before the logs, except shared_relays:
 	// its gateway scripts carry the protected switch transaction (T2; QA:
 	// failed-fallback counters restored, a killed pass past its commit point finishes;
-	// docs/review-391aa50.md).
+	// docs/review-391aa50.md); dual legs (link dial_v6: IPv4 first, IPv6 fallback).
 	"example":       {"64b6e37cc0fbd5ea789292d5032113b2a70c802fa14f16ad09a2cf99974c070a", "5a3c48c9453a63f84c5512095f830694013d3978b7e70d625fc09a542e1cf4b3"},
 	"dual_hub":      {"9c77a6cb7140c28ebd71c9bf2c22a23a701be5f4aa4117b0a14bc51779d20a3a", "446dc28f0a6826bc4f24d759e9dc24a2ab2f3144a92a9e872186fa48c2c9be32"},
-	"shared_relays": {"a074fb85055c0b1a12a35a40f9194a9c7d66f776e2857bea2fd79733d27fabc4", "04ef8a7cb655ed12542e122f2db0247049d93c4d7688f4215a2f8a04be5d0af9"},
+	"shared_relays": {"0b374bf209a0eca643381aa43f7187d4c9226cdf62433c68bd512216e24c1d0c", "ab4548b789f841c173c08d2e3a5eaa5b2da071cf40c4f333d7c8ddfcf9b9d28d"},
 	"nested":        {"d8e97ec433e32d27091c72ceaf062ab57e5b78cee682ebd906157ed21b914bb1", "f6cf850a3f0b198a3441b9b4f23ad733ac864f51b66d30d2c24cb8b681a77e2b"},
 	"external":      {"d9cd9652ed88152a8a3f87bc13d5a72cfca56026cac35d7e4a7c2ebf30ae8306", "8718e00e4429683ebdf3cab26a3dfe983f60a90ceb79048ee03ef5c65896e3ee"},
 }
@@ -221,7 +257,7 @@ func TestCompileUnchangedSinceBeforeTheLogs(t *testing.T) {
 						gw = n.ID
 					}
 				}
-				sum := sha256.Sum256([]byte(goldenDigest(withLegacyFailoverComments(withoutLinkJournal(t, withoutTrafficCounters(t, topo, withoutProbeDNSException(t, topo, withoutDNSHostsInclude(b))), gw)))))
+				sum := sha256.Sum256([]byte(goldenDigest(withoutDialOutRebind(withLegacyFailoverComments(withoutLinkJournal(t, withoutTrafficCounters(t, topo, withoutProbeDNSException(t, topo, withoutDNSHostsInclude(b))), gw))))))
 				if os.Getenv("MERIDIAN_UPDATE_GOLDEN") == "1" {
 					t.Logf("%s (sniff %v, %s): %s", name, sniffed, vname, hex.EncodeToString(sum[:]))
 				} else if got := hex.EncodeToString(sum[:]); got != preLogCompile[name][si] {

@@ -11,6 +11,7 @@ import { deployPendingNodes } from "./automatic_deploy";
 // page); it uses the shared helpers of ui.tsx as they are.
 
 import { Alert, Button, Collapse, Space, Tag, Typography } from "antd";
+import { DeployCapsule } from "./glass/DeployCapsule";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "./api";
 import type { ApiError } from "./api";
@@ -244,8 +245,8 @@ function PlanPreview({ view, onStart, starting }: { view: DeployView; onStart: (
               ）：面板的记录已与这份内容一致，只是没有读回服务器上的安装记录。开始后可以单独或全部核对，不安装任何东西，也不受上面的顺序约束。
             </Typography.Paragraph>
           ) : null}
-          <Button type="primary" style={{ marginTop: 12 }} onClick={onStart} loading={starting} data-testid="deploy-start">
-            按这个顺序开始
+          <Button style={{ marginTop: 12 }} onClick={onStart} loading={starting} data-testid="deploy-start">
+            逐台手动部署
           </Button>
         </>
       )}
@@ -907,17 +908,15 @@ export function DeploymentGuide({ onChanged, header, onLinkChanged, onAuto }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onAuto, autoReady, autoDisabled, autoLoading, failed, installs.join("\n"), verifies.join("\n")]);
   return (
-    <Section title="按顺序部署待变更节点" id="guide">
+    <Section title="待变更节点的部署顺序" id="guide">
       <div data-testid="deploy-guide">
         {header}
         {progress ? <AutoDeployProgress /> : null}
-        <Note>{"可逐台确认，或启动自动检测并部署。"}{" "}
+        <Note>{"可「逐台手动部署」，或用「自动部署」一次跑完。"}{" "}
           顺序：挂在中继出口后面的出口 → 出口 → 备用枢纽 → 主枢纽 → 中继 → 网关；管理通道经过别的节点时，被经过的节点排在后面。每一步都是下面「远端节点」和「安装到本机」里的同一套预检和下发，只是按顺序串起来。只需核对、不会安装任何东西的节点单独列出，不受这个顺序约束。一台被预检阻断或连不上时，可以跳过它继续不依赖它的节点（同层的出口、其它中继）；依赖它的节点（它后面的枢纽、中继和网关，它转发的中继出口，经它管理的节点）继续等待。结果不明或失败的一步不能跳过，要先重新核对。
         </Note>
         {onAuto ? null : (
-          <Button disabled={autoDisabled} loading={act.busy === "auto"} onClick={autoStart}>
-            自动检测并部署
-          </Button>
+          <DeployCapsule label="自动部署" disabled={autoDisabled} loading={act.busy === "auto"} onClick={autoStart} />
         )}
         {view && !autoReady && !onAuto ? <Typography.Text type="secondary" style={{ marginInlineStart: 8 }}>当前没有待部署节点</Typography.Text> : null}
         <ApiErrorAlert error={act.error} onClose={act.clear} />

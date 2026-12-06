@@ -206,7 +206,7 @@ func (m meshState) ref() credentials.Ref {
 	if m.j == nil {
 		return credentials.Ref{Kind: "mesh_deployment", ID: "unknown", Name: "Mesh 部署记录无法读取"}
 	}
-	return credentials.Ref{Kind: "mesh_deployment", ID: m.j.RunID, Name: "Mesh 部署（" + m.j.State + "）"}
+	return credentials.Ref{Kind: "mesh_deployment", ID: m.j.RunID, Name: "Mesh 部署（" + mesh.StateWord(m.j.State) + "）"}
 }
 
 // serverRefs: topology nodes on the server, and deployments that pinned

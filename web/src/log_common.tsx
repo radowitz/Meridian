@@ -49,6 +49,29 @@ export function absTime(value: string | undefined | null): string {
   return Number.isNaN(d.getTime()) ? value : formatAbsolute(d);
 }
 
+/** The rules page with a new rule for `name` open (a log line's "this went the wrong way"). */
+export function newRuleHref(name: string): string | null {
+  const n = name.replace(/\.$/, "");
+  return n ? `${href("rules")}?new=1&domain=${encodeURIComponent(n)}` : null;
+}
+
+/** The rules page testing which rule `name` hits (scrolled to the tester). */
+export function testRuleHref(name: string, mac?: string): string | null {
+  const n = name.replace(/\.$/, "");
+  // The device's MAC goes along: a rule for that device must count (as it did for the logged connection).
+  return n ? `${href("rules")}?test=${encodeURIComponent(n)}${mac ? `&mac=${encodeURIComponent(mac)}` : ""}` : null;
+}
+
+/** Records per page: fewer on a phone (one paging there, no local cap on top of it). */
+export function logPageLimit(): number {
+  return typeof window !== "undefined" && window.matchMedia?.(STACK_QUERY).matches ? 20 : 50;
+}
+
+/** Gateway texts quote UTC times ("2026-12-04 18:18:29Z"): show them in the same local format as the rest of the page. */
+export function localTimes(text: string): string {
+  return text.replace(/\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, (m) => absTime(m.replace(" ", "T")));
+}
+
 /**
  * The two sentences a log page starts with: what it records and what it
  * does not; how long it is kept, where, and who can read it.
@@ -89,9 +112,14 @@ export function LogToolbar({
   onClear,
   clearLabel = "清空",
   clearDisabled,
+  active = 0,
+  onResetFilters,
 }: {
   testId?: string;
   filters?: ReactNode;
+  /** How many filters are set (a phone shows it on the folded 筛选 button). */
+  active?: number;
+  onResetFilters?: () => void;
   stats?: ReactNode;
   onRefresh?: () => void;
   onClear?: () => void;
@@ -104,9 +132,17 @@ export function LogToolbar({
   return (
     <div className="log-toolbar">
       {phone && filters ? <>
-        <Button size="small" onClick={() => setOpen(true)}>筛选</Button>
+        <Space size={6}>
+          <Button size="small" type={active ? "primary" : "default"} ghost={!!active} onClick={() => setOpen(true)}>
+            {active ? `筛选 · ${active}` : "筛选"}
+          </Button>
+          {active && onResetFilters ? <Button size="small" type="text" onClick={onResetFilters}>清除筛选</Button> : null}
+        </Space>
         <Drawer title="日志筛选" width="100%" open={open} onClose={() => setOpen(false)}
-          footer={<Button type="primary" block onClick={() => setOpen(false)}>查看结果</Button>}>
+          footer={<Space style={{ width: "100%" }} direction="vertical">
+            <Button type="primary" block onClick={() => setOpen(false)}>查看结果</Button>
+            {active && onResetFilters ? <Button block onClick={() => { onResetFilters(); setOpen(false); }}>清除全部筛选</Button> : null}
+          </Space>}>
           {controls}
         </Drawer>
       </> : controls ?? <span />}

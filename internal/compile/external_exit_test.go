@@ -496,8 +496,15 @@ func TestNoNestedNoExternalArtifacts(t *testing.T) {
 	for _, topo := range []model.Topology{defaults.Example(), defaults.DualHubExample(), defaults.SharedRelaysExample()} {
 		model.MigrateRegionGroups(&topo)
 		b := mustCompile(t, topo)
+		dialOut := map[string]bool{}
+		for _, n := range topo.Nodes {
+			dialOut[n.ID] = n.NatDialOut
+		}
 		for p, body := range b.Files {
 			for _, bad := range []string{"nested_snat", "nested_guard", "ext_dnat", "meridian-gost", "meridian-ext-", "# meridian-ext:", `"${iface%%|*}"`, "meridian-endpoint-refresh"} {
+				if bad == "meridian-endpoint-refresh" && strings.HasPrefix(p, "nodes/") && dialOut[strings.Split(p, "/")[1]] {
+					continue // a NAT dial-out exit's source-port rebind
+				}
 				if strings.Contains(body, bad) || strings.Contains(p, bad) {
 					t.Errorf("%s carries %q without nested or external exits", p, bad)
 				}
@@ -680,5 +687,90 @@ func TestExternalProbeDNSException(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A NAT dial-out exit changes the source port of a dialed tunnel that has
+// gone silent (a new flow through the NAT in front of it), and only then.
+func TestDialOutRebind(t *testing.T) {
+	topo := defaults.Example()
+	model.MigrateRegionGroups(&topo)
+	var dial *model.Node
+	for i := range topo.Nodes {
+		if topo.Nodes[i].NatDialOut {
+			dial = &topo.Nodes[i]
+			break
+		}
+	}
+	if dial == nil {
+		t.Fatal("the example has no NAT dial-out exit")
+	}
+	b := mustCompile(t, topo)
+	script := b.File("nodes/" + dial.ID + EndpointRefreshScript)
+	m := regexp.MustCompile(`(?m)^rebind '([^']+)' '([^']+)'$`).FindAllStringSubmatch(script, -1)
+	if len(m) == 0 || !strings.Contains(b.File("nodes/"+dial.ID+"/usr/local/sbin/meridian-up.sh"), "enable_unit "+EndpointRefreshTimer) {
+		t.Fatalf("no rebind for %s:\n%s", dial.ID, script)
+	}
+	for p, body := range b.Files {
+		if strings.HasSuffix(p, EndpointRefreshScript) && strings.Contains(body, "\nrebind '") && !strings.HasPrefix(p, "nodes/"+dial.ID+"/") {
+			for _, n := range topo.Nodes {
+				if strings.HasPrefix(p, "nodes/"+n.ID+"/") && !n.NatDialOut {
+					t.Errorf("%s rebinds without dialing out from behind a NAT", p)
+				}
+			}
+		}
+	}
+	// Alpine: no timer there, so nothing of it.
+	alp := topo
+	alp.Nodes = append([]model.Node(nil), topo.Nodes...)
+	for i := range alp.Nodes {
+		if alp.Nodes[i].ID == dial.ID {
+			alp.Nodes[i].OS = model.OSAlpine
+		}
+	}
+	if ab, err := Compile(alp); err == nil && strings.Contains(ab.File("nodes/"+dial.ID+EndpointRefreshScript), "rebind") {
+		t.Error("an Alpine dial-out exit got the rebind")
+	}
+	if !bashOK() {
+		t.Skip("bash not available")
+	}
+	iface, pub := m[0][1], m[0][2]
+	run := func(age int) string {
+		dir := t.TempDir()
+		log := filepath.Join(dir, "calls")
+		stub := `#!/bin/bash
+echo "$0 $*" >> ` + log + `
+case "$1 $3" in
+  "show latest-handshakes") if [ ` + itoa(age) + ` -eq -2 ]; then echo "other	5"; elif [ ` + itoa(age) + ` -lt 0 ]; then echo "` + pub + `	0"; else echo "` + pub + `	$((1000000 - ` + itoa(age) + `))"; fi ;;
+  "show listen-port") echo 51000 ;;
+esac
+`
+		for name, body := range map[string]string{"wg": stub, "ip": "#!/bin/bash\nexit 0\n", "date": "#!/bin/bash\necho 1000000\n", "timeout": "#!/bin/bash\nshift\nexec \"$@\"\n"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f := filepath.Join(dir, "refresh.sh")
+		os.WriteFile(f, []byte(script), 0o755)
+		cmd := exec.Command("bash", f)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		calls, _ := os.ReadFile(log)
+		return string(calls)
+	}
+	set := "set " + iface + " listen-port 0"
+	if c := run(30); strings.Contains(c, set) {
+		t.Errorf("a fresh handshake changed the port:\n%s", c)
+	}
+	if c := run(EndpointStaleSec + 10); !strings.Contains(c, set) {
+		t.Errorf("a silent tunnel kept its port:\n%s", c)
+	}
+	if c := run(-1); !strings.Contains(c, set) {
+		t.Errorf("a tunnel that never handshook kept its port:\n%s", c)
+	}
+	if c := run(-2); strings.Contains(c, set) {
+		t.Errorf("a peer not on the interface changed the port:\n%s", c)
 	}
 }

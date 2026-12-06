@@ -707,6 +707,11 @@
          "state": "udp"
         },
         {
+         "label": "UDP 腿，经 IPv6",
+         "level": "info",
+         "state": "udp_v6"
+        },
+        {
          "label": "WSS 腿（伴随承载接管）",
          "level": "info",
          "state": "wss"

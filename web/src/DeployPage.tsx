@@ -1,3 +1,4 @@
+import { useIslandFact } from "./island";
 import { applyDeployLinkChanges } from "./automatic_deploy";
 // 部署: the operations centre. What an install would change, installing to
 // this gateway (one transaction, compensated on failure), rolling back,
@@ -15,7 +16,8 @@ import {
   RollbackOutlined,
   SendOutlined,
 } from "@ant-design/icons";
-import { Alert, App as AntApp, Button, Collapse, Dropdown, Empty, Modal, Space, Tag, Tooltip, Typography } from "antd";
+import { Alert, App as AntApp, Button, Collapse, Dropdown, Empty, Modal, Space, Tag, Typography } from "antd";
+import { DeployCapsule } from "./glass/DeployCapsule";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import * as api from "./api";
 import type { ApiError } from "./api";
@@ -69,7 +71,7 @@ import { type ApiState, formatAbsolute,
   noteRateLimited,
   retryAfterOf,
   useCooldowns,
-  Note,
+  Note, Tip,
 } from "./ui";
 
 // -------------------------------------------------------------- the diff ---
@@ -147,7 +149,8 @@ const FILE_STATUS: Record<FileDiff["status"], { label: string; color: string }> 
   changed: { label: "修改", color: "blue" },
 };
 
-function PendingChanges({ nodeName }: { nodeName: (id: string) => string }) {
+/** `listed`: the deployment guide below lists the nodes in order already (no second list here). */
+function PendingChanges({ nodeName, listed = false }: { nodeName: (id: string) => string; listed?: boolean }) {
   const { install, status } = useStatus();
   const diff = useApi(() => api.diff(), [install.kind]);
   const files = useMemo(() => (diff.data ? parseDiff(diff.data.diff) : []), [diff.data]);
@@ -196,7 +199,10 @@ function PendingChanges({ nodeName }: { nodeName: (id: string) => string }) {
   return (
     <>
       <div data-testid="pending-changes">
-        {pending.length ? (
+        {pending.length && listed ? (
+          // The guide below lists them in order (it may still show the last run): their names here, in one line.
+          <div style={{ color: "var(--m-text-2)" }} data-testid="pending-deploy-nodes" data-prose-exempt>{`待安装：${pending.map((n) => `${n.node_name || n.node_id}${n.reason ? `（${n.reason}）` : ""}`).join("、")}`}</div>
+        ) : pending.length ? (
           <ul className="plain-list" data-testid="pending-deploy-nodes">
             {pending.map(node => <li key={node.node_id}>
               <strong>{node.node_name || node.node_id}</strong>{node.reason ? ` · ${node.reason}` : ""}
@@ -422,10 +428,29 @@ interface PeerKeyProblem {
 
 /** Where a peer without a public key is fixed: its row in 远端节点 (managed) or the topology. */
 function scrollToRemote(id: string) {
-  const row = document.querySelector(`[data-testid="remote-node-${CSS.escape(id)}"]`) as HTMLElement | null;
-  row?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-  row?.classList.add("row-flash");
-  window.setTimeout(() => row?.classList.remove("row-flash"), 2000);
+  const find = () => document.querySelector(`[data-testid="remote-node-${CSS.escape(id)}"]`) as HTMLElement | null;
+  const go = (row: HTMLElement | null) => {
+    if (!row) return;
+    row.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    row.classList.add("row-flash");
+    window.setTimeout(() => row.classList.remove("row-flash"), 2000);
+  };
+  // The 远端节点 fold may be closed (its rows hidden, still in the page): open it first.
+  const toggle = document.querySelector<HTMLButtonElement>('#remote .fold-toggle[aria-expanded="false"]');
+  toggle?.click();
+  // A phone shows the first cards only: show more until the row is there (bounded).
+  let tries = 0;
+  const seek = () => {
+    const row = find();
+    const more = document.querySelector<HTMLButtonElement>("#remote .data-cards-more");
+    if (!row && more && tries++ < 20) {
+      more.click();
+      requestAnimationFrame(seek);
+      return;
+    }
+    go(row ?? document.getElementById("remote"));
+  };
+  requestAnimationFrame(() => requestAnimationFrame(seek));
 }
 
 /**
@@ -686,18 +711,24 @@ function InstallSection({ host, reloadHost, nodes }: { host: HostStatus | undefi
   const mode: "runtime" | "snapshot" = installed ? "runtime" : "snapshot";
   // Older panels' status has no previous_available: assume there may be one.
   const canRollBack = status?.previous_available !== false;
+  // The target is named and sent: a rollback from another tab in between is refused, not reversed.
+  const target = status?.previous;
+  // Version 0: an old snapshot without a version record (still confirmed against: the request carries 0).
+  const targetName = target && target.version > 0 ? `v${target.version}` : "上一份";
+  const targetText = target && target.version > 0 ? `v${target.version}${target.created_at ? `（${formatAbsolute(new Date(target.created_at))} 的快照）` : ""}` : "上一份快照";
   const doRollback = () =>
     confirm({
-      title: mode === "runtime" ? "回滚网关（含宿主网络）？" : "只回滚数据目录快照？",
+      title: mode === "runtime" ? `把网关回滚到 ${targetName}？` : "只回滚数据目录快照？",
       consequence:
         mode === "runtime"
-          ? "网关上的文件、接口、服务和防火墙表恢复到上一次安装前的版本，数据目录快照一起交换；这次安装新加的资源会被移除。失败会补偿。再回滚一次会换回来。"
+          ? `网关上的文件、接口、服务和防火墙表恢复到 ${targetText}，数据目录快照一起交换；当前版本新加的资源会被移除。失败会补偿。再回滚一次会换回来。只回滚这台网关，远端节点不变。`
           : "只交换数据目录里的两份快照，网关上什么都不动。只在网关上还没有安装 Meridian 时可用。",
       okText: "回滚",
       onOk: () =>
         act.run(async () => {
           setResult(null);
-          const r = await api.rollback(mode);
+          // Always sent (0: an old snapshot without a version record, checked as the version the lock gives it).
+          const r = await api.rollback(mode, target?.version);
           setResult({ kind: "rollback", res: r });
           message.success("已回滚");
         }, "rollback").finally(after),
@@ -740,15 +771,17 @@ function InstallSection({ host, reloadHost, nodes }: { host: HostStatus | undefi
         <div className="install-row">
           <div>
             <Note>
-              写入 Meridian 的文件，经 meridian-host 启动服务并做健康检查，失败自动补偿回安装前。成功不代表分流、防泄露或解锁已验证（去「防泄露」「解锁」页确认）。
+              写入 Meridian 的文件，经 meridian-host 启动服务并做健康检查，失败自动补偿回安装前。成功不代表分流、防泄露或解锁已验证（看顶栏的防泄露状态，或去「解锁」页确认）。
             </Note>
             {(() => {
               const ea = (status as unknown as Record<string, unknown> | null)?.endpoint_access;
               const text = endpointAccessText(ea);
               return text ? (
-                <p className="endpoint-access" data-testid="deploy-endpoint-access" title={endpointAccessTitle(ea)}>
-                  <span className="status-text">局域网到隧道端点：{text}</span>
-                </p>
+                <Tip title={endpointAccessTitle(ea)}>
+                  <p className="endpoint-access" data-testid="deploy-endpoint-access" tabIndex={0}>
+                    <span className="status-text">局域网到隧道端点：{text}</span>
+                  </p>
+                </Tip>
               ) : null;
             })()}
           </div>
@@ -756,7 +789,7 @@ function InstallSection({ host, reloadHost, nodes }: { host: HostStatus | undefi
             <Button disabled={!agentOK || !!pending} loading={!!hostPf?.running} onClick={runHostPf} data-testid="host-preflight-run">
               安装前预检
             </Button>
-            <Tooltip title={agentOK && pfBlocks ? pfReason ?? "预检有阻断项" : undefined}>
+            <Tip title={agentOK && pfBlocks ? pfReason ?? "预检有阻断项" : undefined}>
               <Button
                 type="primary"
                 icon={<CloudUploadOutlined />}
@@ -766,13 +799,13 @@ function InstallSection({ host, reloadHost, nodes }: { host: HostStatus | undefi
               >
                 安装到网关
               </Button>
-            </Tooltip>
+            </Tip>
             {!agentOK ? (
-              <Tooltip title="没有宿主执行通道时可用：只把编译结果存成快照，不碰网关">
+              <Tip title="没有宿主执行通道时可用：只把编译结果存成快照，不碰网关">
                 <Button disabled={blocked || !!pending} loading={act.busy === "apply"} onClick={doApplyOnly} data-testid="apply-only">
                   只写入数据目录
                 </Button>
-              </Tooltip>
+              </Tip>
             ) : null}
           </Space>
         </div>
@@ -850,14 +883,16 @@ function InstallSection({ host, reloadHost, nodes }: { host: HostStatus | undefi
           ) : null}
           {withdrawn || !canRollBack ? null : (
             <li className="version-row" data-testid="version-previous">
-              <span className="mono">上一份</span>
-              <span className="muted">—</span>
-              <span className="version-summary">{installed ? "网关与数据目录" : "数据目录快照"}</span>
+              <span className="mono">{status?.previous && status.previous.version > 0 ? `v${status.previous.version}` : "上一份"}</span>
+              {status?.previous?.created_at ? <span className="muted">快照于 <TimeText value={status.previous.created_at} /></span> : <span className="muted">—</span>}
+              <span className="version-summary">{installed ? "只回滚这台网关（网关与数据目录），远端节点不变" : "数据目录快照"}</span>
               <Button
                 size="small"
                 icon={<RollbackOutlined />}
                 danger
-                disabled={!!pending || (installed ? !agentOK : false)}
+                // Not before the status names the target (the request carries it).
+                // The status must name the target (absent while another rollback swaps the snapshots: refresh).
+                disabled={!!pending || !status || !status.previous || (installed ? !agentOK : false)}
                 loading={act.busy === "rollback"}
                 onClick={doRollback}
                 data-testid="rollback"
@@ -914,13 +949,13 @@ export function NodeInstallTag({ st }: { st: NodeInstallState | undefined }) {
   // node was never recorded: said next to the state, not counted as pending.
   const unrecorded = st.state === "in_sync" && (st.socks_unrecorded?.length ?? 0) > 0;
   return (
-    <Tooltip title={lines.length ? <div>{lines.map((l, i) => <div key={i}>{l}</div>)}</div> : undefined}>
+    <Tip title={lines.length ? <div>{lines.map((l, i) => <div key={i}>{l}</div>)}</div> : undefined}>
       <span data-testid={`node-state-${st.node_id}`}>
         <StatusTag kind={v.kind}>{v.label}</StatusTag>
         {st.verify?.state === "mismatch" ? <StatusTag kind="attention">记录不一致</StatusTag> : null}
         {unrecorded ? <StatusTag kind="unverified">{SOCKS_UNRECORDED_LABEL}</StatusTag> : null}
       </span>
-    </Tooltip>
+    </Tip>
   );
 }
 
@@ -1018,7 +1053,7 @@ function RemoteNodes({ nodes, servers, onWithdrawn, summary, open, openSignal }:
   return (
     <Fold title="远端节点" id="remote" summary={summary} defaultOpen={open} openSignal={openSignal}>
       <Note>
-        批量处理用页面右上角的「按顺序部署」。单独处理时先「生成密钥并下发」到远端节点，再「安装到网关」：网关配置要用各对端公钥；改了拓扑也先下发再安装，否则可切换地区组的名字在出口更新前解析不了。
+        批量处理用页面右上角的「自动部署」。单独处理时先「生成密钥并下发」到远端节点，再「安装到网关」：网关配置要用各对端公钥；改了拓扑也先下发再安装，否则可切换地区组的名字在出口更新前解析不了。
       </Note>
       {keyless.length > 0 ? (
         <Alert
@@ -1083,9 +1118,9 @@ function RemoteNodes({ nodes, servers, onWithdrawn, summary, open, openSignal }:
             width: 132,
             render: (_, n) =>
               n.public_key ? (
-                <Tooltip title={n.public_key}>
+                <Tip title={n.public_key}>
                   <span className="state-word" tabIndex={0}>已有</span>
-                </Tooltip>
+                </Tip>
               ) : (
                 <span data-testid={`keyless-${n.id}`}>
                   <SplitStatus kind="attention" label="还没有 · 第一次下发" detail="hidden" title="还没有密钥：第一次下发时生成" />
@@ -1107,7 +1142,7 @@ function RemoteNodes({ nodes, servers, onWithdrawn, summary, open, openSignal }:
               ];
               return (
                 <Space size={4} className="table-actions">
-                  <Tooltip title={cooldownOf(n.server_id) > 0 ? `服务器暂时拒绝面板的来源地址（限速）：${cooldownOf(n.server_id)} 秒后再试` : notReady}>
+                  <Tip title={cooldownOf(n.server_id) > 0 ? `服务器暂时拒绝面板的来源地址（限速）：${cooldownOf(n.server_id)} 秒后再试` : notReady}>
                     {first ? (
                       <Button type="primary" size="small" icon={<KeyOutlined />} disabled={!ready || cooldownOf(n.server_id) > 0} loading={pf?.node.id === n.id && pf.running} onClick={() => runPreflight(n, "rotate")}>
                         生成密钥并下发
@@ -1117,7 +1152,13 @@ function RemoteNodes({ nodes, servers, onWithdrawn, summary, open, openSignal }:
                         下发
                       </Button>
                     )}
-                  </Tooltip>
+                  </Tip>
+                  {/* A disabled button cannot be tapped for its tooltip: the reason in words, beside it. */}
+                  {cooldownOf(n.server_id) > 0 ? (
+                    <span className="muted table-action-why">{`限速，${cooldownOf(n.server_id)} 秒后再试`}</span>
+                  ) : !ready && notReady ? (
+                    <span className="muted table-action-why">{notReady}</span>
+                  ) : null}
                   <Dropdown
                     trigger={["click"]}
                     menu={{
@@ -1482,7 +1523,7 @@ function GatewayStat() {
   const { install } = useStatus();
   switch (install.kind) {
     case "in_sync":
-      return <span className="deploy-stat-ok">v{install.version} 已同步</span>;
+      return <span className="deploy-stat-ok">已同步</span>;
     case "changed":
       return <span className="deploy-stat-pending">{install.version != null ? `v${install.version} → ` : ""}{install.appliedOnly ? "已应用，未安装" : "有改动待安装"}</span>;
     case "not_installed":
@@ -1498,7 +1539,7 @@ function GatewayStat() {
 
 export default function DeployPage() {
   const doc = useTopologyDoc();
-  const { route } = useRouter();
+  const { route, navigate } = useRouter();
   const section = route.query.get("section");
   // Every link to a part (a card, a deep link, the same one again) opens its fold, then scrolls to it.
   const [signal, setSignal] = useState(0);
@@ -1524,6 +1565,7 @@ export default function DeployPage() {
   const pendingNodes = nodes.filter((n) => n.pending);
   const remoteStates = nodes.filter((n) => n.role !== "gateway");
   const remoteFresh = remoteStates.filter((n) => !n.pending).length;
+  useIslandFact(status && remoteStates.length ? `远端节点 ${remoteFresh}/${remoteStates.length} 已是最新` : null);
   const run = status?.deploy_run;
   const lastInstalled = nodes.map((n) => n.installed_at).filter((t): t is string => !!t).sort().at(-1);
   // The guide lives in the 待安装的改动 fold: it opens while a deployment runs or one just failed.
@@ -1531,7 +1573,7 @@ export default function DeployPage() {
   // The count is what the deployment will install (its plan or open run), not the panel's pending flags.
   const installCount = auto?.installs.length ?? 0;
   const verifyCount = auto?.verifies.length ?? 0;
-  const deployLabel = installCount > 0 ? `按顺序部署 ${installCount} 个节点` : verifyCount > 0 ? `核对 ${verifyCount} 个节点` : "按顺序部署";
+  const deployLabel = installCount > 0 ? `自动部署 ${installCount} 个节点` : verifyCount > 0 ? `核对 ${verifyCount} 个节点` : "自动部署";
   // An interrupted host transaction is recovered in the gateway part: keep it open.
   const hostTxn = !!status?.pending || !!host.data?.pending;
   // A deployment that starts, stops or fails, and a host transaction that appears, open their part again
@@ -1546,6 +1588,12 @@ export default function DeployPage() {
   return (
     <Page
       title="部署"
+      // An urgent rollback one tap away: opens 网关安装与回滚 at its rollback row.
+      menu={
+        status?.previous && status.install.installed_version != null && status.install.state !== "withdrawn"
+          ? [{ key: "rollback", label: `回滚到 ${status.previous.version > 0 ? `v${status.previous.version}` : "上一份"}…`, onClick: () => navigate(`${href("deploy")}?section=gateway-install`) }]
+          : undefined
+      }
       extra={
         <Space wrap>
           <Button
@@ -1559,9 +1607,7 @@ export default function DeployPage() {
             刷新状态
           </Button>
           {auto?.ready ? (
-            <Button type="primary" data-testid="deploy-auto" disabled={auto.disabled} loading={auto.loading} onClick={auto.start}>
-              {deployLabel}
-            </Button>
+            <DeployCapsule data-testid="deploy-auto" label={deployLabel} disabled={auto.disabled} loading={auto.loading} onClick={auto.start} />
           ) : null}
         </Space>
       }
@@ -1588,7 +1634,7 @@ export default function DeployPage() {
           {remoteStates.length === 0 ? (
             <Typography.Text type="secondary">{status?.nodes ? "没有" : "读取中"}</Typography.Text>
           ) : (
-            <span className={remoteFresh === remoteStates.length ? undefined : "deploy-stat-pending"}>
+            <span>
               {remoteFresh} / {remoteStates.length} 已是最新
             </span>
           )}
@@ -1609,12 +1655,13 @@ export default function DeployPage() {
         title="待安装的改动"
         id="pending"
         summary={pendingSummary}
-        defaultOpen={deploying || section === "guide" || section === "pending"}
+        // Open when something is waiting to be installed: that is why one comes here.
+        defaultOpen={deploying || installCount > 0 || section === "guide" || section === "pending"}
         openSignal={signal}
         testId="fold-deploy-pending"
       >
         <ErrorBoundary>
-          <PendingChanges nodeName={nodeName} />
+          <PendingChanges nodeName={nodeName} listed={installCount > 0} />
         </ErrorBoundary>
         <ErrorBoundary>
           <DeploymentGuide
@@ -1631,7 +1678,11 @@ export default function DeployPage() {
       <Fold
         title="网关安装与回滚"
         id="gateway-install"
-        summary={install.kind === "in_sync" ? `已安装 v${install.version}` : undefined}
+        summary={
+          status?.install.installed_version != null && status.install.state !== "withdrawn"
+            ? `已安装 v${status.install.installed_version}${status.previous ? ` · 可回滚到 ${status.previous.version > 0 ? `v${status.previous.version}` : "上一份"}` : ""}`
+            : undefined
+        }
         defaultOpen={hostTxn || section === "gateway-install"}
         openSignal={signal}
         testId="fold-deploy-gateway"

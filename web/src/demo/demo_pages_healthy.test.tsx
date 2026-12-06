@@ -12,9 +12,10 @@ describe("demo pages: healthy", () => {
   pageTests("healthy", ALL_PAGES, {
     "": async () => {
       expect(screen.getByTestId("global-status")).toHaveTextContent("宿主通道正常");
-      await waitFor(() => expect(screen.getByTestId("leak-status-line")).toHaveTextContent("防泄露 正常"));
-      expect(screen.getByTestId("ov-gateway")).toHaveTextContent("已同步 v1");
-      expect(screen.getByTestId("ov-path")).toHaveTextContent("主链路");
+      await waitFor(() => expect(screen.getByTestId("leak-pill")).toHaveTextContent("防泄露正常"));
+      expect(screen.getByTestId("island")).toHaveTextContent(/已同步 · .*安装/);
+      expect(screen.getByTestId("island")).not.toHaveTextContent(/v1\b/);
+      await waitFor(() => expect(screen.getByTestId("island")).toHaveTextContent("主链路"));
       expect(screen.getByTestId("relay-sharing")).toHaveTextContent("Mbit/s");
       expect(screen.getByTestId("ov-tunnels")).toHaveTextContent("全部正常");
       expect(screen.getByTestId("traffic-chart")).not.toHaveAttribute("data-state", "unavailable");
@@ -67,7 +68,7 @@ describe("demo pages: healthy", () => {
       expect(document.querySelector('input[type="checkbox"]')).toBeNull();
       expect(document.querySelectorAll("button").length).toBeGreaterThan(0);
       const labels = [...document.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "");
-      expect(labels.some((l) => l.startsWith("确认 "))).toBe(true);
+      expect(labels.some((l) => l.startsWith("采用 "))).toBe(true);
       expect(labels.some((l) => l.startsWith("手动 "))).toBe(true);
       expect(document.querySelector('[data-testid^="row-"][data-testid*="auto-openai"], [data-testid^="row-"][data-testid*="auto-gemini"], [data-testid="unlock-table-ai"]')).toBeNull();
       expect(document.querySelector('[data-testid="row-hk-auto-viu"]')).not.toBeNull();

@@ -60,7 +60,7 @@ describe("unlock: 确认 and 手动", () => {
     renderAt("#/unlock");
     const t = await screen.findByTestId("unlock-table-global");
     const nf = within(t).getByTestId("row-global-auto-netflix");
-    expect(within(nf).getByRole("button", { name: "确认 Netflix → 香港 IX" })).toBeInTheDocument();
+    expect(within(nf).getByRole("button", { name: "采用 Netflix → 香港 IX" })).toBeInTheDocument();
     expect(within(nf).getByRole("button", { name: "手动 Netflix" })).toBeInTheDocument();
     const dp = within(t).getByTestId("row-global-auto-disney");
     expect(within(dp).getByText("在用")).toBeInTheDocument();
@@ -148,7 +148,7 @@ describe("unlock: 确认 and 手动", () => {
     });
     renderAt("#/unlock");
     await screen.findByTestId("unlock-table-global");
-    await userEvent.click(screen.getByRole("button", { name: "确认 Netflix → 香港 IX" }));
+    await userEvent.click(screen.getByRole("button", { name: "采用 Netflix → 香港 IX" }));
     const box = await screen.findByTestId("adopt-confirm-auto-netflix");
     expect(box).toHaveTextContent("同时影响 3 条规则");
     await userEvent.click(within(box).getByRole("button", { name: "确认采用 Netflix → 香港 IX" }));
@@ -165,7 +165,7 @@ describe("unlock: 确认 and 手动", () => {
       recommend: rec("jp", "日本"),
     });
     const g = pickGroups(view([s]).regions[0], s);
-    expect(g.map((x) => x.label)).toEqual(["出口组", "具体节点"]);
+    expect(g.map((x) => x.label)).toEqual(["地区组", "具体节点"]);
     expect(g[0].options.map((o) => o.label)).toEqual(["香港 · 香港 IX"]);
     expect(g[1].options.map((o) => o.label)).toEqual(["日本 · 解锁", "香港 IX · 不可用", "美国 · 未测"]);
     expect(currentLabel({ exit: "hk-2", exit_name: "hk2", pinned: true })).toBe("hk2（固定出口）");

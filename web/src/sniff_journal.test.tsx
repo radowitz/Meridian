@@ -149,7 +149,9 @@ it("opens a query without waiting for device counts and confirms disconnecting a
   mountPage("#/conn-log");
   await waitFor(() => expect(api.find("GET /api/sniff/journal")).not.toHaveLength(0));
   expect(api.find("GET /api/sniff/devices")).toHaveLength(0);
-  await userEvent.click(screen.getByRole("button", { name: btn("断开所有连接") }));
+  // A destructive, rare action: in the list's "…" menu, not beside the view switch.
+  await userEvent.click(screen.getByRole("button", { name: "日志的更多操作" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "断开所有连接" }));
   expect(api.find("POST /api/sniff/connections/disconnect")).toHaveLength(0);
   const text = await screen.findByText(/立即关闭网关嗅探服务/);
   await userEvent.click(within(text.closest<HTMLElement>('[role="dialog"]')!).getByRole("button", { name: btn("断开所有连接") }));
@@ -265,7 +267,7 @@ describe("connection log page: device connection journal", () => {
     expect(d).toHaveTextContent("连接失败");
     expect(d).toHaveTextContent("地区组 hk");
     for (const b of within(d).getAllByRole("button", { name: /展开行|Expand row/ })) await userEvent.click(b);
-    expect(d).toHaveTextContent("home → 直连（名字不存在，未采用，已按地址处理）");
+    expect(d).toHaveTextContent("规则「home」 → 直连（名字不存在，未采用，已按地址处理）");
     // dial_failed keeps its reason class and the address tried last.
     expect(d).toHaveTextContent("最后尝试的地址198.51.100.1:443");
     expect(d).toHaveTextContent("失败原因超时");
@@ -619,7 +621,7 @@ describe("connection log page: device connection journal", () => {
     await waitFor(() => expect(api.find("GET /api/sniff/journal")[0]?.query.get("device")).toBe("192.0.2.10"));
     expect(screen.queryByTestId("conn-log-related")).toBeNull();
     await userEvent.click(within(d).getByRole("button", { name: /全部设备/ }));
-    expect(window.location.hash).toBe("#/conn-log");
+    expect(window.location.hash).toBe("#/conn-log?view=devices");
     expect(await screen.findByRole("button", { name: "查看 示例手机 的连接" })).toBeInTheDocument();
   });
 });

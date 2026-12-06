@@ -2873,7 +2873,7 @@
        "server_name": "",
        "user": "root"
       },
-      "mesh_bound": "Mesh 部署（ae94165865db250f，状态 published）还在这个节点的主机上：先在 Mesh 部署卡片里撤回 Mesh（按部署时绑定的主机和 Cloudflare 账户），成功后再撤回节点",
+      "mesh_bound": "Mesh 部署（ae94165865db250f，已发布）还在这个节点的主机上：先在 Mesh 部署卡片里撤回 Mesh（按部署时绑定的主机和 Cloudflare 账户），成功后再撤回节点",
       "node_id": "ix",
       "node_name": "IX 专线（主枢纽）",
       "ok": true,
@@ -2920,7 +2920,7 @@
        "server_name": "",
        "user": "root"
       },
-      "mesh_bound": "Mesh 部署（ae94165865db250f，状态 published）还在这个节点的主机上：先在 Mesh 部署卡片里撤回 Mesh（按部署时绑定的主机和 Cloudflare 账户），成功后再撤回节点",
+      "mesh_bound": "Mesh 部署（ae94165865db250f，已发布）还在这个节点的主机上：先在 Mesh 部署卡片里撤回 Mesh（按部署时绑定的主机和 Cloudflare 账户），成功后再撤回节点",
       "node_id": "jp-a",
       "node_name": "日本东京 · 一个很长很长的出口名字用来测试换行",
       "ok": true,
@@ -3143,7 +3143,7 @@
       "node": "gw",
       "node_name": "网关（客厅机柜）",
       "path": "/etc/smartdns/smartdns.conf",
-      "planned_sha256": "5ae2deb763665c5f57ac30a003989668755aae492b754f105e941eef1862c997",
+      "planned_sha256": "dc4ec856b32f576ce568b4b484699899db738651c83996e23928cfa08b2f8ff6",
       "role": "gateway"
      },
      {
@@ -3470,7 +3470,7 @@
         "outcome": "timeout",
         "reached": false,
         "server": "198.51.100.53:53",
-        "timeout_ms": 500,
+        "timeout_ms": 2000,
         "transport": "udp"
        },
        "target": "direct"
@@ -5886,8 +5886,8 @@
     "masked": false,
     "node": "gw",
     "path": "/etc/smartdns/smartdns.conf",
-    "planned_sha256": "5ae2deb763665c5f57ac30a003989668755aae492b754f105e941eef1862c997",
-    "text": "# Meridian SmartDNS. Real answers, no fake-ip.\n# ECS is intentionally unset so the family prefix is not attached to queries.\n# Queries to an exit resolver leave from that exit's WAN, so DNS and the data path share a region.\n# A region group the hub switches resolves through its own data path (group mark, group\n# resolver address), so its DNS always reaches the member the hub currently uses.\nspeed-check-mode none\ndualstack-ip-selection no\ncache-size 65536\ncache-persist no\nserve-expired yes\nrr-ttl-min 60\n# Query log (settings dns_log): one audit line per answered query, read on this host by\n# meridian-dns-journal.service. The file is a regular file in a root-only directory that exists\n# before this resolver starts, and only ever a regular file: a FIFO or another special file\n# has no use there and the resolver's behaviour with one is not relied on. Names blocked by\n# an \"address /name/#\" rule are not written by the resolver.\naudit-enable yes\naudit-file /var/lib/meridian-dnslog/raw/audit.log\naudit-size 2048k\naudit-num 1\nbind [::]:53\nbind-tcp [::]:53\n# DoT certificate will not match the name the client dialed. Strict clients fail closed and fall back to port 53.\n# The certificate is global in SmartDNS (bind-cert-*); bind-tls takes no certificate options.\nbind-cert-file /etc/meridian/dns/cert.pem\nbind-cert-key-file /etc/meridian/dns/key.pem\nbind-tls [::]:853\n\n# AAAA: clients take IPv6 from the home router, not from this gateway (settings\n# clients_ipv6_via_gateway off): IPv6 to a tunnelled name would leave over the home line.\n# No AAAA (empty NOERROR, IPv6 hints dropped from HTTPS records) for any name except the\n# domestic sets and the rules allowed IPv6, which carry \"-address -6\".\nforce-AAAA-SOA yes\n\nserver-tls 192.0.2.53:853 -group domestic -exclude-default-group\nserver 192.0.2.53 -group domestic -exclude-default-group\nserver-tls 198.51.100.53:853 -group domestic -exclude-default-group\nserver 198.51.100.53 -group domestic -exclude-default-group\n\nserver fd66::54:1 -group g_dc1 -exclude-default-group\nserver fd66::54:2 -group g_dc2 -exclude-default-group\nserver fd66::54:3 -group g_gb1 -exclude-default-group\nserver fd66::54:4 -group g_jp_a -exclude-default-group\nserver fd66::54:5 -group g_myext -exclude-default-group\nserver fd66::54:6 -group g_sg1 -exclude-default-group\nserver fd66::54:7 -group g_twnat -exclude-default-group\nserver fd66::54:8 -group g_us1 -exclude-default-group\nserver fd66::54:9 -group g_us2 -exclude-default-group\n\n# region groups switched by the hub: the group's resolver address, the group mark on the socket\nserver fd66::53:a -group rg_gb -exclude-default-group -set-mark 266\nserver fd66::53:b -group rg_hk -set-mark 267\nserver fd66::53:c -group rg_jp -exclude-default-group -set-mark 268\nserver fd66::53:d -group rg_my -exclude-default-group -set-mark 269\nserver fd66::53:e -group rg_sg -exclude-default-group -set-mark 270\nserver fd66::53:f -group rg_tw -exclude-default-group -set-mark 271\nserver fd66::53:10 -group rg_us -exclude-default-group -set-mark 272\n\nnftset #4:inet#meridian#default4\n# default6 stays empty: names no rule matches get no AAAA.\n\n# Built-in domestic list (geosite cn), after every rule: names a rule matches were removed\n# from it on the host (meridian lists-derive), so a rule always wins over it.\ndomain-set -name gs_cn -file /var/lib/meridian/geosite/ordered/gs_cn.txt\ndomain-rules /domain-set:gs_cn/ -nameserver domestic -address -6 -nftset #4:inet#meridian#direct4,#6:inet#meridian#direct6\n\naddress /dns.google/#\naddress /dns.google.com/#\naddress /cloudflare-dns.com/#\naddress /mozilla.cloudflare-dns.com/#\naddress /dns.quad9.net/#\naddress /dns.adguard-dns.com/#\naddress /doh.opendns.com/#\n\n# Rules in list order, first match wins. Each rule's names are the domain-set the host derives\n# from /etc/meridian/rules/order.conf (meridian lists-derive): a name belongs to the first rule that\n# matches it, so SmartDNS's longest-name choice gives the same rule as list order.\n# QUIC switch (UDP 443 refused for tunnelled traffic of the rules below and the default): nft only\n# rule m01 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r0 -file /var/lib/meridian/geosite/ordered/r0.txt\ndomain-rules /domain-set:r0/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r0\n# rule m02 -> us1 manual=true\ndomain-set -name r1 -file /var/lib/meridian/geosite/ordered/r1.txt\ndomain-rules /domain-set:r1/ -nameserver g_us1 -address #6 -nftset #4:inet#meridian#r1\n# rule m03 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r2 -file /var/lib/meridian/geosite/ordered/r2.txt\ndomain-rules /domain-set:r2/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r2\n# rule m04 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r3 -file /var/lib/meridian/geosite/ordered/r3.txt\ndomain-rules /domain-set:r3/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r3,#6:inet#meridian#r3_6\n# rule m05 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r4 -file /var/lib/meridian/geosite/ordered/r4.txt\ndomain-rules /domain-set:r4/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r4\n# rule m06 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\n# cidr 198.51.100.6/32 is installed in nft set r5, not in SmartDNS\n# rule m07 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r6 -file /var/lib/meridian/geosite/ordered/r6.txt\ndomain-rules /domain-set:r6/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r6\n# rule m08 -> us1 manual=true\ndomain-set -name r7 -file /var/lib/meridian/geosite/ordered/r7.txt\ndomain-rules /domain-set:r7/ -nameserver g_us1 -address #6 -nftset #4:inet#meridian#r7\n# rule m09 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r8 -file /var/lib/meridian/geosite/ordered/r8.txt\ndomain-rules /domain-set:r8/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r8\n# rule m10 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r9 -file /var/lib/meridian/geosite/ordered/r9.txt\ndomain-rules /domain-set:r9/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r9,#6:inet#meridian#r9_6\n# rule m11 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r10 -file /var/lib/meridian/geosite/ordered/r10.txt\ndomain-rules /domain-set:r10/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r10\n# rule m12 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\n# cidr 198.51.100.12/32 is installed in nft set r11, not in SmartDNS\n# rule m13 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r12 -file /var/lib/meridian/geosite/ordered/r12.txt\ndomain-rules /domain-set:r12/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r12\n# rule m14 -> us1 manual=true\ndomain-set -name r13 -file /var/lib/meridian/geosite/ordered/r13.txt\ndomain-rules /domain-set:r13/ -nameserver g_us1 -address #6 -nftset #4:inet#meridian#r13\n# rule m15 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r14 -file /var/lib/meridian/geosite/ordered/r14.txt\ndomain-rules /domain-set:r14/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r14\n# rule m16 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r15 -file /var/lib/meridian/geosite/ordered/r15.txt\ndomain-rules /domain-set:r15/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r15,#6:inet#meridian#r15_6\n# rule m17 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r16 -file /var/lib/meridian/geosite/ordered/r16.txt\ndomain-rules /domain-set:r16/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r16\n# rule m18 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\n# cidr 198.51.100.18/32 is installed in nft set r17, not in SmartDNS\n# rule m19 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r18 -file /var/lib/meridian/geosite/ordered/r18.txt\ndomain-rules /domain-set:r18/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r18\n# rule m20 -> us1 manual=true\ndomain-set -name r19 -file /var/lib/meridian/geosite/ordered/r19.txt\ndomain-rules /domain-set:r19/ -nameserver g_us1 -address #6 -nftset #4:inet#meridian#r19\n# rule m21 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r20 -file /var/lib/meridian/geosite/ordered/r20.txt\ndomain-rules /domain-set:r20/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r20\n# rule m22 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r21 -file /var/lib/meridian/geosite/ordered/r21.txt\ndomain-rules /domain-set:r21/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r21,#6:inet#meridian#r216\n# rule m23 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r22 -file /var/lib/meridian/geosite/ordered/r22.txt\ndomain-rules /domain-set:r22/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r22\n# rule m24 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\n# cidr 198.51.100.24/32 is installed in nft set r23, not in SmartDNS\n# rule m-my -> myext manual=true\ndomain-set -name r24 -file /var/lib/meridian/geosite/ordered/r24.txt\ndomain-rules /domain-set:r24/ -nameserver g_myext -address #6 -nftset #4:inet#meridian#r24\n# rule m-openai -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r25 -file /var/lib/meridian/geosite/ordered/r25.txt\ndomain-rules /domain-set:r25/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r25\n# rule m-claude -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r26 -file /var/lib/meridian/geosite/ordered/r26.txt\ndomain-rules /domain-set:r26/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r26\n# rule m-prime -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r27 -file /var/lib/meridian/geosite/ordered/r27.txt\ndomain-rules /domain-set:r27/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r27\n# rule m-dazn -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r28 -file /var/lib/meridian/geosite/ordered/r28.txt\ndomain-rules /domain-set:r28/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r28\n# rule m-viu -> dc1 manual=true\ndomain-set -name r29 -file /var/lib/meridian/geosite/ordered/r29.txt\ndomain-rules /domain-set:r29/ -nameserver g_dc1 -address #6 -nftset #4:inet#meridian#r29\n# rule m-youtube -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r30 -file /var/lib/meridian/geosite/ordered/r30.txt\ndomain-rules /domain-set:r30/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r30\n# rule m-kktv -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r31 -file /var/lib/meridian/geosite/ordered/r31.txt\ndomain-rules /domain-set:r31/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r31\n# rule m-abema -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r32 -file /var/lib/meridian/geosite/ordered/r32.txt\ndomain-rules /domain-set:r32/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r32\n# rule imp-001 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r33 -file /var/lib/meridian/geosite/ordered/r33.txt\ndomain-rules /domain-set:r33/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r33\n# rule imp-002 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r34 -file /var/lib/meridian/geosite/ordered/r34.txt\ndomain-rules /domain-set:r34/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r34\n# rule imp-003 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r35 -file /var/lib/meridian/geosite/ordered/r35.txt\ndomain-rules /domain-set:r35/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r35\n# rule imp-004 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r36 -file /var/lib/meridian/geosite/ordered/r36.txt\ndomain-rules /domain-set:r36/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r36\n# rule imp-005 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r37 -file /var/lib/meridian/geosite/ordered/r37.txt\ndomain-rules /domain-set:r37/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r37\n# rule imp-006 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r38 -file /var/lib/meridian/geosite/ordered/r38.txt\ndomain-rules /domain-set:r38/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r38\n# rule imp-007 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r39 -file /var/lib/meridian/geosite/ordered/r39.txt\ndomain-rules /domain-set:r39/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r39\n# rule imp-008 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r40 -file /var/lib/meridian/geosite/ordered/r40.txt\ndomain-rules /domain-set:r40/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r40\n# rule imp-009 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r41 -file /var/lib/meridian/geosite/ordered/r41.txt\ndomain-rules /domain-set:r41/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r41\n# rule imp-010 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r42 -file /var/lib/meridian/geosite/ordered/r42.txt\ndomain-rules /domain-set:r42/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r42\n# rule imp-011 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r43 -file /var/lib/meridian/geosite/ordered/r43.txt\ndomain-rules /domain-set:r43/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r43,#6:inet#meridian#r436\n# rule imp-012 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r44 -file /var/lib/meridian/geosite/ordered/r44.txt\ndomain-rules /domain-set:r44/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r44\n# rule imp-013 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r45 -file /var/lib/meridian/geosite/ordered/r45.txt\ndomain-rules /domain-set:r45/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r45\n# rule imp-014 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r46 -file /var/lib/meridian/geosite/ordered/r46.txt\ndomain-rules /domain-set:r46/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r46\n# rule imp-015 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r47 -file /var/lib/meridian/geosite/ordered/r47.txt\ndomain-rules /domain-set:r47/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r47\n# rule imp-016 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r48 -file /var/lib/meridian/geosite/ordered/r48.txt\ndomain-rules /domain-set:r48/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r48\n# rule imp-017 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r49 -file /var/lib/meridian/geosite/ordered/r49.txt\ndomain-rules /domain-set:r49/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r49\n# rule imp-018 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r50 -file /var/lib/meridian/geosite/ordered/r50.txt\ndomain-rules /domain-set:r50/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r50\n# rule imp-019 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r51 -file /var/lib/meridian/geosite/ordered/r51.txt\ndomain-rules /domain-set:r51/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r51\n# rule imp-020 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r52 -file /var/lib/meridian/geosite/ordered/r52.txt\ndomain-rules /domain-set:r52/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r52\n# rule imp-021 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r53 -file /var/lib/meridian/geosite/ordered/r53.txt\ndomain-rules /domain-set:r53/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r53\n# rule imp-022 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r54 -file /var/lib/meridian/geosite/ordered/r54.txt\ndomain-rules /domain-set:r54/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r54\n# rule imp-023 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r55 -file /var/lib/meridian/geosite/ordered/r55.txt\ndomain-rules /domain-set:r55/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r55\n# rule imp-024 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r56 -file /var/lib/meridian/geosite/ordered/r56.txt\ndomain-rules /domain-set:r56/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r56\n# rule imp-025 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r57 -file /var/lib/meridian/geosite/ordered/r57.txt\ndomain-rules /domain-set:r57/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r57,#6:inet#meridian#r576\n# rule imp-026 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r58 -file /var/lib/meridian/geosite/ordered/r58.txt\ndomain-rules /domain-set:r58/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r58\n# rule imp-027 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r59 -file /var/lib/meridian/geosite/ordered/r59.txt\ndomain-rules /domain-set:r59/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r59\n# rule imp-028 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r60 -file /var/lib/meridian/geosite/ordered/r60.txt\ndomain-rules /domain-set:r60/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r60\n# rule imp-029 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r61 -file /var/lib/meridian/geosite/ordered/r61.txt\ndomain-rules /domain-set:r61/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r61\n# rule imp-030 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r62 -file /var/lib/meridian/geosite/ordered/r62.txt\ndomain-rules /domain-set:r62/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r62\n# rule imp-031 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r63 -file /var/lib/meridian/geosite/ordered/r63.txt\ndomain-rules /domain-set:r63/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r63\n# rule imp-032 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r64 -file /var/lib/meridian/geosite/ordered/r64.txt\ndomain-rules /domain-set:r64/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r64\n# rule imp-033 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r65 -file /var/lib/meridian/geosite/ordered/r65.txt\ndomain-rules /domain-set:r65/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r65\n# rule imp-034 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r66 -file /var/lib/meridian/geosite/ordered/r66.txt\ndomain-rules /domain-set:r66/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r66\n# rule imp-035 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r67 -file /var/lib/meridian/geosite/ordered/r67.txt\ndomain-rules /domain-set:r67/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r67\n# rule imp-036 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r68 -file /var/lib/meridian/geosite/ordered/r68.txt\ndomain-rules /domain-set:r68/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r68\n# rule imp-037 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r69 -file /var/lib/meridian/geosite/ordered/r69.txt\ndomain-rules /domain-set:r69/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r69\n# rule imp-038 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r70 -file /var/lib/meridian/geosite/ordered/r70.txt\ndomain-rules /domain-set:r70/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r70\n# rule imp-039 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r71 -file /var/lib/meridian/geosite/ordered/r71.txt\ndomain-rules /domain-set:r71/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r71,#6:inet#meridian#r716\n# rule imp-040 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r72 -file /var/lib/meridian/geosite/ordered/r72.txt\ndomain-rules /domain-set:r72/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r72\n# rule imp-041 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r73 -file /var/lib/meridian/geosite/ordered/r73.txt\ndomain-rules /domain-set:r73/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r73\n# rule imp-042 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r74 -file /var/lib/meridian/geosite/ordered/r74.txt\ndomain-rules /domain-set:r74/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r74\n# rule imp-043 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r75 -file /var/lib/meridian/geosite/ordered/r75.txt\ndomain-rules /domain-set:r75/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r75\n# rule imp-044 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r76 -file /var/lib/meridian/geosite/ordered/r76.txt\ndomain-rules /domain-set:r76/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r76\n# rule imp-045 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r77 -file /var/lib/meridian/geosite/ordered/r77.txt\ndomain-rules /domain-set:r77/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r77\n# rule imp-046 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r78 -file /var/lib/meridian/geosite/ordered/r78.txt\ndomain-rules /domain-set:r78/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r78\n# rule imp-047 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r79 -file /var/lib/meridian/geosite/ordered/r79.txt\ndomain-rules /domain-set:r79/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r79\n# rule imp-048 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r80 -file /var/lib/meridian/geosite/ordered/r80.txt\ndomain-rules /domain-set:r80/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r80\n# rule imp-049 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r81 -file /var/lib/meridian/geosite/ordered/r81.txt\ndomain-rules /domain-set:r81/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r81\n# rule imp-050 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r82 -file /var/lib/meridian/geosite/ordered/r82.txt\ndomain-rules /domain-set:r82/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r82\n# rule imp-051 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r83 -file /var/lib/meridian/geosite/ordered/r83.txt\ndomain-rules /domain-set:r83/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r83\n# rule imp-052 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r84 -file /var/lib/meridian/geosite/ordered/r84.txt\ndomain-rules /domain-set:r84/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r84\n# rule imp-053 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r85 -file /var/lib/meridian/geosite/ordered/r85.txt\ndomain-rules /domain-set:r85/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r85,#6:inet#meridian#r856\n# rule imp-054 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r86 -file /var/lib/meridian/geosite/ordered/r86.txt\ndomain-rules /domain-set:r86/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r86\n# rule imp-055 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r87 -file /var/lib/meridian/geosite/ordered/r87.txt\ndomain-rules /domain-set:r87/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r87\n# rule imp-056 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r88 -file /var/lib/meridian/geosite/ordered/r88.txt\ndomain-rules /domain-set:r88/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r88\n# rule imp-057 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r89 -file /var/lib/meridian/geosite/ordered/r89.txt\ndomain-rules /domain-set:r89/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r89\n# rule imp-058 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r90 -file /var/lib/meridian/geosite/ordered/r90.txt\ndomain-rules /domain-set:r90/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r90\n# rule imp-059 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\n# cidr 203.0.113.59/32 is installed in nft set r91, not in SmartDNS\n# rule imp-060 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r92 -file /var/lib/meridian/geosite/ordered/r92.txt\ndomain-rules /domain-set:r92/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r92\n# rule imp-061 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r93 -file /var/lib/meridian/geosite/ordered/r93.txt\ndomain-rules /domain-set:r93/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r93\n# rule imp-062 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\n# cidr 203.0.113.62/32 is installed in nft set r94, not in SmartDNS\n# rule imp-063 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r95 -file /var/lib/meridian/geosite/ordered/r95.txt\ndomain-rules /domain-set:r95/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r95\n# rule imp-064 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r96 -file /var/lib/meridian/geosite/ordered/r96.txt\ndomain-rules /domain-set:r96/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r96\n# rule imp-065 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\n# cidr 203.0.113.65/32 is installed in nft set r97, not in SmartDNS\n# rule imp-066 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r98 -file /var/lib/meridian/geosite/ordered/r98.txt\ndomain-rules /domain-set:r98/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r98\n# rule imp-067 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r99 -file /var/lib/meridian/geosite/ordered/r99.txt\ndomain-rules /domain-set:r99/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r99,#6:inet#meridian#r996\n# rule imp-068 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\n# cidr 203.0.113.68/32 is installed in nft set r100, not in SmartDNS\n# rule imp-069 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r101 -file /var/lib/meridian/geosite/ordered/r101.txt\ndomain-rules /domain-set:r101/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r101\n# rule imp-070 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r102 -file /var/lib/meridian/geosite/ordered/r102.txt\ndomain-rules /domain-set:r102/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r102\n# rule imp-071 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\n# cidr 203.0.113.71/32 is installed in nft set r103, not in SmartDNS\n# rule imp-072 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r104 -file /var/lib/meridian/geosite/ordered/r104.txt\ndomain-rules /domain-set:r104/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r104\n# rule imp-073 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r105 -file /var/lib/meridian/geosite/ordered/r105.txt\ndomain-rules /domain-set:r105/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r105\n# rule imp-074 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\n# cidr 203.0.113.74/32 is installed in nft set r106, not in SmartDNS\n# rule imp-075 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r107 -file /var/lib/meridian/geosite/ordered/r107.txt\ndomain-rules /domain-set:r107/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r107\n# rule imp-076 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r108 -file /var/lib/meridian/geosite/ordered/r108.txt\ndomain-rules /domain-set:r108/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r108\n# rule imp-077 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\n# cidr 203.0.113.77/32 is installed in nft set r109, not in SmartDNS\n# rule imp-078 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r110 -file /var/lib/meridian/geosite/ordered/r110.txt\ndomain-rules /domain-set:r110/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r110\n# rule imp-079 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r111 -file /var/lib/meridian/geosite/ordered/r111.txt\ndomain-rules /domain-set:r111/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r111\n# rule imp-080 -> reject (connections to the answers are refused by the gateway) manual=true\n# cidr 203.0.113.80/32 is installed in nft set r112, not in SmartDNS\n# rule imp-081 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r113 -file /var/lib/meridian/geosite/ordered/r113.txt\ndomain-rules /domain-set:r113/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r113,#6:inet#meridian#r1136\n# rule imp-082 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r114 -file /var/lib/meridian/geosite/ordered/r114.txt\ndomain-rules /domain-set:r114/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r114\n# rule imp-083 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\n# cidr 203.0.113.83/32 is installed in nft set r115, not in SmartDNS\n# rule imp-084 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r116 -file /var/lib/meridian/geosite/ordered/r116.txt\ndomain-rules /domain-set:r116/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r116\n# rule imp-085 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r117 -file /var/lib/meridian/geosite/ordered/r117.txt\ndomain-rules /domain-set:r117/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r117\n# rule imp-086 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\n# cidr 203.0.113.86/32 is installed in nft set r118, not in SmartDNS\n# rule imp-087 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r119 -file /var/lib/meridian/geosite/ordered/r119.txt\ndomain-rules /domain-set:r119/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r119\n# rule imp-088 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r120 -file /var/lib/meridian/geosite/ordered/r120.txt\ndomain-rules /domain-set:r120/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r120\n# rule imp-089 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\n# cidr 203.0.113.89/32 is installed in nft set r121, not in SmartDNS\n# rule imp-090 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r122 -file /var/lib/meridian/geosite/ordered/r122.txt\ndomain-rules /domain-set:r122/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r122\n# rule imp-091 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r123 -file /var/lib/meridian/geosite/ordered/r123.txt\ndomain-rules /domain-set:r123/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r123\n# rule imp-092 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\n# cidr 203.0.113.92/32 is installed in nft set r124, not in SmartDNS\n# rule imp-093 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r125 -file /var/lib/meridian/geosite/ordered/r125.txt\ndomain-rules /domain-set:r125/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r125\n# rule imp-094 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r126 -file /var/lib/meridian/geosite/ordered/r126.txt\ndomain-rules /domain-set:r126/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r126\n# rule imp-095 -> direct (domestic resolvers, routed direct) manual=true\n# cidr 203.0.113.95/32 is installed in nft set r127, not in SmartDNS\n# rule imp-096 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r128 -file /var/lib/meridian/geosite/ordered/r128.txt\ndomain-rules /domain-set:r128/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r128\n# rule imp-097 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r129 -file /var/lib/meridian/geosite/ordered/r129.txt\ndomain-rules /domain-set:r129/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r129\n# rule imp-098 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\n# cidr 203.0.113.98/32 is installed in nft set r130, not in SmartDNS\n# rule imp-099 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r131 -file /var/lib/meridian/geosite/ordered/r131.txt\ndomain-rules /domain-set:r131/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r131\n# rule imp-100 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r132 -file /var/lib/meridian/geosite/ordered/r132.txt\ndomain-rules /domain-set:r132/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r132\n# rule imp-101 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\n# cidr 203.0.113.101/32 is installed in nft set r133, not in SmartDNS\n# rule imp-102 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r134 -file /var/lib/meridian/geosite/ordered/r134.txt\ndomain-rules /domain-set:r134/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r134\n# rule imp-103 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r135 -file /var/lib/meridian/geosite/ordered/r135.txt\ndomain-rules /domain-set:r135/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r135\n# rule imp-104 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\n# cidr 203.0.113.104/32 is installed in nft set r136, not in SmartDNS\n# rule imp-105 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r137 -file /var/lib/meridian/geosite/ordered/r137.txt\ndomain-rules /domain-set:r137/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r137\n# rule imp-106 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r138 -file /var/lib/meridian/geosite/ordered/r138.txt\ndomain-rules /domain-set:r138/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r138\n# rule imp-107 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\n# cidr 203.0.113.107/32 is installed in nft set r139, not in SmartDNS\n# rule imp-108 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r140 -file /var/lib/meridian/geosite/ordered/r140.txt\ndomain-rules /domain-set:r140/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r140\n# rule imp-109 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r141 -file /var/lib/meridian/geosite/ordered/r141.txt\ndomain-rules /domain-set:r141/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r141,#6:inet#meridian#r1416\n# rule imp-110 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\n# cidr 203.0.113.110/32 is installed in nft set r142, not in SmartDNS\n# rule imp-111 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r143 -file /var/lib/meridian/geosite/ordered/r143.txt\ndomain-rules /domain-set:r143/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r143\n# rule imp-112 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r144 -file /var/lib/meridian/geosite/ordered/r144.txt\ndomain-rules /domain-set:r144/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r144\n# rule imp-113 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\n# cidr 203.0.113.113/32 is installed in nft set r145, not in SmartDNS\n# rule imp-114 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r146 -file /var/lib/meridian/geosite/ordered/r146.txt\ndomain-rules /domain-set:r146/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r146\n# rule imp-115 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r147 -file /var/lib/meridian/geosite/ordered/r147.txt\ndomain-rules /domain-set:r147/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r147\n# rule imp-116 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\n# cidr 203.0.113.116/32 is installed in nft set r148, not in SmartDNS\n# rule imp-117 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r149 -file /var/lib/meridian/geosite/ordered/r149.txt\ndomain-rules /domain-set:r149/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r149\n# rule imp-118 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r150 -file /var/lib/meridian/geosite/ordered/r150.txt\ndomain-rules /domain-set:r150/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r150\n# rule imp-119 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\n# cidr 203.0.113.119/32 is installed in nft set r151, not in SmartDNS\n# rule imp-120 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r152 -file /var/lib/meridian/geosite/ordered/r152.txt\ndomain-rules /domain-set:r152/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r152\n# rule imp-121 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r153 -file /var/lib/meridian/geosite/ordered/r153.txt\ndomain-rules /domain-set:r153/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r153\n# rule imp-122 -> reject (connections to the answers are refused by the gateway) manual=true\n# cidr 203.0.113.122/32 is installed in nft set r154, not in SmartDNS\n# rule imp-123 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r155 -file /var/lib/meridian/geosite/ordered/r155.txt\ndomain-rules /domain-set:r155/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r155,#6:inet#meridian#r1556\n# rule imp-124 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r156 -file /var/lib/meridian/geosite/ordered/r156.txt\ndomain-rules /domain-set:r156/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r156\n# rule imp-125 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\n# cidr 203.0.113.125/32 is installed in nft set r157, not in SmartDNS\n# rule imp-126 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r158 -file /var/lib/meridian/geosite/ordered/r158.txt\ndomain-rules /domain-set:r158/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r158\n# rule imp-127 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r159 -file /var/lib/meridian/geosite/ordered/r159.txt\ndomain-rules /domain-set:r159/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r159\n# rule imp-128 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\n# cidr 203.0.113.128/32 is installed in nft set r160, not in SmartDNS\n# rule imp-129 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r161 -file /var/lib/meridian/geosite/ordered/r161.txt\ndomain-rules /domain-set:r161/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r161\n# rule imp-130 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r162 -file /var/lib/meridian/geosite/ordered/r162.txt\ndomain-rules /domain-set:r162/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r162\n# rule imp-131 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\n# cidr 203.0.113.131/32 is installed in nft set r163, not in SmartDNS\n# rule imp-132 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r164 -file /var/lib/meridian/geosite/ordered/r164.txt\ndomain-rules /domain-set:r164/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r164\n# rule auto-hk -> dc2 manual=false via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r165 -file /var/lib/meridian/geosite/ordered/r165.txt\ndomain-rules /domain-set:r165/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r165\n# rule auto-tw -> twnat manual=false via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r166 -file /var/lib/meridian/geosite/ordered/r166.txt\ndomain-rules /domain-set:r166/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r166\n# rule auto-jp -> jp-a manual=false via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r167 -file /var/lib/meridian/geosite/ordered/r167.txt\ndomain-rules /domain-set:r167/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r167\n# rule auto-us -> us1 manual=false via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r168 -file /var/lib/meridian/geosite/ordered/r168.txt\ndomain-rules /domain-set:r168/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r168\n"
+    "planned_sha256": "dc4ec856b32f576ce568b4b484699899db738651c83996e23928cfa08b2f8ff6",
+    "text": "# Meridian SmartDNS. Real answers, no fake-ip.\n# ECS is intentionally unset so the family prefix is not attached to queries.\n# Queries to an exit resolver leave from that exit's WAN, so DNS and the data path share a region.\n# A region group the hub switches resolves through its own data path (group mark, group\n# resolver address), so its DNS always reaches the member the hub currently uses.\nspeed-check-mode none\ndualstack-ip-selection no\ncache-size 65536\ncache-persist no\nconf-file /var/lib/meridian/keywords/meridian-panel-hosts.[c]onf\nserve-expired yes\nrr-ttl-min 60\n# Query log (settings dns_log): one audit line per answered query, read on this host by\n# meridian-dns-journal.service. The file is a regular file in a root-only directory that exists\n# before this resolver starts, and only ever a regular file: a FIFO or another special file\n# has no use there and the resolver's behaviour with one is not relied on. Names blocked by\n# an \"address /name/#\" rule are not written by the resolver.\naudit-enable yes\naudit-file /var/lib/meridian-dnslog/raw/audit.log\naudit-size 2048k\naudit-num 1\nbind [::]:53\nbind-tcp [::]:53\n# DoT certificate will not match the name the client dialed. Strict clients fail closed and fall back to port 53.\n# The certificate is global in SmartDNS (bind-cert-*); bind-tls takes no certificate options.\nbind-cert-file /etc/meridian/dns/cert.pem\nbind-cert-key-file /etc/meridian/dns/key.pem\nbind-tls [::]:853\n\n# AAAA: clients take IPv6 from the home router, not from this gateway (settings\n# clients_ipv6_via_gateway off): IPv6 to a tunnelled name would leave over the home line.\n# No AAAA (empty NOERROR, IPv6 hints dropped from HTTPS records) for any name except the\n# domestic sets and the rules allowed IPv6, which carry \"-address -6\".\nforce-AAAA-SOA yes\n\nserver-tls 192.0.2.53:853 -group domestic -exclude-default-group\nserver 192.0.2.53 -group domestic -exclude-default-group\nserver-tls 198.51.100.53:853 -group domestic -exclude-default-group\nserver 198.51.100.53 -group domestic -exclude-default-group\n\nserver fd66::54:1 -group g_dc1 -exclude-default-group\nserver fd66::54:2 -group g_dc2 -exclude-default-group\nserver fd66::54:3 -group g_gb1 -exclude-default-group\nserver fd66::54:4 -group g_jp_a -exclude-default-group\nserver fd66::54:5 -group g_myext -exclude-default-group\nserver fd66::54:6 -group g_sg1 -exclude-default-group\nserver fd66::54:7 -group g_twnat -exclude-default-group\nserver fd66::54:8 -group g_us1 -exclude-default-group\nserver fd66::54:9 -group g_us2 -exclude-default-group\n\n# region groups switched by the hub: the group's resolver address, the group mark on the socket\nserver fd66::53:a -group rg_gb -exclude-default-group -set-mark 266\nserver fd66::53:b -group rg_hk -set-mark 267\nserver fd66::53:c -group rg_jp -exclude-default-group -set-mark 268\nserver fd66::53:d -group rg_my -exclude-default-group -set-mark 269\nserver fd66::53:e -group rg_sg -exclude-default-group -set-mark 270\nserver fd66::53:f -group rg_tw -exclude-default-group -set-mark 271\nserver fd66::53:10 -group rg_us -exclude-default-group -set-mark 272\n\nnftset #4:inet#meridian#default4\n# default6 stays empty: names no rule matches get no AAAA.\n\n# Built-in domestic list (geosite cn), after every rule: names a rule matches were removed\n# from it on the host (meridian lists-derive), so a rule always wins over it.\ndomain-set -name gs_cn -file /var/lib/meridian/geosite/ordered/gs_cn.txt\ndomain-rules /domain-set:gs_cn/ -nameserver domestic -address -6 -nftset #4:inet#meridian#direct4,#6:inet#meridian#direct6\n\naddress /dns.google/#\naddress /dns.google.com/#\naddress /cloudflare-dns.com/#\naddress /mozilla.cloudflare-dns.com/#\naddress /dns.quad9.net/#\naddress /dns.adguard-dns.com/#\naddress /doh.opendns.com/#\n\n# Rules in list order, first match wins. Each rule's names are the domain-set the host derives\n# from /etc/meridian/rules/order.conf (meridian lists-derive): a name belongs to the first rule that\n# matches it, so SmartDNS's longest-name choice gives the same rule as list order.\n# QUIC switch (UDP 443 refused for tunnelled traffic of the rules below and the default): nft only\n# rule m01 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r0 -file /var/lib/meridian/geosite/ordered/r0.txt\ndomain-rules /domain-set:r0/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r0\n# rule m02 -> us1 manual=true\ndomain-set -name r1 -file /var/lib/meridian/geosite/ordered/r1.txt\ndomain-rules /domain-set:r1/ -nameserver g_us1 -address #6 -nftset #4:inet#meridian#r1\n# rule m03 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r2 -file /var/lib/meridian/geosite/ordered/r2.txt\ndomain-rules /domain-set:r2/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r2\n# rule m04 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r3 -file /var/lib/meridian/geosite/ordered/r3.txt\ndomain-rules /domain-set:r3/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r3,#6:inet#meridian#r3_6\n# rule m05 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r4 -file /var/lib/meridian/geosite/ordered/r4.txt\ndomain-rules /domain-set:r4/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r4\n# rule m06 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\n# cidr 198.51.100.6/32 is installed in nft set r5, not in SmartDNS\n# rule m07 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r6 -file /var/lib/meridian/geosite/ordered/r6.txt\ndomain-rules /domain-set:r6/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r6\n# rule m08 -> us1 manual=true\ndomain-set -name r7 -file /var/lib/meridian/geosite/ordered/r7.txt\ndomain-rules /domain-set:r7/ -nameserver g_us1 -address #6 -nftset #4:inet#meridian#r7\n# rule m09 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r8 -file /var/lib/meridian/geosite/ordered/r8.txt\ndomain-rules /domain-set:r8/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r8\n# rule m10 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r9 -file /var/lib/meridian/geosite/ordered/r9.txt\ndomain-rules /domain-set:r9/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r9,#6:inet#meridian#r9_6\n# rule m11 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r10 -file /var/lib/meridian/geosite/ordered/r10.txt\ndomain-rules /domain-set:r10/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r10\n# rule m12 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\n# cidr 198.51.100.12/32 is installed in nft set r11, not in SmartDNS\n# rule m13 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r12 -file /var/lib/meridian/geosite/ordered/r12.txt\ndomain-rules /domain-set:r12/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r12\n# rule m14 -> us1 manual=true\ndomain-set -name r13 -file /var/lib/meridian/geosite/ordered/r13.txt\ndomain-rules /domain-set:r13/ -nameserver g_us1 -address #6 -nftset #4:inet#meridian#r13\n# rule m15 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r14 -file /var/lib/meridian/geosite/ordered/r14.txt\ndomain-rules /domain-set:r14/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r14\n# rule m16 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r15 -file /var/lib/meridian/geosite/ordered/r15.txt\ndomain-rules /domain-set:r15/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r15,#6:inet#meridian#r15_6\n# rule m17 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r16 -file /var/lib/meridian/geosite/ordered/r16.txt\ndomain-rules /domain-set:r16/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r16\n# rule m18 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\n# cidr 198.51.100.18/32 is installed in nft set r17, not in SmartDNS\n# rule m19 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r18 -file /var/lib/meridian/geosite/ordered/r18.txt\ndomain-rules /domain-set:r18/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r18\n# rule m20 -> us1 manual=true\ndomain-set -name r19 -file /var/lib/meridian/geosite/ordered/r19.txt\ndomain-rules /domain-set:r19/ -nameserver g_us1 -address #6 -nftset #4:inet#meridian#r19\n# rule m21 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r20 -file /var/lib/meridian/geosite/ordered/r20.txt\ndomain-rules /domain-set:r20/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r20\n# rule m22 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r21 -file /var/lib/meridian/geosite/ordered/r21.txt\ndomain-rules /domain-set:r21/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r21,#6:inet#meridian#r216\n# rule m23 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r22 -file /var/lib/meridian/geosite/ordered/r22.txt\ndomain-rules /domain-set:r22/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r22\n# rule m24 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\n# cidr 198.51.100.24/32 is installed in nft set r23, not in SmartDNS\n# rule m-my -> myext manual=true\ndomain-set -name r24 -file /var/lib/meridian/geosite/ordered/r24.txt\ndomain-rules /domain-set:r24/ -nameserver g_myext -address #6 -nftset #4:inet#meridian#r24\n# rule m-openai -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r25 -file /var/lib/meridian/geosite/ordered/r25.txt\ndomain-rules /domain-set:r25/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r25\n# rule m-claude -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r26 -file /var/lib/meridian/geosite/ordered/r26.txt\ndomain-rules /domain-set:r26/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r26\n# rule m-prime -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r27 -file /var/lib/meridian/geosite/ordered/r27.txt\ndomain-rules /domain-set:r27/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r27\n# rule m-dazn -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r28 -file /var/lib/meridian/geosite/ordered/r28.txt\ndomain-rules /domain-set:r28/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r28\n# rule m-viu -> dc1 manual=true\ndomain-set -name r29 -file /var/lib/meridian/geosite/ordered/r29.txt\ndomain-rules /domain-set:r29/ -nameserver g_dc1 -address #6 -nftset #4:inet#meridian#r29\n# rule m-youtube -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r30 -file /var/lib/meridian/geosite/ordered/r30.txt\ndomain-rules /domain-set:r30/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r30\n# rule m-kktv -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r31 -file /var/lib/meridian/geosite/ordered/r31.txt\ndomain-rules /domain-set:r31/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r31\n# rule m-abema -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r32 -file /var/lib/meridian/geosite/ordered/r32.txt\ndomain-rules /domain-set:r32/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r32\n# rule imp-001 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r33 -file /var/lib/meridian/geosite/ordered/r33.txt\ndomain-rules /domain-set:r33/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r33\n# rule imp-002 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r34 -file /var/lib/meridian/geosite/ordered/r34.txt\ndomain-rules /domain-set:r34/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r34\n# rule imp-003 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r35 -file /var/lib/meridian/geosite/ordered/r35.txt\ndomain-rules /domain-set:r35/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r35\n# rule imp-004 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r36 -file /var/lib/meridian/geosite/ordered/r36.txt\ndomain-rules /domain-set:r36/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r36\n# rule imp-005 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r37 -file /var/lib/meridian/geosite/ordered/r37.txt\ndomain-rules /domain-set:r37/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r37\n# rule imp-006 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r38 -file /var/lib/meridian/geosite/ordered/r38.txt\ndomain-rules /domain-set:r38/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r38\n# rule imp-007 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r39 -file /var/lib/meridian/geosite/ordered/r39.txt\ndomain-rules /domain-set:r39/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r39\n# rule imp-008 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r40 -file /var/lib/meridian/geosite/ordered/r40.txt\ndomain-rules /domain-set:r40/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r40\n# rule imp-009 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r41 -file /var/lib/meridian/geosite/ordered/r41.txt\ndomain-rules /domain-set:r41/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r41\n# rule imp-010 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r42 -file /var/lib/meridian/geosite/ordered/r42.txt\ndomain-rules /domain-set:r42/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r42\n# rule imp-011 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r43 -file /var/lib/meridian/geosite/ordered/r43.txt\ndomain-rules /domain-set:r43/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r43,#6:inet#meridian#r436\n# rule imp-012 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r44 -file /var/lib/meridian/geosite/ordered/r44.txt\ndomain-rules /domain-set:r44/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r44\n# rule imp-013 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r45 -file /var/lib/meridian/geosite/ordered/r45.txt\ndomain-rules /domain-set:r45/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r45\n# rule imp-014 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r46 -file /var/lib/meridian/geosite/ordered/r46.txt\ndomain-rules /domain-set:r46/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r46\n# rule imp-015 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r47 -file /var/lib/meridian/geosite/ordered/r47.txt\ndomain-rules /domain-set:r47/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r47\n# rule imp-016 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r48 -file /var/lib/meridian/geosite/ordered/r48.txt\ndomain-rules /domain-set:r48/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r48\n# rule imp-017 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r49 -file /var/lib/meridian/geosite/ordered/r49.txt\ndomain-rules /domain-set:r49/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r49\n# rule imp-018 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r50 -file /var/lib/meridian/geosite/ordered/r50.txt\ndomain-rules /domain-set:r50/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r50\n# rule imp-019 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r51 -file /var/lib/meridian/geosite/ordered/r51.txt\ndomain-rules /domain-set:r51/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r51\n# rule imp-020 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r52 -file /var/lib/meridian/geosite/ordered/r52.txt\ndomain-rules /domain-set:r52/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r52\n# rule imp-021 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r53 -file /var/lib/meridian/geosite/ordered/r53.txt\ndomain-rules /domain-set:r53/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r53\n# rule imp-022 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r54 -file /var/lib/meridian/geosite/ordered/r54.txt\ndomain-rules /domain-set:r54/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r54\n# rule imp-023 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r55 -file /var/lib/meridian/geosite/ordered/r55.txt\ndomain-rules /domain-set:r55/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r55\n# rule imp-024 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r56 -file /var/lib/meridian/geosite/ordered/r56.txt\ndomain-rules /domain-set:r56/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r56\n# rule imp-025 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r57 -file /var/lib/meridian/geosite/ordered/r57.txt\ndomain-rules /domain-set:r57/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r57,#6:inet#meridian#r576\n# rule imp-026 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r58 -file /var/lib/meridian/geosite/ordered/r58.txt\ndomain-rules /domain-set:r58/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r58\n# rule imp-027 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r59 -file /var/lib/meridian/geosite/ordered/r59.txt\ndomain-rules /domain-set:r59/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r59\n# rule imp-028 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r60 -file /var/lib/meridian/geosite/ordered/r60.txt\ndomain-rules /domain-set:r60/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r60\n# rule imp-029 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r61 -file /var/lib/meridian/geosite/ordered/r61.txt\ndomain-rules /domain-set:r61/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r61\n# rule imp-030 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r62 -file /var/lib/meridian/geosite/ordered/r62.txt\ndomain-rules /domain-set:r62/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r62\n# rule imp-031 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r63 -file /var/lib/meridian/geosite/ordered/r63.txt\ndomain-rules /domain-set:r63/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r63\n# rule imp-032 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r64 -file /var/lib/meridian/geosite/ordered/r64.txt\ndomain-rules /domain-set:r64/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r64\n# rule imp-033 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r65 -file /var/lib/meridian/geosite/ordered/r65.txt\ndomain-rules /domain-set:r65/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r65\n# rule imp-034 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r66 -file /var/lib/meridian/geosite/ordered/r66.txt\ndomain-rules /domain-set:r66/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r66\n# rule imp-035 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r67 -file /var/lib/meridian/geosite/ordered/r67.txt\ndomain-rules /domain-set:r67/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r67\n# rule imp-036 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r68 -file /var/lib/meridian/geosite/ordered/r68.txt\ndomain-rules /domain-set:r68/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r68\n# rule imp-037 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r69 -file /var/lib/meridian/geosite/ordered/r69.txt\ndomain-rules /domain-set:r69/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r69\n# rule imp-038 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r70 -file /var/lib/meridian/geosite/ordered/r70.txt\ndomain-rules /domain-set:r70/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r70\n# rule imp-039 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r71 -file /var/lib/meridian/geosite/ordered/r71.txt\ndomain-rules /domain-set:r71/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r71,#6:inet#meridian#r716\n# rule imp-040 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r72 -file /var/lib/meridian/geosite/ordered/r72.txt\ndomain-rules /domain-set:r72/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r72\n# rule imp-041 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r73 -file /var/lib/meridian/geosite/ordered/r73.txt\ndomain-rules /domain-set:r73/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r73\n# rule imp-042 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r74 -file /var/lib/meridian/geosite/ordered/r74.txt\ndomain-rules /domain-set:r74/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r74\n# rule imp-043 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r75 -file /var/lib/meridian/geosite/ordered/r75.txt\ndomain-rules /domain-set:r75/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r75\n# rule imp-044 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r76 -file /var/lib/meridian/geosite/ordered/r76.txt\ndomain-rules /domain-set:r76/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r76\n# rule imp-045 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r77 -file /var/lib/meridian/geosite/ordered/r77.txt\ndomain-rules /domain-set:r77/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r77\n# rule imp-046 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r78 -file /var/lib/meridian/geosite/ordered/r78.txt\ndomain-rules /domain-set:r78/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r78\n# rule imp-047 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r79 -file /var/lib/meridian/geosite/ordered/r79.txt\ndomain-rules /domain-set:r79/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r79\n# rule imp-048 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r80 -file /var/lib/meridian/geosite/ordered/r80.txt\ndomain-rules /domain-set:r80/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r80\n# rule imp-049 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r81 -file /var/lib/meridian/geosite/ordered/r81.txt\ndomain-rules /domain-set:r81/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r81\n# rule imp-050 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r82 -file /var/lib/meridian/geosite/ordered/r82.txt\ndomain-rules /domain-set:r82/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r82\n# rule imp-051 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r83 -file /var/lib/meridian/geosite/ordered/r83.txt\ndomain-rules /domain-set:r83/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r83\n# rule imp-052 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r84 -file /var/lib/meridian/geosite/ordered/r84.txt\ndomain-rules /domain-set:r84/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r84\n# rule imp-053 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r85 -file /var/lib/meridian/geosite/ordered/r85.txt\ndomain-rules /domain-set:r85/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r85,#6:inet#meridian#r856\n# rule imp-054 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r86 -file /var/lib/meridian/geosite/ordered/r86.txt\ndomain-rules /domain-set:r86/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r86\n# rule imp-055 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r87 -file /var/lib/meridian/geosite/ordered/r87.txt\ndomain-rules /domain-set:r87/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r87\n# rule imp-056 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r88 -file /var/lib/meridian/geosite/ordered/r88.txt\ndomain-rules /domain-set:r88/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r88\n# rule imp-057 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r89 -file /var/lib/meridian/geosite/ordered/r89.txt\ndomain-rules /domain-set:r89/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r89\n# rule imp-058 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r90 -file /var/lib/meridian/geosite/ordered/r90.txt\ndomain-rules /domain-set:r90/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r90\n# rule imp-059 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\n# cidr 203.0.113.59/32 is installed in nft set r91, not in SmartDNS\n# rule imp-060 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r92 -file /var/lib/meridian/geosite/ordered/r92.txt\ndomain-rules /domain-set:r92/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r92\n# rule imp-061 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r93 -file /var/lib/meridian/geosite/ordered/r93.txt\ndomain-rules /domain-set:r93/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r93\n# rule imp-062 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\n# cidr 203.0.113.62/32 is installed in nft set r94, not in SmartDNS\n# rule imp-063 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r95 -file /var/lib/meridian/geosite/ordered/r95.txt\ndomain-rules /domain-set:r95/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r95\n# rule imp-064 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r96 -file /var/lib/meridian/geosite/ordered/r96.txt\ndomain-rules /domain-set:r96/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r96\n# rule imp-065 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\n# cidr 203.0.113.65/32 is installed in nft set r97, not in SmartDNS\n# rule imp-066 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r98 -file /var/lib/meridian/geosite/ordered/r98.txt\ndomain-rules /domain-set:r98/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r98\n# rule imp-067 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r99 -file /var/lib/meridian/geosite/ordered/r99.txt\ndomain-rules /domain-set:r99/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r99,#6:inet#meridian#r996\n# rule imp-068 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\n# cidr 203.0.113.68/32 is installed in nft set r100, not in SmartDNS\n# rule imp-069 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r101 -file /var/lib/meridian/geosite/ordered/r101.txt\ndomain-rules /domain-set:r101/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r101\n# rule imp-070 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r102 -file /var/lib/meridian/geosite/ordered/r102.txt\ndomain-rules /domain-set:r102/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r102\n# rule imp-071 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\n# cidr 203.0.113.71/32 is installed in nft set r103, not in SmartDNS\n# rule imp-072 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r104 -file /var/lib/meridian/geosite/ordered/r104.txt\ndomain-rules /domain-set:r104/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r104\n# rule imp-073 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r105 -file /var/lib/meridian/geosite/ordered/r105.txt\ndomain-rules /domain-set:r105/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r105\n# rule imp-074 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\n# cidr 203.0.113.74/32 is installed in nft set r106, not in SmartDNS\n# rule imp-075 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r107 -file /var/lib/meridian/geosite/ordered/r107.txt\ndomain-rules /domain-set:r107/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r107\n# rule imp-076 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r108 -file /var/lib/meridian/geosite/ordered/r108.txt\ndomain-rules /domain-set:r108/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r108\n# rule imp-077 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\n# cidr 203.0.113.77/32 is installed in nft set r109, not in SmartDNS\n# rule imp-078 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r110 -file /var/lib/meridian/geosite/ordered/r110.txt\ndomain-rules /domain-set:r110/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r110\n# rule imp-079 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r111 -file /var/lib/meridian/geosite/ordered/r111.txt\ndomain-rules /domain-set:r111/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r111\n# rule imp-080 -> reject (connections to the answers are refused by the gateway) manual=true\n# cidr 203.0.113.80/32 is installed in nft set r112, not in SmartDNS\n# rule imp-081 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r113 -file /var/lib/meridian/geosite/ordered/r113.txt\ndomain-rules /domain-set:r113/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r113,#6:inet#meridian#r1136\n# rule imp-082 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r114 -file /var/lib/meridian/geosite/ordered/r114.txt\ndomain-rules /domain-set:r114/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r114\n# rule imp-083 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\n# cidr 203.0.113.83/32 is installed in nft set r115, not in SmartDNS\n# rule imp-084 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r116 -file /var/lib/meridian/geosite/ordered/r116.txt\ndomain-rules /domain-set:r116/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r116\n# rule imp-085 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r117 -file /var/lib/meridian/geosite/ordered/r117.txt\ndomain-rules /domain-set:r117/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r117\n# rule imp-086 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\n# cidr 203.0.113.86/32 is installed in nft set r118, not in SmartDNS\n# rule imp-087 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r119 -file /var/lib/meridian/geosite/ordered/r119.txt\ndomain-rules /domain-set:r119/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r119\n# rule imp-088 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r120 -file /var/lib/meridian/geosite/ordered/r120.txt\ndomain-rules /domain-set:r120/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r120\n# rule imp-089 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\n# cidr 203.0.113.89/32 is installed in nft set r121, not in SmartDNS\n# rule imp-090 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r122 -file /var/lib/meridian/geosite/ordered/r122.txt\ndomain-rules /domain-set:r122/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r122\n# rule imp-091 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r123 -file /var/lib/meridian/geosite/ordered/r123.txt\ndomain-rules /domain-set:r123/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r123\n# rule imp-092 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\n# cidr 203.0.113.92/32 is installed in nft set r124, not in SmartDNS\n# rule imp-093 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r125 -file /var/lib/meridian/geosite/ordered/r125.txt\ndomain-rules /domain-set:r125/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r125\n# rule imp-094 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r126 -file /var/lib/meridian/geosite/ordered/r126.txt\ndomain-rules /domain-set:r126/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r126\n# rule imp-095 -> direct (domestic resolvers, routed direct) manual=true\n# cidr 203.0.113.95/32 is installed in nft set r127, not in SmartDNS\n# rule imp-096 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r128 -file /var/lib/meridian/geosite/ordered/r128.txt\ndomain-rules /domain-set:r128/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r128\n# rule imp-097 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r129 -file /var/lib/meridian/geosite/ordered/r129.txt\ndomain-rules /domain-set:r129/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r129\n# rule imp-098 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\n# cidr 203.0.113.98/32 is installed in nft set r130, not in SmartDNS\n# rule imp-099 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r131 -file /var/lib/meridian/geosite/ordered/r131.txt\ndomain-rules /domain-set:r131/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r131\n# rule imp-100 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r132 -file /var/lib/meridian/geosite/ordered/r132.txt\ndomain-rules /domain-set:r132/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r132\n# rule imp-101 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\n# cidr 203.0.113.101/32 is installed in nft set r133, not in SmartDNS\n# rule imp-102 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r134 -file /var/lib/meridian/geosite/ordered/r134.txt\ndomain-rules /domain-set:r134/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r134\n# rule imp-103 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r135 -file /var/lib/meridian/geosite/ordered/r135.txt\ndomain-rules /domain-set:r135/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r135\n# rule imp-104 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\n# cidr 203.0.113.104/32 is installed in nft set r136, not in SmartDNS\n# rule imp-105 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r137 -file /var/lib/meridian/geosite/ordered/r137.txt\ndomain-rules /domain-set:r137/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r137\n# rule imp-106 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r138 -file /var/lib/meridian/geosite/ordered/r138.txt\ndomain-rules /domain-set:r138/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r138\n# rule imp-107 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\n# cidr 203.0.113.107/32 is installed in nft set r139, not in SmartDNS\n# rule imp-108 -> reject (connections to the answers are refused by the gateway) manual=true\ndomain-set -name r140 -file /var/lib/meridian/geosite/ordered/r140.txt\ndomain-rules /domain-set:r140/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r140\n# rule imp-109 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r141 -file /var/lib/meridian/geosite/ordered/r141.txt\ndomain-rules /domain-set:r141/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r141,#6:inet#meridian#r1416\n# rule imp-110 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\n# cidr 203.0.113.110/32 is installed in nft set r142, not in SmartDNS\n# rule imp-111 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r143 -file /var/lib/meridian/geosite/ordered/r143.txt\ndomain-rules /domain-set:r143/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r143\n# rule imp-112 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r144 -file /var/lib/meridian/geosite/ordered/r144.txt\ndomain-rules /domain-set:r144/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r144\n# rule imp-113 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\n# cidr 203.0.113.113/32 is installed in nft set r145, not in SmartDNS\n# rule imp-114 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r146 -file /var/lib/meridian/geosite/ordered/r146.txt\ndomain-rules /domain-set:r146/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r146\n# rule imp-115 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r147 -file /var/lib/meridian/geosite/ordered/r147.txt\ndomain-rules /domain-set:r147/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r147\n# rule imp-116 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\n# cidr 203.0.113.116/32 is installed in nft set r148, not in SmartDNS\n# rule imp-117 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r149 -file /var/lib/meridian/geosite/ordered/r149.txt\ndomain-rules /domain-set:r149/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r149\n# rule imp-118 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r150 -file /var/lib/meridian/geosite/ordered/r150.txt\ndomain-rules /domain-set:r150/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r150\n# rule imp-119 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\n# cidr 203.0.113.119/32 is installed in nft set r151, not in SmartDNS\n# rule imp-120 -> gb1 manual=true via group gb (switched by the hub; resolved at fd66::53:a on the member in use)\ndomain-set -name r152 -file /var/lib/meridian/geosite/ordered/r152.txt\ndomain-rules /domain-set:r152/ -nameserver rg_gb -address #6 -nftset #4:inet#meridian#r152\n# rule imp-121 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r153 -file /var/lib/meridian/geosite/ordered/r153.txt\ndomain-rules /domain-set:r153/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r153\n# rule imp-122 -> reject (connections to the answers are refused by the gateway) manual=true\n# cidr 203.0.113.122/32 is installed in nft set r154, not in SmartDNS\n# rule imp-123 -> direct (domestic resolvers, routed direct) manual=true\ndomain-set -name r155 -file /var/lib/meridian/geosite/ordered/r155.txt\ndomain-rules /domain-set:r155/ -nameserver domestic -address -6 -nftset #4:inet#meridian#r155,#6:inet#meridian#r1556\n# rule imp-124 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r156 -file /var/lib/meridian/geosite/ordered/r156.txt\ndomain-rules /domain-set:r156/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r156\n# rule imp-125 -> twnat manual=true via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\n# cidr 203.0.113.125/32 is installed in nft set r157, not in SmartDNS\n# rule imp-126 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r158 -file /var/lib/meridian/geosite/ordered/r158.txt\ndomain-rules /domain-set:r158/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r158\n# rule imp-127 -> sg1 manual=true via group sg (switched by the hub; resolved at fd66::53:e on the member in use)\ndomain-set -name r159 -file /var/lib/meridian/geosite/ordered/r159.txt\ndomain-rules /domain-set:r159/ -nameserver rg_sg -address #6 -nftset #4:inet#meridian#r159\n# rule imp-128 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\n# cidr 203.0.113.128/32 is installed in nft set r160, not in SmartDNS\n# rule imp-129 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r161 -file /var/lib/meridian/geosite/ordered/r161.txt\ndomain-rules /domain-set:r161/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r161\n# rule imp-130 -> dc2 manual=true via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r162 -file /var/lib/meridian/geosite/ordered/r162.txt\ndomain-rules /domain-set:r162/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r162\n# rule imp-131 -> jp-a manual=true via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\n# cidr 203.0.113.131/32 is installed in nft set r163, not in SmartDNS\n# rule imp-132 -> us1 manual=true via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r164 -file /var/lib/meridian/geosite/ordered/r164.txt\ndomain-rules /domain-set:r164/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r164\n# rule auto-hk -> dc2 manual=false via group hk (switched by the hub; resolved at fd66::53:b on the member in use)\ndomain-set -name r165 -file /var/lib/meridian/geosite/ordered/r165.txt\ndomain-rules /domain-set:r165/ -nameserver rg_hk -address #6 -nftset #4:inet#meridian#r165\n# rule auto-tw -> twnat manual=false via group tw (switched by the hub; resolved at fd66::53:f on the member in use)\ndomain-set -name r166 -file /var/lib/meridian/geosite/ordered/r166.txt\ndomain-rules /domain-set:r166/ -nameserver rg_tw -address #6 -nftset #4:inet#meridian#r166\n# rule auto-jp -> jp-a manual=false via group jp (switched by the hub; resolved at fd66::53:c on the member in use)\ndomain-set -name r167 -file /var/lib/meridian/geosite/ordered/r167.txt\ndomain-rules /domain-set:r167/ -nameserver rg_jp -address #6 -nftset #4:inet#meridian#r167\n# rule auto-us -> us1 manual=false via group us (switched by the hub; resolved at fd66::53:10 on the member in use)\ndomain-set -name r168 -file /var/lib/meridian/geosite/ordered/r168.txt\ndomain-rules /domain-set:r168/ -nameserver rg_us -address #6 -nftset #4:inet#meridian#r168\n"
    },
    "status": 200
   },
@@ -6755,6 +6755,11 @@
          "label": "UDP 腿",
          "level": "ok",
          "state": "udp"
+        },
+        {
+         "label": "UDP 腿，经 IPv6",
+         "level": "info",
+         "state": "udp_v6"
         },
         {
          "label": "WSS 腿（伴随承载接管）",
@@ -17018,7 +17023,7 @@
        {
         "id": "ae94165865db250f",
         "kind": "mesh_deployment",
-        "name": "Mesh 部署（published）"
+        "name": "Mesh 部署（已发布）"
        }
       ],
       "last_test": {
@@ -17348,7 +17353,7 @@
        {
         "id": "ae94165865db250f",
         "kind": "mesh_deployment",
-        "name": "Mesh 部署（published）"
+        "name": "Mesh 部署（已发布）"
        }
       ],
       "last_test": {
@@ -19804,7 +19809,7 @@
       {
        "id": "ae94165865db250f",
        "kind": "mesh_deployment",
-       "name": "Mesh 部署（published）"
+       "name": "Mesh 部署（已发布）"
       }
      ],
      "last_test": {
@@ -20751,7 +20756,7 @@
       {
        "id": "ae94165865db250f",
        "kind": "mesh_deployment",
-       "name": "Mesh 部署（published）"
+       "name": "Mesh 部署（已发布）"
       }
      ],
      "last_test": {
@@ -22142,7 +22147,7 @@
            "outcome": "timeout",
            "reached": false,
            "server": "198.51.100.53:53",
-           "timeout_ms": 500,
+           "timeout_ms": 2000,
            "transport": "udp"
           }
          ],
@@ -22596,7 +22601,7 @@
            "outcome": "timeout",
            "reached": false,
            "server": "198.51.100.53:53",
-           "timeout_ms": 500,
+           "timeout_ms": 2000,
            "transport": "udp"
           }
          ],
@@ -22973,7 +22978,7 @@
         "rule_index": 36,
         "sniffed": true,
         "source": "192.168.77.23:50003",
-        "start": "2025-12-31T23:59:00Z",
+        "start": "2026-01-01T00:00:00Z",
         "target": "direct",
         "upstream": "198.51.100.13:443"
        },
@@ -23159,7 +23164,7 @@
        "bytes_up": 88567,
        "device": "192.168.77.20",
        "failed": 14,
-       "first_seen": "2025-12-31T00:35:00Z",
+       "first_seen": "2025-12-31T00:36:00Z",
        "last_seen": "2026-01-01T00:00:00Z",
        "mac": "00:00:5e:00:53:20",
        "name_unresolved": 2,
@@ -23200,7 +23205,7 @@
        "bytes_up": 92876,
        "device": "192.168.77.21",
        "failed": 12,
-       "first_seen": "2025-12-31T00:26:00Z",
+       "first_seen": "2025-12-31T00:27:00Z",
        "last_seen": "2025-12-31T23:51:00Z",
        "mac": "00:00:5e:00:53:21",
        "name_unresolved": 3,
@@ -23241,7 +23246,7 @@
        "bytes_up": 86603,
        "device": "192.168.77.35",
        "failed": 13,
-       "first_seen": "2025-12-31T00:17:00Z",
+       "first_seen": "2025-12-31T00:18:00Z",
        "last_seen": "2025-12-31T23:42:00Z",
        "mac": "00:00:5e:00:53:35",
        "name_unresolved": 3,
@@ -23282,7 +23287,7 @@
        "bytes_up": 86634,
        "device": "2001:db8:77::50",
        "failed": 11,
-       "first_seen": "2025-12-31T00:08:00Z",
+       "first_seen": "2025-12-31T00:09:00Z",
        "last_seen": "2025-12-31T23:33:00Z",
        "name_unresolved": 3,
        "total": 40
@@ -23447,7 +23452,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T23:41:00Z",
+       "start": "2025-12-31T23:42:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.12:443"
       },
@@ -23478,7 +23483,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T23:32:00Z",
+       "start": "2025-12-31T23:33:00Z",
        "target": "direct",
        "upstream": "[2001:db8:5::13]:443",
        "why": "name_unresolved"
@@ -23502,7 +23507,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T23:23:00Z",
+       "start": "2025-12-31T23:24:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.14:443"
       },
@@ -23525,7 +23530,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T23:14:00Z",
+       "start": "2025-12-31T23:15:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.15:443"
       },
@@ -23546,7 +23551,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T23:05:00Z",
+       "start": "2025-12-31T23:06:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.16:443"
       },
@@ -23610,7 +23615,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T22:38:00Z",
+       "start": "2025-12-31T22:39:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.19:443",
        "why": "no_data"
@@ -23635,7 +23640,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T22:29:00Z",
+       "start": "2025-12-31T22:30:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.20:443"
       },
@@ -23654,7 +23659,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T22:20:00Z",
+       "start": "2025-12-31T22:21:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -23677,7 +23682,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T22:11:00Z",
+       "start": "2025-12-31T22:12:00Z",
        "target": "direct",
        "upstream": "198.51.100.22:443",
        "why": "ech"
@@ -23701,7 +23706,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T22:02:00Z",
+       "start": "2025-12-31T22:03:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.23:443"
       },
@@ -23780,7 +23785,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T21:35:00Z",
+       "start": "2025-12-31T21:36:00Z",
        "target": "group:us",
        "upstream": "198.51.100.26:443"
       },
@@ -23801,7 +23806,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T21:26:00Z",
+       "start": "2025-12-31T21:27:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.27:443"
       },
@@ -23825,7 +23830,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T21:17:00Z",
+       "start": "2025-12-31T21:18:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.28:443"
       },
@@ -23844,7 +23849,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T21:08:00Z",
+       "start": "2025-12-31T21:09:00Z",
        "target": "reject"
       },
       {
@@ -23863,7 +23868,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T20:59:00Z",
+       "start": "2025-12-31T21:00:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.30:443",
        "why": "no_data"
@@ -23930,7 +23935,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T20:32:00Z",
+       "start": "2025-12-31T20:33:00Z",
        "target": "group:hk",
        "upstream": "[2001:db8:5::27]:443"
       },
@@ -23953,7 +23958,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T20:23:00Z",
+       "start": "2025-12-31T20:24:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.34:443"
       },
@@ -23985,7 +23990,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T20:14:00Z",
+       "start": "2025-12-31T20:15:00Z",
        "target": "group:us",
        "upstream": "198.51.100.35:443",
        "why": "name_unresolved"
@@ -24010,7 +24015,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T20:05:00Z",
+       "start": "2025-12-31T20:06:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.36:443"
       },
@@ -24026,7 +24031,7 @@
        "rule_index": 5,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T19:56:00Z",
+       "start": "2025-12-31T19:57:00Z",
        "why": "eof"
       },
       {
@@ -24089,7 +24094,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T19:29:00Z",
+       "start": "2025-12-31T19:30:00Z",
        "target": "reject"
       },
       {
@@ -24110,7 +24115,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T19:20:00Z",
+       "start": "2025-12-31T19:21:00Z",
        "target": "group:gb",
        "upstream": "[2001:db8:5::2f]:443"
       },
@@ -24133,7 +24138,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T19:11:00Z",
+       "start": "2025-12-31T19:12:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.42:443"
       },
@@ -24153,7 +24158,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T19:02:00Z",
+       "start": "2025-12-31T19:03:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -24178,7 +24183,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T18:53:00Z",
+       "start": "2025-12-31T18:54:00Z",
        "target": "group:us",
        "upstream": "198.51.100.44:443"
       },
@@ -24256,7 +24261,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T18:26:00Z",
+       "start": "2025-12-31T18:27:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.47:443"
       },
@@ -24273,7 +24278,7 @@
        "rule_index": 6,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T18:17:00Z",
+       "start": "2025-12-31T18:18:00Z",
        "why": "eof"
       },
       {
@@ -24293,7 +24298,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T18:08:00Z",
+       "start": "2025-12-31T18:09:00Z",
        "target": "direct",
        "upstream": "[2001:db8:5::37]:443"
       },
@@ -24316,7 +24321,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T17:59:00Z",
+       "start": "2025-12-31T18:00:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.10:443"
       },
@@ -24336,7 +24341,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T17:50:00Z",
+       "start": "2025-12-31T17:51:00Z",
        "target": "reject"
       },
       {
@@ -24401,7 +24406,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T17:23:00Z",
+       "start": "2025-12-31T17:24:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -24425,7 +24430,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T17:14:00Z",
+       "start": "2025-12-31T17:15:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.15:443"
       },
@@ -24448,7 +24453,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T17:05:00Z",
+       "start": "2025-12-31T17:06:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.16:443"
       },
@@ -24470,7 +24475,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T16:56:00Z",
+       "start": "2025-12-31T16:57:00Z",
        "target": "group:jp",
        "upstream": "[2001:db8:5::17]:443"
       },
@@ -24493,7 +24498,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T16:47:00Z",
+       "start": "2025-12-31T16:48:00Z",
        "target": "direct",
        "upstream": "198.51.100.18:443"
       },
@@ -24702,7 +24707,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T23:23:00Z",
+       "start": "2025-12-31T23:24:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.14:443"
       },
@@ -24746,7 +24751,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T22:11:00Z",
+       "start": "2025-12-31T22:12:00Z",
        "target": "direct",
        "upstream": "198.51.100.22:443",
        "why": "ech"
@@ -24770,7 +24775,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T21:35:00Z",
+       "start": "2025-12-31T21:36:00Z",
        "target": "group:us",
        "upstream": "198.51.100.26:443"
       },
@@ -24790,7 +24795,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T20:59:00Z",
+       "start": "2025-12-31T21:00:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.30:443",
        "why": "no_data"
@@ -24814,7 +24819,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T20:23:00Z",
+       "start": "2025-12-31T20:24:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.34:443"
       },
@@ -24858,7 +24863,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T19:11:00Z",
+       "start": "2025-12-31T19:12:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.42:443"
       },
@@ -24914,7 +24919,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T17:59:00Z",
+       "start": "2025-12-31T18:00:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.10:443"
       },
@@ -24934,7 +24939,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T17:23:00Z",
+       "start": "2025-12-31T17:24:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -24958,7 +24963,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T16:47:00Z",
+       "start": "2025-12-31T16:48:00Z",
        "target": "direct",
        "upstream": "198.51.100.18:443"
       },
@@ -24978,7 +24983,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T16:11:00Z",
+       "start": "2025-12-31T16:12:00Z",
        "target": "reject"
       },
       {
@@ -25017,7 +25022,7 @@
        "rule_index": 3,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T14:59:00Z",
+       "start": "2025-12-31T15:00:00Z",
        "why": "eof"
       },
       {
@@ -25062,7 +25067,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T13:47:00Z",
+       "start": "2025-12-31T13:48:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.38:443"
       },
@@ -25084,7 +25089,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T13:11:00Z",
+       "start": "2025-12-31T13:12:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.42:443"
       },
@@ -25106,7 +25111,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T12:35:00Z",
+       "start": "2025-12-31T12:36:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.46:443",
        "why": "ech"
@@ -25130,7 +25135,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T11:59:00Z",
+       "start": "2025-12-31T12:00:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.10:443"
       },
@@ -25174,7 +25179,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T10:47:00Z",
+       "start": "2025-12-31T10:48:00Z",
        "target": "group:us",
        "upstream": "198.51.100.18:443"
       },
@@ -25218,7 +25223,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T09:35:00Z",
+       "start": "2025-12-31T09:36:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.26:443"
       },
@@ -25250,7 +25255,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T08:59:00Z",
+       "start": "2025-12-31T09:00:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.30:443",
        "why": "name_unresolved"
@@ -25274,7 +25279,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T08:23:00Z",
+       "start": "2025-12-31T08:24:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.34:443"
       },
@@ -25294,7 +25299,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T07:47:00Z",
+       "start": "2025-12-31T07:48:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -25338,7 +25343,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T06:35:00Z",
+       "start": "2025-12-31T06:36:00Z",
        "target": "reject"
       },
       {
@@ -25377,7 +25382,7 @@
        "rule_index": 7,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T05:23:00Z",
+       "start": "2025-12-31T05:24:00Z",
        "why": "eof"
       },
       {
@@ -25399,7 +25404,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T04:47:00Z",
+       "start": "2025-12-31T04:48:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.18:443"
       },
@@ -25422,7 +25427,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T04:11:00Z",
+       "start": "2025-12-31T04:12:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.22:443"
       },
@@ -25444,7 +25449,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T03:35:00Z",
+       "start": "2025-12-31T03:36:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.26:443"
       },
@@ -25490,7 +25495,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T02:23:00Z",
+       "start": "2025-12-31T02:24:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.34:443"
       },
@@ -25534,7 +25539,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T01:11:00Z",
+       "start": "2025-12-31T01:12:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.42:443"
       },
@@ -25555,7 +25560,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T00:35:00Z",
+       "start": "2025-12-31T00:36:00Z",
        "target": "direct",
        "upstream": "198.51.100.46:443"
       }
@@ -25686,7 +25691,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T23:14:00Z",
+       "start": "2025-12-31T23:15:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.15:443"
       },
@@ -25706,7 +25711,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T22:38:00Z",
+       "start": "2025-12-31T22:39:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.19:443",
        "why": "no_data"
@@ -25730,7 +25735,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T22:02:00Z",
+       "start": "2025-12-31T22:03:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.23:443"
       },
@@ -25751,7 +25756,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T21:26:00Z",
+       "start": "2025-12-31T21:27:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.27:443"
       },
@@ -25806,7 +25811,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T20:14:00Z",
+       "start": "2025-12-31T20:15:00Z",
        "target": "group:us",
        "upstream": "198.51.100.35:443",
        "why": "name_unresolved"
@@ -25850,7 +25855,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T19:02:00Z",
+       "start": "2025-12-31T19:03:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -25874,7 +25879,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T18:26:00Z",
+       "start": "2025-12-31T18:27:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.47:443"
       },
@@ -25894,7 +25899,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T17:50:00Z",
+       "start": "2025-12-31T17:51:00Z",
        "target": "reject"
       },
       {
@@ -25916,7 +25921,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T17:14:00Z",
+       "start": "2025-12-31T17:15:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.15:443"
       },
@@ -25955,7 +25960,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T16:02:00Z",
+       "start": "2025-12-31T16:03:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.23:443"
       },
@@ -26000,7 +26005,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T14:50:00Z",
+       "start": "2025-12-31T14:51:00Z",
        "target": "group:us",
        "upstream": "198.51.100.31:443"
       },
@@ -26022,7 +26027,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T14:14:00Z",
+       "start": "2025-12-31T14:15:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.35:443",
        "why": "ech"
@@ -26046,7 +26051,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T13:38:00Z",
+       "start": "2025-12-31T13:39:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.39:443"
       },
@@ -26066,7 +26071,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T13:02:00Z",
+       "start": "2025-12-31T13:03:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.43:443",
        "why": "no_data"
@@ -26111,7 +26116,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T11:50:00Z",
+       "start": "2025-12-31T11:51:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.11:443"
       },
@@ -26166,7 +26171,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T10:38:00Z",
+       "start": "2025-12-31T10:39:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.19:443",
        "why": "name_unresolved"
@@ -26190,7 +26195,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T10:02:00Z",
+       "start": "2025-12-31T10:03:00Z",
        "target": "direct",
        "upstream": "198.51.100.23:443"
       },
@@ -26210,7 +26215,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T09:26:00Z",
+       "start": "2025-12-31T09:27:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -26234,7 +26239,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T08:50:00Z",
+       "start": "2025-12-31T08:51:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.31:443"
       },
@@ -26276,7 +26281,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T07:38:00Z",
+       "start": "2025-12-31T07:39:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.39:443"
       },
@@ -26315,7 +26320,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T06:26:00Z",
+       "start": "2025-12-31T06:27:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.47:443"
       },
@@ -26338,7 +26343,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T05:50:00Z",
+       "start": "2025-12-31T05:51:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.11:443"
       },
@@ -26360,7 +26365,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T05:14:00Z",
+       "start": "2025-12-31T05:15:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.15:443"
       },
@@ -26382,7 +26387,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T04:38:00Z",
+       "start": "2025-12-31T04:39:00Z",
        "target": "direct",
        "upstream": "198.51.100.19:443",
        "why": "ech"
@@ -26426,7 +26431,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T03:26:00Z",
+       "start": "2025-12-31T03:27:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.27:443",
        "why": "no_data"
@@ -26471,7 +26476,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T02:14:00Z",
+       "start": "2025-12-31T02:15:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.35:443"
       },
@@ -26494,7 +26499,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T01:38:00Z",
+       "start": "2025-12-31T01:39:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.39:443"
       },
@@ -26526,7 +26531,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T01:02:00Z",
+       "start": "2025-12-31T01:03:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.43:443",
        "why": "name_unresolved"
@@ -26550,7 +26555,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T00:26:00Z",
+       "start": "2025-12-31T00:27:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.47:443"
       }
@@ -26658,7 +26663,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T23:41:00Z",
+       "start": "2025-12-31T23:42:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.12:443"
       },
@@ -26679,7 +26684,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T23:05:00Z",
+       "start": "2025-12-31T23:06:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.16:443"
       },
@@ -26703,7 +26708,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T22:29:00Z",
+       "start": "2025-12-31T22:30:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.20:443"
       },
@@ -26761,7 +26766,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T21:17:00Z",
+       "start": "2025-12-31T21:18:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.28:443"
       },
@@ -26806,7 +26811,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T20:05:00Z",
+       "start": "2025-12-31T20:06:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.36:443"
       },
@@ -26826,7 +26831,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T19:29:00Z",
+       "start": "2025-12-31T19:30:00Z",
        "target": "reject"
       },
       {
@@ -26849,7 +26854,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T18:53:00Z",
+       "start": "2025-12-31T18:54:00Z",
        "target": "group:us",
        "upstream": "198.51.100.44:443"
       },
@@ -26866,7 +26871,7 @@
        "rule_index": 6,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T18:17:00Z",
+       "start": "2025-12-31T18:18:00Z",
        "why": "eof"
       },
       {
@@ -26912,7 +26917,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T17:05:00Z",
+       "start": "2025-12-31T17:06:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.16:443"
       },
@@ -26957,7 +26962,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T15:53:00Z",
+       "start": "2025-12-31T15:54:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.24:443",
        "why": "ech"
@@ -26982,7 +26987,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T15:17:00Z",
+       "start": "2025-12-31T15:18:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.28:443"
       },
@@ -27003,7 +27008,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T14:41:00Z",
+       "start": "2025-12-31T14:42:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.32:443",
        "why": "no_data"
@@ -27027,7 +27032,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T14:05:00Z",
+       "start": "2025-12-31T14:06:00Z",
        "target": "direct",
        "upstream": "198.51.100.36:443"
       },
@@ -27072,7 +27077,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T12:53:00Z",
+       "start": "2025-12-31T12:54:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.44:443"
       },
@@ -27130,7 +27135,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T11:41:00Z",
+       "start": "2025-12-31T11:42:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.12:443"
       },
@@ -27150,7 +27155,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T11:05:00Z",
+       "start": "2025-12-31T11:06:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -27175,7 +27180,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T10:29:00Z",
+       "start": "2025-12-31T10:30:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.20:443"
       },
@@ -27195,7 +27200,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T09:53:00Z",
+       "start": "2025-12-31T09:54:00Z",
        "target": "reject"
       },
       {
@@ -27235,7 +27240,7 @@
        "rule_index": 5,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T08:41:00Z",
+       "start": "2025-12-31T08:42:00Z",
        "why": "eof"
       },
       {
@@ -27281,7 +27286,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T07:29:00Z",
+       "start": "2025-12-31T07:30:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.40:443"
       },
@@ -27303,7 +27308,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T06:53:00Z",
+       "start": "2025-12-31T06:54:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.44:443"
       },
@@ -27326,7 +27331,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T06:17:00Z",
+       "start": "2025-12-31T06:18:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.48:443",
        "why": "ech"
@@ -27351,7 +27356,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T05:41:00Z",
+       "start": "2025-12-31T05:42:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.12:443"
       },
@@ -27396,7 +27401,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T04:29:00Z",
+       "start": "2025-12-31T04:30:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.20:443"
       },
@@ -27441,7 +27446,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T03:17:00Z",
+       "start": "2025-12-31T03:18:00Z",
        "target": "direct",
        "upstream": "198.51.100.28:443"
       },
@@ -27474,7 +27479,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T02:41:00Z",
+       "start": "2025-12-31T02:42:00Z",
        "target": "group:us",
        "upstream": "198.51.100.32:443",
        "why": "name_unresolved"
@@ -27499,7 +27504,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T02:05:00Z",
+       "start": "2025-12-31T02:06:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.36:443"
       },
@@ -27519,7 +27524,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T01:29:00Z",
+       "start": "2025-12-31T01:30:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -27564,7 +27569,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T00:17:00Z",
+       "start": "2025-12-31T00:18:00Z",
        "target": "reject"
       }
      ],
@@ -27679,7 +27684,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T23:32:00Z",
+       "start": "2025-12-31T23:33:00Z",
        "target": "direct",
        "upstream": "[2001:db8:5::13]:443",
        "why": "name_unresolved"
@@ -27721,7 +27726,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T22:20:00Z",
+       "start": "2025-12-31T22:21:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -27763,7 +27768,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T21:08:00Z",
+       "start": "2025-12-31T21:09:00Z",
        "target": "reject"
       },
       {
@@ -27784,7 +27789,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T20:32:00Z",
+       "start": "2025-12-31T20:33:00Z",
        "target": "group:hk",
        "upstream": "[2001:db8:5::27]:443"
       },
@@ -27800,7 +27805,7 @@
        "rule_index": 5,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T19:56:00Z",
+       "start": "2025-12-31T19:57:00Z",
        "why": "eof"
       },
       {
@@ -27821,7 +27826,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T19:20:00Z",
+       "start": "2025-12-31T19:21:00Z",
        "target": "group:gb",
        "upstream": "[2001:db8:5::2f]:443"
       },
@@ -27864,7 +27869,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T18:08:00Z",
+       "start": "2025-12-31T18:09:00Z",
        "target": "direct",
        "upstream": "[2001:db8:5::37]:443"
       },
@@ -27908,7 +27913,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T16:56:00Z",
+       "start": "2025-12-31T16:57:00Z",
        "target": "group:jp",
        "upstream": "[2001:db8:5::17]:443"
       },
@@ -27927,7 +27932,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T16:20:00Z",
+       "start": "2025-12-31T16:21:00Z",
        "target": "group:sg",
        "upstream": "[2001:db8:5::1b]:443",
        "why": "no_data"
@@ -27950,7 +27955,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T15:44:00Z",
+       "start": "2025-12-31T15:45:00Z",
        "target": "exit:us1",
        "upstream": "[2001:db8:5::1f]:443"
       },
@@ -27970,7 +27975,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T15:08:00Z",
+       "start": "2025-12-31T15:09:00Z",
        "target": "group:hk",
        "upstream": "[2001:db8:5::23]:443"
       },
@@ -28023,7 +28028,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T13:56:00Z",
+       "start": "2025-12-31T13:57:00Z",
        "target": "group:gb",
        "upstream": "[2001:db8:5::2b]:443",
        "why": "name_unresolved"
@@ -28065,7 +28070,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T12:44:00Z",
+       "start": "2025-12-31T12:45:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -28088,7 +28093,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T12:08:00Z",
+       "start": "2025-12-31T12:09:00Z",
        "target": "group:us",
        "upstream": "[2001:db8:5::37]:443"
       },
@@ -28107,7 +28112,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T11:32:00Z",
+       "start": "2025-12-31T11:33:00Z",
        "target": "reject"
       },
       {
@@ -28128,7 +28133,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T10:56:00Z",
+       "start": "2025-12-31T10:57:00Z",
        "target": "group:sg",
        "upstream": "[2001:db8:5::17]:443"
       },
@@ -28165,7 +28170,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T09:44:00Z",
+       "start": "2025-12-31T09:45:00Z",
        "target": "group:hk",
        "upstream": "[2001:db8:5::1f]:443"
       },
@@ -28208,7 +28213,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T08:32:00Z",
+       "start": "2025-12-31T08:33:00Z",
        "target": "group:gb",
        "upstream": "[2001:db8:5::27]:443"
       },
@@ -28229,7 +28234,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T07:56:00Z",
+       "start": "2025-12-31T07:57:00Z",
        "target": "exit:myext",
        "upstream": "[2001:db8:5::2b]:443",
        "why": "ech"
@@ -28252,7 +28257,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T07:20:00Z",
+       "start": "2025-12-31T07:21:00Z",
        "target": "direct",
        "upstream": "[2001:db8:5::2f]:443"
       },
@@ -28271,7 +28276,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T06:44:00Z",
+       "start": "2025-12-31T06:45:00Z",
        "target": "group:us",
        "upstream": "[2001:db8:5::33]:443",
        "why": "no_data"
@@ -28314,7 +28319,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T05:32:00Z",
+       "start": "2025-12-31T05:33:00Z",
        "target": "group:sg",
        "upstream": "[2001:db8:5::13]:443"
       },
@@ -28367,7 +28372,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T04:20:00Z",
+       "start": "2025-12-31T04:21:00Z",
        "target": "group:hk",
        "upstream": "[2001:db8:5::1b]:443",
        "why": "name_unresolved"
@@ -28390,7 +28395,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T03:44:00Z",
+       "start": "2025-12-31T03:45:00Z",
        "target": "group:tw",
        "upstream": "[2001:db8:5::1f]:443"
       },
@@ -28409,7 +28414,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T03:08:00Z",
+       "start": "2025-12-31T03:09:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -28432,7 +28437,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T02:32:00Z",
+       "start": "2025-12-31T02:33:00Z",
        "target": "exit:myext",
        "upstream": "[2001:db8:5::27]:443"
       },
@@ -28472,7 +28477,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T01:20:00Z",
+       "start": "2025-12-31T01:21:00Z",
        "target": "group:us",
        "upstream": "[2001:db8:5::2f]:443"
       },
@@ -28509,7 +28514,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T00:08:00Z",
+       "start": "2025-12-31T00:09:00Z",
        "target": "group:sg",
        "upstream": "[2001:db8:5::37]:443"
       }
@@ -28699,7 +28704,7 @@
        {
         "id": "ae94165865db250f",
         "kind": "mesh_deployment",
-        "name": "Mesh 部署（published）"
+        "name": "Mesh 部署（已发布）"
        }
       ],
       "kind": "password",
@@ -28871,7 +28876,7 @@
       {
        "id": "ae94165865db250f",
        "kind": "mesh_deployment",
-       "name": "Mesh 部署（published）"
+       "name": "Mesh 部署（已发布）"
       }
      ],
      "kind": "password",
@@ -29406,6 +29411,10 @@
     ],
     "pending": null,
     "pending_nodes": 2,
+    "previous": {
+     "created_at": "2026-01-01T00:00:00Z",
+     "version": 3
+    },
     "previous_available": true,
     "probe_available": true
    },

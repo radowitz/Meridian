@@ -3,6 +3,7 @@
 // key and fingerprint are always viewable, the password / private key /
 // passphrase and the SOCKS username / password never are.
 
+import { useIslandFact } from "./island";
 import { PlusOutlined } from "@ant-design/icons";
 import {
   Alert,
@@ -41,7 +42,7 @@ import {
   useAction,
   useApi,
   useConfirmDanger,
-  Note,
+  Note, useGuardedClose,
 } from "./ui";
 import type { ApiError } from "./api";
 
@@ -153,6 +154,8 @@ export function CredentialCreateDrawer({
     act.clear();
     onClose();
   };
+  // Typed but not saved: ×, the mask, Esc, 取消 and leaving the page ask first.
+  const guardedClose = useGuardedClose(form, close, open && !created);
 
   const modes = [
     { value: "generate", label: "生成 ed25519", disabled: fixedKind === "password" },
@@ -183,7 +186,7 @@ export function CredentialCreateDrawer({
     <Drawer
       title={created ? "密钥已创建" : "新建密钥"}
       open={open}
-      onClose={close}
+      onClose={guardedClose}
       width={560}
       destroyOnHidden
       footer={
@@ -193,7 +196,7 @@ export function CredentialCreateDrawer({
           </Button>
         ) : (
           <Space>
-            <Button onClick={close}>取消</Button>
+            <Button onClick={guardedClose}>取消</Button>
             <Button type="primary" loading={!!act.busy} onClick={() => void submit()}>
               创建
             </Button>
@@ -248,6 +251,8 @@ function RotateDrawer({ cred, onClose, onDone }: { cred: SSHCredentialView | nul
     act.clear();
     onClose();
   };
+  // Typed but not saved: ×, the mask, Esc, 取消 and leaving the page ask first.
+  const guardedClose = useGuardedClose(form, close, !!cred && !rotated);
 
   async function submit() {
     if (!cred) return;
@@ -271,7 +276,7 @@ function RotateDrawer({ cred, onClose, onDone }: { cred: SSHCredentialView | nul
     <Drawer
       title={rotated ? "已轮换" : `轮换 ${cred?.name ?? ""}`}
       open={!!cred}
-      onClose={close}
+      onClose={guardedClose}
       width={560}
       destroyOnHidden
       footer={
@@ -281,7 +286,7 @@ function RotateDrawer({ cred, onClose, onDone }: { cred: SSHCredentialView | nul
           </Button>
         ) : (
           <Space>
-            <Button onClick={close}>取消</Button>
+            <Button onClick={guardedClose}>取消</Button>
             <Button type="primary" danger loading={!!act.busy} onClick={() => void submit()}>
               轮换
             </Button>
@@ -335,19 +340,21 @@ function RotateDrawer({ cred, onClose, onDone }: { cred: SSHCredentialView | nul
 function EditDrawer({ cred, onClose, onDone }: { cred: SSHCredentialView | null; onClose: () => void; onDone: (c: SSHCredentialView) => void }) {
   const [form] = Form.useForm();
   const act = useAction();
+  const close = () => {
+    act.clear();
+    onClose();
+  };
+  const guardedClose = useGuardedClose(form, close, !!cred);
   return (
     <Drawer
       title={`编辑 ${cred?.name ?? ""}`}
       open={!!cred}
-      onClose={() => {
-        act.clear();
-        onClose();
-      }}
+      onClose={guardedClose}
       width={480}
       destroyOnHidden
       footer={
         <Space>
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={guardedClose}>取消</Button>
           <Button
             type="primary"
             loading={!!act.busy}
@@ -467,6 +474,7 @@ export default function CredentialsPage() {
   const { route, navigate } = useRouter();
   const { message } = AntApp.useApp();
   const state = useApi(() => api.listCredentials(), []);
+  useIslandFact(state.data ? `${state.data.credentials.length} 个 SSH 凭据` : null);
   const [creating, setCreating] = useState(route.query.get("new") === "1");
   const [rotating, setRotating] = useState<SSHCredentialView | null>(null);
   const [editing, setEditing] = useState<SSHCredentialView | null>(null);
@@ -523,6 +531,7 @@ export default function CredentialsPage() {
         </Button>
       }
     >
+      <Section title="SSH 密钥">
       <DataView
         state={state}
         isEmpty={(d) => d.credentials.length === 0}
@@ -564,12 +573,17 @@ export default function CredentialsPage() {
                   </Space>
                 ),
               },
-              {
-                title: "指纹",
-                kind: "flex",
-                width: 200,
-                render: (_, c) => (c.kind === "private_key" ? <Mono ellipsis>{c.fingerprint}</Mono> : <Typography.Text type="secondary">—</Typography.Text>),
-              },
+              // Passwords have no fingerprint: no column of "—" when there is no key at all.
+              ...(d.credentials.some((c) => c.kind === "private_key")
+                ? [
+                    {
+                      title: "指纹",
+                      kind: "flex" as const,
+                      width: 200,
+                      render: (_: unknown, c: (typeof d.credentials)[number]) => (c.kind === "private_key" ? <Mono ellipsis>{c.fingerprint}</Mono> : <Typography.Text type="secondary">—</Typography.Text>),
+                    },
+                  ]
+                : []),
               { title: "更新", kind: "fixed", width: 100, card: "detail", render: (_, c) => <TimeText value={c.rotated_at || c.created_at} /> },
               {
                 title: "使用者",
@@ -611,6 +625,7 @@ export default function CredentialsPage() {
           />
         )}
       </DataView>
+      </Section>
 
       <CredentialCreateDrawer
         open={creating}
@@ -684,6 +699,8 @@ function SocksCreateDrawer({ open, onClose, onCreated }: { open: boolean; onClos
     act.clear();
     onClose();
   };
+  // Typed but not saved: ×, the mask, Esc, 取消 and leaving the page ask first.
+  const guardedClose = useGuardedClose(form, close, open);
   async function submit() {
     let v: Record<string, string | undefined>;
     try {
@@ -709,12 +726,12 @@ function SocksCreateDrawer({ open, onClose, onCreated }: { open: boolean; onClos
     <Drawer
       title="新建 SOCKS 凭据"
       open={open}
-      onClose={close}
+      onClose={guardedClose}
       width={520}
       destroyOnHidden
       footer={
         <Space>
-          <Button onClick={close}>取消</Button>
+          <Button onClick={guardedClose}>取消</Button>
           <Button type="primary" loading={!!act.busy} onClick={() => void submit()}>
             创建
           </Button>
@@ -751,6 +768,8 @@ function SocksRotateDrawer({ cred, onClose, onDone }: { cred: SOCKSCredentialVie
     act.clear();
     onClose();
   };
+  // Typed but not saved: ×, the mask, Esc, 取消 and leaving the page ask first.
+  const guardedClose = useGuardedClose(form, close, !!cred);
   async function submit() {
     if (!cred) return;
     let v: Record<string, string | undefined>;
@@ -772,12 +791,12 @@ function SocksRotateDrawer({ cred, onClose, onDone }: { cred: SOCKSCredentialVie
     <Drawer
       title={`轮换 ${cred?.name ?? ""}`}
       open={!!cred}
-      onClose={close}
+      onClose={guardedClose}
       width={520}
       destroyOnHidden
       footer={
         <Space>
-          <Button onClick={close}>取消</Button>
+          <Button onClick={guardedClose}>取消</Button>
           <Button type="primary" danger loading={!!act.busy} onClick={() => void submit()}>
             轮换
           </Button>
@@ -817,16 +836,18 @@ function SocksEditDrawer({ cred, onClose, onDone }: { cred: SOCKSCredentialView 
     act.clear();
     onClose();
   };
+  // Typed but not saved: ×, the mask, Esc, 取消 and leaving the page ask first.
+  const guardedClose = useGuardedClose(form, close, !!cred);
   return (
     <Drawer
       title={`编辑 ${cred?.name ?? ""}`}
       open={!!cred}
-      onClose={close}
+      onClose={guardedClose}
       width={480}
       destroyOnHidden
       footer={
         <Space>
-          <Button onClick={close}>取消</Button>
+          <Button onClick={guardedClose}>取消</Button>
           <Button
             type="primary"
             loading={!!act.busy}

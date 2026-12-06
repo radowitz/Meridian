@@ -2,7 +2,7 @@
 // "路由已发布 · 数据面未验证": the panel has no Linux packet-forwarding
 // evidence, so nothing on this page ever says Mesh works.
 
-import { Alert, App as AntApp, Button, Collapse, Select, Space, Steps, Typography } from "antd";
+import { Alert, App as AntApp, Button, Select, Space, Steps, Typography } from "antd";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import { HostMeshTable, InstallPlans } from "./host_mesh";
@@ -212,13 +212,9 @@ function JournalView({ journal, status }: { journal: MeshJournal; status: MeshSt
           ]}
         />
       </div>
-      <Collapse
-        items={[
-          {
-            key: "res",
-            label: "这次运行创建的资源",
-            children: (
-              <pre className="diff">
+      <details className="inline-fold">
+        <summary>这次运行创建的资源</summary>
+        <pre className="diff">
                 {[
                   ...(journal.routes ?? []).map((r) => `路由 ${r.network} → ${r.exit_id}  ${r.cf_id ?? "(id 未知)"}  ${r.state}${r.error ? `  ${r.error}` : ""}`),
                   ...(journal.remotes ?? []).map((r) =>
@@ -229,11 +225,8 @@ function JournalView({ journal, status }: { journal: MeshJournal; status: MeshSt
                   ...(journal.existing_hosts ?? []).map((id) => `主机 ${id} 沿用已有节点（不属于面板，撤回不动）`),
                   ...(journal.nodes ?? []).map((n) => `Cloudflare 节点 ${n.name}  ${n.cf_id ?? "(id 未知)"}  ${n.state}${n.error ? `  ${n.error}` : ""}`),
                 ].join("\n") || "没有创建外部资源"}
-              </pre>
-            ),
-          },
-        ]}
-      />
+        </pre>
+      </details>
     </Space>
   );
 }
@@ -391,7 +384,6 @@ export default function MeshDeploy({ accounts, onAccountsChanged }: { accounts: 
                   />
                 ) : null}
                 <Button
-                  type="primary"
                   disabled={blockers.length > 0 || !!running}
                   loading={running === "deploy"}
                   onClick={() =>

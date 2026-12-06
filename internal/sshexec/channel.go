@@ -34,7 +34,10 @@ import (
 // encrypted bytes. No agent is forwarded (the client never requests agent
 // forwarding), no key or password of either hop leaves the panel, and the
 // relay runs nothing. A channel that does not work is reported as such;
-// the panel never falls back to another path by itself.
+// the panel falls back only to the channel the operator set as its
+// fallback (model.ManagementChannel.Fallback), and only when the first
+// one cannot be reached at all (fallbackable): a refused login, another
+// host key or any later failure never falls back.
 
 // path is how one resolved target is reached.
 type path struct {
@@ -55,9 +58,9 @@ type path struct {
 func (p path) note() string {
 	switch p.mode {
 	case model.ChannelTunnel:
-		return fmt.Sprintf("（管理通道：经隧道地址 %s；面板不会自动改走直连或别的通道，通道不通时可在服务器页改选管理通道）", p.dial)
+		return fmt.Sprintf("（管理通道：经隧道地址 %s；面板只在它连不上时改走服务器页设定的备用管理通道，不会自动改走直连）", p.dial)
 	case model.ChannelJump:
-		return fmt.Sprintf("（管理通道：%s；面板不会自动改走直连或别的通道，通道不通时可在服务器页改选管理通道）", p.desc)
+		return fmt.Sprintf("（管理通道：%s；面板只在它连不上时改走服务器页设定的备用管理通道，不会自动改走直连）", p.desc)
 	}
 	return ""
 }
@@ -66,7 +69,81 @@ func (p path) note() string {
 // target of its own (trusted key and credential required) and refuses a
 // relay that is itself not reached directly, or one the policy rejects.
 func (c *Connector) pathOf(sv model.Server) (path, error) {
-	ch := sv.Channel
+	return c.pathOfChannel(sv, sv.Channel)
+}
+
+// fallbackServer is sv with its fallback channel as the channel.
+func fallbackServer(sv model.Server) model.Server {
+	fb := *sv.Channel.Fallback
+	sv.Channel = &fb
+	return sv
+}
+
+// channelDesc names a channel of sv in messages.
+func channelDesc(sv model.Server, ch *model.ManagementChannel) string {
+	port := sv.Port
+	if ch.Port != 0 {
+		port = ch.Port
+	}
+	switch ch.ChannelMode() {
+	case model.ChannelTunnel:
+		return "经隧道地址 " + endpoint(ch.Address, port)
+	case model.ChannelJump:
+		addr := sv.Address
+		if ch.Address != "" {
+			addr = ch.Address
+		}
+		return fmt.Sprintf("经服务器 %s 跳转到 %s", ch.ViaServerID, endpoint(addr, port))
+	}
+	return "直连 " + endpoint(sv.Address, sv.Port)
+}
+
+// fallbackable: err says the channel could not be reached at all: nothing
+// was sent to the server's sshd but the TCP connect (no version exchange,
+// no key, no login).
+func fallbackable(err error) bool {
+	var e *Error
+	if !errors.As(err, &e) || !e.NotExecuted {
+		return false
+	}
+	switch e.Code {
+	case CodeUnreachable, CodeTimeout, CodeBannerTimeout, CodeClosedBeforeBanner:
+		return !e.reached
+	}
+	return false
+}
+
+// bothDown reports both channels. A fallback that got further than the
+// first one (refused, rate limited, untrusted) classifies the error: that
+// is what the operator acts on; else the first one does, and a retry is
+// safe only when both say so.
+func bothDown(err error, fbDesc string, ferr error) error {
+	var e, f *Error
+	if !errors.As(err, &e) {
+		return err
+	}
+	out := *e
+	if errors.As(ferr, &f) {
+		switch f.Code {
+		case CodeAuthFailed, CodeAuthMethodUnavailable, CodeRateLimited, CodeMismatch, CodePinMismatch:
+			// What the operator acts on is the fallback's answer.
+			out = *f
+		default:
+			out.SafeToRetry = e.SafeToRetry && f.SafeToRetry
+		}
+		out.NotExecuted = e.NotExecuted && f.NotExecuted
+	} else {
+		out.SafeToRetry, out.NotExecuted = false, false
+	}
+	first := e.Msg
+	if !out.SafeToRetry {
+		first = strings.ReplaceAll(first, retryNote, "")
+	}
+	out.Msg = fmt.Sprintf("%s；备用管理通道（%s）也不通：%s", first, fbDesc, ferr.Error())
+	return &out
+}
+
+func (c *Connector) pathOfChannel(sv model.Server, ch *model.ManagementChannel) (path, error) {
 	port := sv.Port
 	if ch != nil && ch.Port != 0 {
 		port = ch.Port
@@ -86,7 +163,7 @@ func (c *Connector) pathOf(sv model.Server) (path, error) {
 		if err != nil {
 			return path{}, notExecuted(errf(CodeChannelNotAllowed, "服务器 %s 的跳转中继 %s 不存在", sv.Name, ch.ViaServerID), false)
 		}
-		if via.ID == sv.ID || via.Channel.ChannelMode() != model.ChannelDirect {
+		if via.ID == sv.ID || via.Channel.ChannelMode() != model.ChannelDirect || via.Channel != nil && via.Channel.Fallback != nil {
 			return path{}, notExecuted(errf(CodeChannelNotAllowed, "服务器 %s 的跳转中继 %s 自己不是直连的：只支持一跳", sv.Name, via.Name), false)
 		}
 		if c.JumpPolicy != nil {

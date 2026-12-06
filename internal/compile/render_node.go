@@ -217,7 +217,17 @@ func renderWG(t model.Topology, tun Tunnel, self model.Node) string {
 	if tun.Standby {
 		sb.WriteString("# STANDBY: bring the interface up, but do not install it as the default route.\n")
 	}
-	if tun.OuterV6 {
+	if l, ok := t.LinkByID(tun.LinkID); ok && l.DialV6 && (tun.OuterV6 || tun.DualV6) {
+		// Only the dialer's file says so: how it is dialed changes nothing
+		// on the listener (its file stays byte-identical).
+		switch {
+		case tun.Dialer().ID != self.ID:
+		case tun.DualV6:
+			sb.WriteString("# outer: IPv4 first; the failover controller switches the peer to the listener's IPv6 while IPv4 does not answer (link dial_v6).\n")
+		default:
+			sb.WriteString("# outer v6: dialed on the listener's IPv6 (link dial_v6).\n")
+		}
+	} else if tun.OuterV6 {
 		sb.WriteString("# outer v6: the Hong Kong hub has no IPv6. This leg is past the dual-stack relay.\n")
 	}
 	if tun.MeshLeg() {
@@ -413,7 +423,10 @@ fi
 	// the moment it comes up, and until the sidecar is sealed the only route
 	// to the exit's Mesh address would be this host's default route.
 	sb.WriteString(meshUnderlayGuard(n, tunnels))
+	pre, post := dualKeepCommands(n, tunnels)
+	sb.WriteString(pre)
 	sb.WriteString(wgActivateCommands(ifaces, tunnelMTUs(tunnels)))
+	sb.WriteString(post)
 	if rp != nil {
 		sb.WriteString(remoteUpCommands(rp))
 	}
@@ -427,6 +440,14 @@ fi
 		sb.WriteString("fi\n")
 	}
 	sb.WriteString(networkdKeepCommands)
+	if n.Role == model.RoleGateway && planShare(t, tunnels) != nil {
+		// The running failover loop may still be the previous release: its
+		// next pass would find the snapshot this install publishes under a
+		// version it does not know and block switching (config_changed),
+		// with the switch fence up, until another complete install. It is
+		// stopped here and restarted below, with the routes it belongs to.
+		sb.WriteString("systemctl stop meridian-failover.service 2>/dev/null || true\n")
+	}
 	sb.WriteString("/usr/local/sbin/meridian-routes.sh\n")
 	if n.Role == model.RoleGateway && planShare(t, tunnels) != nil {
 		sb.WriteString("trap - ERR\nunset MERIDIAN_SHARE_PARENT\nflock -u 8\nexec 8>&-\n")
@@ -436,6 +457,9 @@ fi
 	// (An Alpine exit starts no unit through it: validate.checkNodeOS.)
 	if n.OS != model.OSAlpine {
 		sb.WriteString(enableUnitFunc)
+	}
+	if wssBindsV6(n, tunnels) {
+		sb.WriteString(wssDualStackGuard)
 	}
 	seen := map[string]bool{}
 	for _, tun := range tunnels {
@@ -508,7 +532,7 @@ fi
 		sb.WriteString("enable_unit " + ExtHealthUnit + "\n")
 		sb.WriteString("systemctl restart " + ExtHealthUnit + "\n")
 	}
-	if len(refreshTunnels(n, tunnels)) > 0 {
+	if endpointRefresh(n, tunnels) {
 		sb.WriteString("enable_unit " + EndpointRefreshTimer + "\n")
 	}
 	sb.WriteString("echo meridian-up-complete\n")
@@ -566,6 +590,29 @@ func tunnelMTUs(tunnels []Tunnel) map[string]int {
 		}
 	}
 	return out
+}
+
+// dualKeepCommands keep a dual leg (IPv4 first, IPv6 fallback, the failover
+// controller switches it) on IPv6 across an install: the file dials IPv4,
+// and wg syncconf would put the leg back on it, where it was not answering.
+// The peer endpoint the kernel had is remembered before the interfaces are
+// updated and put back after, when it was the leg's compiled IPv6 endpoint;
+// the controller then tries IPv4 again on its own schedule.
+func dualKeepCommands(n model.Node, tunnels []Tunnel) (string, string) {
+	var pre, post strings.Builder
+	for _, tun := range tunnels {
+		if !tun.DualV6 || tun.Dialer().ID != n.ID {
+			continue
+		}
+		lis := tun.Listener()
+		v6 := canonicalEndpoint(lis.EndpointV6, tun.WGPort)
+		v := "meridian_dual_" + strings.ReplaceAll(tun.Iface(), "-", "_")
+		fmt.Fprintf(&pre, "%s=$(wg show %s endpoints 2>/dev/null | awk 'NR == 1 {print $2}' || true)\n", v, shQuote(tun.Iface()))
+		fmt.Fprintf(&post, "if [ \"${%s:-}\" = %s ]; then\n", v, shQuote(v6))
+		fmt.Fprintf(&post, "  wg set %s peer %s endpoint %s && echo \"meridian-dual: %s stays on IPv6 %s\"\n", shQuote(tun.Iface()), shQuote(pubkey(lis)), shQuote(v6), tun.Iface(), v6)
+		post.WriteString("fi\n")
+	}
+	return pre.String(), post.String()
 }
 
 // wgActivateCommands brings up or updates the manifest's WireGuard

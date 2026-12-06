@@ -1,3 +1,4 @@
+import { useIslandFact } from "./island";
 import { useHubAutoRead } from "./hub_read";
 import { AutoDeployProgress, useAutoDeployProgress } from "./AutoDeployProgress";
 import { newWireGuardPort } from "./wireguard_ports";
@@ -54,7 +55,7 @@ import * as api from "./api";
 import { applyDeployLinkChanges, deployTopology } from "./automatic_deploy";
 import type { ApiError } from "./api";
 import { href, useRouter, useStatus, useTopologyDoc, useUnsavedGuard } from "./state";
-import { RELAY_STATUS, RelaySharingView } from "./RelaySharing";
+import { RelaySharingView, relayStatusView } from "./RelaySharing";
 import { ACTUAL_CODE, CarryingLine, HUB_TIER, actualTag } from "./status_words";
 import { isExternalExit, isNestedExit } from "./types";
 import type {
@@ -111,7 +112,7 @@ import { formatAbsolute,
   noteRateLimited,
   RateLimitNote,
   useServerCooldown,
-  Note,
+  Note, useGuardedClose, Tip,
 } from "./ui";
 
 // ------------------------------------------------------------ vocabulary ---
@@ -217,9 +218,9 @@ export function MemberAttrs({ m }: { m: { ix_bound?: boolean; residential?: bool
   return (
     <>
       {m.ix_bound ? (
-        <Tooltip title="出口绑定在 IX 专线上：在组里自动排到最前">
+        <Tip title="出口绑定在 IX 专线上：在组里自动排到最前">
           <span className="state-word" tabIndex={0}>IX 绑定</span>
-        </Tooltip>
+        </Tip>
       ) : null}
       {m.residential ? <span className="state-word">住宅（家宽）</span> : null}
       {m.egress_v6 ? <span className="state-word">IPv6</span> : null}
@@ -229,7 +230,7 @@ export function MemberAttrs({ m }: { m: { ix_bound?: boolean; residential?: bool
 
 function memberHealth(m: GroupMemberView, observed: boolean, latency?: ExitLatencyRow): ReactNode {
   if (latency && latency.state!=="not_measured") return <ExitLatencyValue row={latency} />;
-  if (!observed || !m.health) return <Typography.Text type="secondary" title="这是面板推算所需的组健康报告，不是隧道状态。实际路径以枢纽报告和上方网关延迟测量为准。">未收到组健康报告</Typography.Text>;
+  if (!observed || !m.health) return <Tip title="这是面板推算所需的组健康报告，不是隧道状态。实际路径以枢纽报告和上方网关延迟测量为准。"><Typography.Text type="secondary" tabIndex={0}>未收到组健康报告</Typography.Text></Tip>;
   const h = m.health;
   const tip = (
     <span>
@@ -349,6 +350,8 @@ function GroupCard({
     const chosen = inUse || g.target || eligible[0]?.id;
     if (!chosen) return;
     void patch({ mode: "manual", chosen, on_failure: "hold" }, `已改成手动模式，指定 ${name(chosen)}`, "mode");
+    // Manual: open the card with 指定成员 and its 失败时 policy at its top.
+    setOpen(true);
   };
 
   const st = g.model;
@@ -403,22 +406,24 @@ function GroupCard({
           <Typography.Text strong className="group-name">
             {g.name}
           </Typography.Text>
-          <Typography.Text type="secondary" className="mono-small">
-            {g.id}
-          </Typography.Text>
+          {g.id.toLowerCase() !== (g.region || "").toLowerCase() ? (
+            <Typography.Text type="secondary" className="mono-small">
+              {g.id}
+            </Typography.Text>
+          ) : null}
           {duplicate ? (
-            <Tooltip title="另有一个地区组同名；按地区和 ID 区分，选择器里也会显示它们">
+            <Tip title="另有一个地区组同名；按地区和 ID 区分，选择器里也会显示它们">
               <StatusTag kind="attention" data-testid={`dup-name-${g.id}`}>
                 同名 · {regionLabel(g.region)}
               </StatusTag>
-            </Tooltip>
+            </Tip>
           ) : null}
           {g.is_default ? (
-            <Tooltip title="没有命中任何规则的境外流量走这个组">
+            <Tip title="没有命中任何规则的境外流量走这个组">
               <span className="inline-status group-default" tabIndex={0}>
                 <StarOutlined aria-hidden /> 默认组
               </span>
-            </Tooltip>
+            </Tip>
           ) : null}
         </div>
         <div className="group-inuse" data-testid="group-inuse">
@@ -448,7 +453,7 @@ function GroupCard({
         <Radio.Group
           size="small"
           optionType="button"
-          
+          className="mode-seg"
           value={g.mode}
           disabled={!!act.busy || (g.mode === "auto" && eligible.length === 0)}
           onChange={(e) => setMode(e.target.value)}
@@ -480,14 +485,14 @@ function GroupCard({
         {g.exclude_residential ? <span className="muted">排除住宅</span> : null}
         {g.require_v6 ? <span className="muted">要求 IPv6</span> : null}
         {g.mesh_backup ? (
-          <Tooltip title="所有 WireGuard 成员都不可用时，经 Cloudflare Mesh 备路出去">
+          <Tip title="所有 WireGuard 成员都不可用时，经 Cloudflare Mesh 备路出去">
             <span className="muted">Mesh 备路</span>
-          </Tooltip>
+          </Tip>
         ) : null}
         {!g.switchable ? (
-          <Tooltip title="枢纽不能在这个组的成员之间动态切换（成员只能经中继或 Mesh 到达）；只会使用静态选中的成员">
+          <Tip title="枢纽不能在这个组的成员之间动态切换（成员只能经中继或 Mesh 到达）；只会使用静态选中的成员">
             <StatusTag kind="attention">不能动态切换</StatusTag>
-          </Tooltip>
+          </Tip>
         ) : null}
       </Space>
 
@@ -572,9 +577,9 @@ function GroupCard({
 
         <div className="group-model" data-testid="group-model">
           <Space size={[6, 4]} wrap>
-            <Tooltip title="面板按网关送来的健康样本自行推算的状态（source: panel_model），不是从枢纽读回的实际路由。">
+            <Tip title="面板按网关送来的健康样本自行推算的状态（source: panel_model），不是从枢纽读回的实际路由。">
               <Typography.Text type="secondary" className="state-word" tabIndex={0}>面板推算</Typography.Text>
-            </Tooltip>
+            </Tip>
             {observed ? (
               <>
                 <Typography.Text>{st.active ? name(st.active) : "无可用成员"}</Typography.Text>
@@ -590,9 +595,11 @@ function GroupCard({
               <>
                 <Typography.Text type="secondary">按配置应使用</Typography.Text>
                 <Typography.Text>{st.active ? name(st.active) : "—"}</Typography.Text>
-                <Typography.Text type="secondary" data-status="unverified" title="还没有收到这个组的健康样本：这是按配置计算的目标，不代表枢纽上实际在用。">
-                  仅配置参考 · 未收到组健康报告
-                </Typography.Text>
+                <Tip title="还没有收到这个组的健康样本：这是按配置计算的目标，不代表枢纽上实际在用。">
+                  <Typography.Text type="secondary" data-status="unverified" tabIndex={0}>
+                    仅配置参考 · 未收到组健康报告
+                  </Typography.Text>
+                </Tip>
               </>
             )}
           </Space>
@@ -641,9 +648,9 @@ function GroupCard({
           >
             {(["hold", "fallback"] as const).map((k) => (
               <Radio key={k} value={k}>
-                <Tooltip title={ON_FAILURE[k].desc}>
+                <Tip title={ON_FAILURE[k].desc}>
                   <Typography.Text strong>{ON_FAILURE[k].title}</Typography.Text>
-                </Tooltip>
+                </Tip>
               </Radio>
             ))}
           </Radio.Group>
@@ -655,11 +662,11 @@ function GroupCard({
           成员顺序
         </Typography.Text>
         {thresholdText && g.mode === "auto" ? (
-          <Tooltip title={thresholdText}>
+          <Tip title={thresholdText}>
             <Typography.Text type="secondary" style={{ fontSize: 12, cursor: "help" }}>
               <InfoCircleOutlined /> 切换规则
             </Typography.Text>
-          </Tooltip>
+          </Tip>
         ) : null}
       </div>
       {userOrder.length === 0 ? (
@@ -710,19 +717,19 @@ function GroupCard({
                     {m ? <MemberAttrs m={m} /> : null}
                     {nodes?.get(id) ? <ExitKindTags node={nodes.get(id)!} name={name} /> : null}
                     {m?.actual_active ? (
-                      <Tooltip title="枢纽报告这个组的路由表正在使用它">
+                      <Tip title="枢纽报告这个组的路由表正在使用它">
                         <span className="state-word state-on" tabIndex={0}>使用中</span>
-                      </Tooltip>
+                      </Tip>
                     ) : null}
                     {m && !m.actual_active && observed && m.model_active ? (
-                      <Tooltip title="面板按健康样本推算组在用它，未经枢纽确认">
+                      <Tip title="面板按健康样本推算组在用它，未经枢纽确认">
                         <span className="state-word" tabIndex={0}>推算在用</span>
-                      </Tooltip>
+                      </Tip>
                     ) : null}
                     {m && g.target === id && !m.actual_active ? (
-                      <Tooltip title="按配置应使用的成员">
+                      <Tip title="按配置应使用的成员">
                         <span className="state-word" tabIndex={0}>目标</span>
-                      </Tooltip>
+                      </Tip>
                     ) : null}
                     {g.mode === "manual" && g.chosen === id ? <span className="state-word">指定</span> : null}
                     {excluded ? <span className="muted">已排除</span> : m && m.position !== m.user_position ? (
@@ -845,13 +852,13 @@ function HubReports({ rows, name, shared }: { rows: GroupHubActual[]; name: (id:
         const hub = `${HUB_TIER[r.tier]} ${r.hub_name || r.hub_node}`;
         if (shared?.has(hubReportKey(r))) {
           return (
-            <Tooltip key={`${r.tier}:${r.hub_node}`} title={`${hub}：${hubReportReason(r)}（所有地区组相同，见上方「枢纽运行状态」）`}>
+            <Tip key={`${r.tier}:${r.hub_node}`} title={`${hub}：${hubReportReason(r)}（所有地区组相同，见上方「枢纽运行状态」）`}>
               <span className="hub-report-short" tabIndex={0} data-testid={`hub-report-${r.tier}`} data-shared="true">
                 <span className="hub-report-name">{HUB_TIER[r.tier]}</span>
                 <SplitStatus kind={t.kind} label={t.label} detail="hidden" />
                 <span className="sr-only">{hubReportReason(r)}</span>
               </span>
-            </Tooltip>
+            </Tip>
           );
         }
         return (
@@ -987,7 +994,7 @@ function DualHubStateBar({
       <div className="hub-bar-head">
         <Typography.Text strong>枢纽运行状态</Typography.Text>
         <CarryingLine c={carrying} />
-        <Tooltip
+        <Tip
           title={`读取全部枢纽：经服务器管理的 SSH 通道（已确认的主机指纹、保存的凭据）各执行一条固定的只读命令，并读取网关记录的上游路径。${
             first ? `枢纽切换服务每 ${first.loop_interval_sec} 秒记录一次；心跳超过 ${first.stale_after_sec} 秒或读取超过 ${Math.round(first.read_max_age_sec / 60)} 分钟即视为过期。` : ""
           }`}
@@ -995,7 +1002,7 @@ function DualHubStateBar({
           <Button size="small" icon={<ReloadOutlined />} loading={busy} disabled={!readable} onClick={onRefresh}>
             读取枢纽状态
           </Button>
-        </Tooltip>
+        </Tip>
       </div>
       {hubs.map((h) => (
         <HubRow key={`${h.tier}:${h.hub_node}`} hub={h} shared={h.hub_node ? sharedReports?.get(h.hub_node) : undefined} />
@@ -1023,11 +1030,11 @@ function HubStateBar({ hub, onRefresh, refreshing }: { hub: GroupHubState | unde
     <div className="hub-state-bar" data-testid="hub-state-bar">
       <div className="hub-bar-head">
         <Typography.Text strong>枢纽运行状态</Typography.Text>
-        <Tooltip title={`经服务器管理的 SSH 通道（已确认的主机指纹、保存的凭据）执行一条固定的只读命令。${rules}`}>
+        <Tip title={`经服务器管理的 SSH 通道（已确认的主机指纹、保存的凭据）执行一条固定的只读命令。${rules}`}>
           <Button size="small" icon={<ReloadOutlined />} loading={refreshing || hub.refreshing} disabled={!hub.readable || cooldown > 0} onClick={onRefresh}>
             {cooldown > 0 ? `${cooldown} 秒后可读取` : "读取枢纽状态"}
           </Button>
-        </Tooltip>
+        </Tip>
       </div>
       <Facts
         labelMin={72}
@@ -1155,16 +1162,17 @@ function GroupDrawer({
     if (res) onSaved(res, !group);
   }
 
+  const guardedClose = useGuardedClose(form, onClose, open);
   return (
     <Drawer
       title={group ? `编辑地区组「${group.name}」` : "新建地区组"}
       open={open}
-      onClose={onClose}
+      onClose={guardedClose}
       width={560}
       destroyOnHidden
       footer={
         <Space>
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={guardedClose}>取消</Button>
           <Button type="primary" loading={act.busy === "save"} onClick={() => void save()}>
             {group ? "保存" : "创建"}
           </Button>
@@ -1236,7 +1244,7 @@ function GroupDrawer({
                 <Space direction="vertical">
                   {(["hold", "fallback"] as const).map((k) => (
                     <Radio key={k} value={k}>
-                      <Tooltip title={ON_FAILURE[k].desc}>{ON_FAILURE[k].title}</Tooltip>
+                      <Tip title={ON_FAILURE[k].desc}>{ON_FAILURE[k].title}</Tip>
                     </Radio>
                   ))}
                 </Space>
@@ -1292,23 +1300,23 @@ export function ExitKindTags({ node, name }: { node: Node; name: (id: string) =>
   return (
     <>
       {isNestedExit(node) ? (
-        <Tooltip title={`经 ${name(node.via_exit!)} 中继：这个出口的唯一隧道连到中继出口，再由中继出口经枢纽到达；它不直接连枢纽。`}>
+        <Tip title={`经 ${name(node.via_exit!)} 中继：这个出口的唯一隧道连到中继出口，再由中继出口经枢纽到达；它不直接连枢纽。`}>
           <span className="state-word" tabIndex={0} data-testid={`nested-tag-${node.id}`}>
             经 {name(node.via_exit!)} 中继
           </span>
-        </Tooltip>
+        </Tip>
       ) : null}
       {isExternalExit(node) ? (
-        <Tooltip title={`承载出口 ${name(node.external!.carrier)} 上经 SOCKS5 代理出去；只承载 IPv4 上的 TCP，UDP 被拒绝。`}>
+        <Tip title={`承载出口 ${name(node.external!.carrier)} 上经 SOCKS5 代理出去；只承载 IPv4 上的 TCP，UDP 被拒绝。`}>
           <span className="state-word" tabIndex={0} data-testid={`external-tag-${node.id}`}>
             外部 SOCKS · 仅 TCP · 仅 IPv4
           </span>
-        </Tooltip>
+        </Tip>
       ) : null}
       {node.role === "exit" && node.endpoint_host ? (
-        <Tooltip title={`动态域名端点 ${node.endpoint_host}：拨它的节点按域名解析，握手超过 150 秒未更新时重新解析。`}>
+        <Tip title={`动态域名端点 ${node.endpoint_host}：拨它的节点按域名解析，握手超过 150 秒未更新时重新解析。`}>
           <span className="state-word" tabIndex={0}>动态域名</span>
-        </Tooltip>
+        </Tip>
       ) : null}
     </>
   );
@@ -1533,7 +1541,7 @@ function ExitDrawer({
     if (!deploy) return submit();
     confirm({
       title: "保存出口并自动部署？",
-      consequence: "将预检并下发当前待安装的节点和链路。遇到上联 MTU 过大时会采用可验证的较低值。部署可能短暂中断相关路径，请保持此页面打开。",
+      consequence: "将预检并下发当前待安装的节点和链路。遇到上联 MTU 过大时会采用可验证的较低值。部署可能短暂中断相关路径；可以切到别的页面看，部署会继续，但不要关闭浏览器标签页。",
       okText: "保存并部署",
       mobileFull: true,
       onOk: submit,
@@ -1543,16 +1551,17 @@ function ExitDrawer({
   const relayLinkCount = mode.kind === "managed" && via ? relayLinks(topo, mode.node.id, via).length : 0;
   const relay = via ? topo.nodes.find((n) => n.id === via) : undefined;
 
+  const guardedClose = useGuardedClose(form, onClose, open);
   return (
     <Drawer
       title={external ? (node ? `外部 SOCKS 出口「${node.name || node.id}」` : "添加外部 SOCKS 出口") : `出口「${node?.name || node?.id}」的到达方式`}
       open={open}
-      onClose={onClose}
+      onClose={guardedClose}
       width={phone ? "100%" : 600}
       destroyOnHidden
       footer={
         <Space>
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={guardedClose}>取消</Button>
           <Button type={external ? "primary" : "default"} loading={saving} disabled={!!blocked} onClick={() => void save()}>
             {external ? "保存到拓扑" : "仅保存"}
           </Button>
@@ -1829,10 +1838,17 @@ function ExitNodes({
   };
   const loose = visible.filter((n) => ungrouped.has(n.id));
   const rest = visible.filter((n) => !ungrouped.has(n.id));
+  // Open when an exit is in no group yet (its 加入组 is the next step) or when linked here (?section=exit-nodes).
+  const { route: here } = useRouter();
+  const linked = here.query.get("section") === "exit-nodes";
+  useEffect(() => {
+    if (linked) requestAnimationFrame(() => document.getElementById("exit-nodes")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }, [linked]);
   return (
     <Fold
       title="出口节点"
       id="exit-nodes"
+      defaultOpen={loose.length > 0 || linked}
       testId="fold-exit-nodes"
       summary={
         <span data-testid="exit-nodes-summary">
@@ -1878,7 +1894,7 @@ function ExitNodes({
 function SharingSummary({ s }: { s: Sharing }) {
   if (!s.known) return <span className="problem">状态未知</span>;
   const active = s.relays.filter((r) => r.status === "active").length;
-  const bad = s.relays.filter((r) => PROBLEM.has((RELAY_STATUS[r.status] ?? RELAY_STATUS.unknown).kind)).length;
+  const bad = s.relays.filter((r) => PROBLEM.has(relayStatusView(r, s.relays).kind)).length;
   return (
     <span data-testid="sharing-summary">
       {s.path === "backup" ? <span className="problem">备用枢纽承载 · </span> : null}
@@ -1893,13 +1909,26 @@ function carrierState(d: RegionGroupsView): GroupHubState | undefined {
   return d.hub_states?.find((h) => h.carrying);
 }
 
+/** Every relay shares normally on the main path (nothing to look at first). */
+function sharingHealthy(sh: Sharing): boolean {
+  return sh.known && (sh.path ?? "main") === "main" && sh.controller !== "shell" && !sh.alert && sh.relays.every((r) => !PROBLEM.has(relayStatusView(r, sh.relays).kind));
+}
+
 export default function ExitsPage() {
   const [latencyRows,setLatencyRows]=useState<ExitLatencyRow[]>([]);
   const latencies=useMemo(()=>new Map(latencyRows.map(r=>[r.exit_id,r])),[latencyRows]);
   const groups = useApi(() => api.listGroups(), []);
   const doc = useTopologyDoc();
   const { markApplyRequired, refresh, status } = useStatus();
-  const { route } = useRouter();
+  // Island: groups whose hub reports a member in use, without an alert.
+  const groupList = groups.data?.groups ?? [];
+  // Groups the hub switches (one reached through a relay has no hub report), and only
+  // when the hub's report was read for each of them (an unread hub is unknown, not down).
+  const switched = groupList.filter((g) => g.actual.state !== "not_switchable");
+  useIslandFact(groups.data && switched.length && switched.every((g) => g.actual.state === "ok") ? `${switched.filter((g) => !!g.actual.active && !g.actual.alert).length}/${switched.length} 地区组连通` : null);
+  const { route, navigate } = useRouter();
+  // A phone: the relays fold away while they share normally (the region groups come first).
+  const phonePage = useMediaQuery(STACK_QUERY);
   const { message } = AntApp.useApp();
   const [editing, setEditing] = useState<RegionGroupView | null | "new">(null);
   const [changed, setChanged] = useState(false);
@@ -2020,7 +2049,19 @@ export default function ExitsPage() {
 
       extra={
         <Space wrap>
-          <Link to={`${href("topology")}?add=exit`}>添加受管出口</Link>
+          {/* One entry for both kinds of exit (the external one is also in the exit list's head). */}
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              items: [
+                { key: "managed", label: "受管出口（自己的服务器）" },
+                { key: "external", label: "外部 SOCKS 出口" },
+              ],
+              onClick: ({ key }) => (key === "managed" ? navigate(`${href("topology")}?add=exit`) : setExitEdit({ kind: "external", node: null })),
+            }}
+          >
+            <Button icon={<PlusOutlined />}>添加出口</Button>
+          </Dropdown>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing("new")}>
             新建地区组
           </Button>
@@ -2036,6 +2077,12 @@ export default function ExitsPage() {
       ) : (
         <HubStateBar hub={groups.data?.hub_state} onRefresh={refreshHub} refreshing={refreshing} />
       )}
+      {/* Design B: the relays sharing the main path, open at the top. */}
+      {groups.data?.carrying?.sharing ? (
+        <Fold title="国内中继分担" summary={<SharingSummary s={groups.data.carrying.sharing} />} testId="fold-sharing" defaultOpen={!phonePage || !sharingHealthy(groups.data.carrying.sharing)}>
+          <RelaySharingView s={groups.data.carrying.sharing} />
+        </Fold>
+      ) : null}
       <DataView
         state={groups}
         rows={8}
@@ -2127,11 +2174,6 @@ export default function ExitsPage() {
       <h2 className="exits-diag-title">诊断</h2>
       <ExitLatencyPanel onData={setLatencyRows} />
       <MeshLegQuality topo={doc.topo} history />
-      {groups.data?.carrying?.sharing ? (
-        <Fold title="国内中继分担" summary={<SharingSummary s={groups.data.carrying.sharing} />} testId="fold-sharing">
-          <RelaySharingView s={groups.data.carrying.sharing} />
-        </Fold>
-      ) : null}
       {savedIssues.length > 0 ? (
         <div data-testid="exit-saved-issues">
           <IssueList issues={savedIssues} />

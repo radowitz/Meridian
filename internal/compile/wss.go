@@ -156,12 +156,48 @@ func renderWstunnelServer(n model.Node, tunnels []Tunnel) string {
 	if listen == 0 {
 		listen = 443
 	}
-	args := WstunnelServerArgs(WSSServerYAML, WSSServerCert, WSSServerKey, fmt.Sprintf("0.0.0.0:%d", listen))
-	return systemdUnit(
+	bind := fmt.Sprintf("0.0.0.0:%d", listen)
+	if wssBindsV6(n, tunnels) {
+		// A link dials this server on IPv6 (link dial_v6): listen on both
+		// families ([::] accepts IPv4 too while net.ipv6.bindv6only is 0,
+		// which meridian-up.sh checks first: wssDualStackGuard).
+		bind = fmt.Sprintf("[::]:%d", listen)
+	}
+	args := WstunnelServerArgs(WSSServerYAML, WSSServerCert, WSSServerKey, bind)
+	unit := systemdUnit(
 		"Meridian wstunnel server (random path per link, panel-generated self-signed certificate)",
 		artifacts.HostPath(artifacts.Wstunnel)+" "+strings.Join(args, " "),
 	)
+	if wssBindsV6(n, tunnels) {
+		// Also at every start (boot, a lone restart), not only installs.
+		unit = strings.Replace(unit, "ExecStart=", wssDualStackPre+"ExecStart=", 1)
+	}
+	return unit
 }
+
+// wssBindsV6: the node's wstunnel server listens on [::] (a link dials it
+// over IPv6).
+func wssBindsV6(n model.Node, tunnels []Tunnel) bool {
+	for _, tun := range wssServerTunnels(n, tunnels) {
+		if tun.WSSDialV6 {
+			return true
+		}
+	}
+	return false
+}
+
+// wssDualStackGuard stops the install before the wstunnel server moves to
+// [::] on a host where that socket would not take IPv4 (bindv6only=1) or
+// cannot exist (no IPv6): the IPv4 WSS legs would silently go dark.
+const wssDualStackGuard = `if [ "$(cat /proc/sys/net/ipv6/bindv6only 2>/dev/null || echo missing)" != 0 ]; then
+  echo "meridian: 有链路经 IPv6 拨号到这台的 WSS 服务，它要监听 [::] 同时接受 IPv4 和 IPv6；这台主机没有 IPv6 或 net.ipv6.bindv6only 不是 0（改回 0 后重新下发）" >&2
+  exit 1
+fi
+`
+
+// wssDualStackPre refuses to start the [::] listener where it would not
+// take IPv4 (see wssDualStackGuard).
+const wssDualStackPre = "ExecStartPre=/bin/sh -c 'test \"$$(cat /proc/sys/net/ipv6/bindv6only 2>/dev/null)\" = 0'\n"
 
 func wssServerTunnels(n model.Node, tunnels []Tunnel) []Tunnel {
 	var out []Tunnel
@@ -210,6 +246,9 @@ func renderWSSClientTrust(tun Tunnel) string { return wssToken(wssTokTrust, tun.
 func renderWstunnelClient(tun Tunnel) string {
 	srv := tun.Listener()
 	host := tun.DialV4()
+	if tun.WSSDialV6 {
+		host = srv.EndpointV6
+	}
 	if host == "" {
 		host = "203.0.113.10"
 	}

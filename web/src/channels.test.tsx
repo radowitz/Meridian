@@ -73,8 +73,8 @@ describe("servers: management channel", () => {
       return el;
     });
     expect(drawer).toHaveTextContent("不会自动改走直连");
-    expect(drawer).toHaveTextContent("还没有在真实主机上验证过");
-    await userEvent.click(within(drawer).getByText("经中继或枢纽跳转"));
+    const primary = within(drawer).getByText("管理通道", { selector: "label" }).closest(".ant-form-item") as HTMLElement;
+    await userEvent.click(within(primary).getByText("经中继或枢纽跳转"));
     const sel = await within(drawer).findByRole("combobox", { name: "中继服务器" });
     fireEvent.mouseDown(sel);
     const opt = await waitFor(() => {
@@ -89,7 +89,32 @@ describe("servers: management channel", () => {
     await waitFor(() => expect(api.find("PATCH /api/servers/srv-hub")).toHaveLength(1));
     expect(api.find("PATCH /api/servers/srv-hub")[0].body).toEqual({ channel: { mode: "jump", via_server_id: "srv-relay" } });
     await waitFor(() => expect(document.body).toHaveTextContent("经 国内中继机 跳转到 198.51.100.20:22"));
-    expect(document.body).toHaveTextContent("未经实机验证");
+  });
+
+  it("saves a fallback channel with a direct first one and shows both", async () => {
+    let sv = server();
+    const api = fakeApi({
+      "GET /api/servers": () => ({ servers: [sv] }),
+      "GET /api/servers/:id": () => ({ server: sv }),
+      "PATCH /api/servers/:id": (req) => {
+        sv = { ...sv, channel: (req.body as { channel: ServerView["channel"] }).channel };
+        return { server: sv };
+      },
+    });
+    renderAt("#/servers/srv-hub");
+    await userEvent.click(await screen.findByRole("button", { name: /编\s*辑/ }));
+    const drawer = await waitFor(() => {
+      const el = [...document.querySelectorAll<HTMLElement>(".ant-drawer")].find((d) => d.textContent?.includes("编辑 主枢纽机"));
+      if (!el) throw new Error("no edit drawer");
+      return el;
+    });
+    const fb = within(drawer).getByText("备用管理通道").closest(".ant-form-item") as HTMLElement;
+    await userEvent.click(within(fb).getByText("经隧道地址"));
+    await userEvent.type(await within(drawer).findByRole("textbox", { name: "备用通道地址" }), "10.198.1.1");
+    await userEvent.click(within(drawer).getByRole("button", { name: /保\s*存/ }));
+    await waitFor(() => expect(api.find("PATCH /api/servers/srv-hub")).toHaveLength(1));
+    expect(api.find("PATCH /api/servers/srv-hub")[0].body).toEqual({ channel: { mode: "direct", fallback: { mode: "tunnel", address: "10.198.1.1" } } });
+    await waitFor(() => expect(document.body).toHaveTextContent("直连；连不上时经隧道地址 10.198.1.1:22"));
   });
 
   it("says plainly that nothing ran and a retry is safe after a handshake timeout", async () => {

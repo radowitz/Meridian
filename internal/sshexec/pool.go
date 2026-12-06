@@ -153,21 +153,42 @@ func (p *Pool) CooldownLeft(address string, port int) time.Duration {
 // one exists. Idle connections of the same server under another identity
 // are closed on the way.
 func (p *Pool) take(k poolKey) *session {
-	if p == nil {
-		return nil
+	s, _ := p.takeAny(k)
+	return s
+}
+
+// takeAny takes an idle connection under any of keys (the first channel,
+// the fallback: identities of the same server), preferring the first; it
+// returns which one. Other identities of the server are stale.
+func (p *Pool) takeAny(keys ...poolKey) (*session, int) {
+	if p == nil || len(keys) == 0 {
+		return nil, -1
 	}
+	k := keys[0]
 	now := p.now()
 	p.mu.Lock()
 	var drop []*pooled
 	var got *pooled
+	gotAt := -1
 	for key, e := range p.idle {
+		at := -1
+		for i := range keys {
+			if key == keys[i] {
+				at = i
+			}
+		}
 		switch {
-		case key == k:
-			delete(p.idle, key)
+		case at >= 0:
 			if now.Sub(e.created) > p.maxAge() || now.Sub(e.used) > p.idleTTL() {
+				delete(p.idle, key)
 				drop = append(drop, e)
-			} else {
-				got = e
+			} else if got == nil || at < gotAt {
+				if got != nil {
+					// Keep the less preferred one idle.
+					p.idle[keys[gotAt]] = got
+				}
+				delete(p.idle, key)
+				got, gotAt = e, at
 			}
 		case key.ServerID == k.ServerID || endpoint(key.Address, key.Port) == endpoint(k.Address, k.Port):
 			// Same server or endpoint, different identity: stale.
@@ -178,15 +199,15 @@ func (p *Pool) take(k poolKey) *session {
 	p.mu.Unlock()
 	closeAll(drop)
 	if got == nil {
-		return nil
+		return nil, -1
 	}
 	got.timer.Stop()
 	if !alive(got.s) {
 		got.s.close()
-		return nil
+		return nil, -1
 	}
 	got.s.created = got.created
-	return got.s
+	return got.s, gotAt
 }
 
 // put keeps a connection that finished an operation without error.

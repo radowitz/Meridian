@@ -165,7 +165,7 @@ describe("sniff card: paths", () => {
     expect(screen.getByTestId("sniff-runtime")).toHaveTextContent("路径可用");
     expect(screen.queryByTestId("sniff-alert")).toBeNull();
     expect(within(paths).getByTestId("sniff-denied")).toHaveTextContent("300 秒内没有增长");
-    expect(paths).toHaveTextContent("9000 个包已放行");
+    expect(paths).toHaveTextContent(`${(9000).toLocaleString()} 个包已放行`);
     expect(paths).toHaveTextContent("第 7 代规则");
     expect(within(paths).getAllByText("可达")).toHaveLength(3);
     const tables = tableBudgets();

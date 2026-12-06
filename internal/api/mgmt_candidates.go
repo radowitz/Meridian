@@ -201,13 +201,13 @@ func (s *Server) tunnelPathNote(ctx context.Context, sv model.Server, addr strin
 	}
 	v, err := s.mgmtFor(ctx, t, sv)
 	if err != nil || len(v.Nodes) == 0 {
-		return map[string]any{"text": "这台服务器没有关联拓扑里的节点：面板判断不了这个隧道地址经哪条路径。面板不会自动改走其它管理通道。", "derived": false, "carrying": v.Carrying}
+		return map[string]any{"text": "这台服务器没有关联拓扑里的节点：面板判断不了这个隧道地址经哪条路径。除了服务器页设定的备用管理通道，面板不会自动改走其它管理通道。", "derived": false, "carrying": v.Carrying}
 	}
 	return tunnelNote(v, addr)
 }
 
 func tunnelNote(v *mgmtView, addr string) map[string]any {
-	const never = "面板不会自动改走其它管理通道。"
+	const never = "除了服务器页设定的备用管理通道，面板不会自动改走其它管理通道。"
 	out := map[string]any{"carrying": v.Carrying, "derived": false}
 	c := findCandidate(v.Nodes, addr)
 	if c == nil {

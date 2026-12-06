@@ -523,7 +523,7 @@ var Kinds = []KindInfo{
 	{Class: ClassPath, Kind: KindHealth, Label: "承载路径的探测结果（故障切换服务上一轮的结论）", States: []StateInfo{
 		{HealthOK, "当前路径有应答", LevelOK}, {HealthDegraded, "所有中继都低于可用下限，勉强承载", LevelAbnormal}, {HealthDown, "没有任何路径应答", LevelAbnormal}}},
 	{Class: ClassPath, Kind: KindDesignate, Label: "路由表 102 跟随的中继（本机发起的连接走它）", Open: true, States: []StateInfo{{"backup", "备用枢纽", LevelAbnormal}}},
-	{Class: ClassPath, Kind: KindRelayLeg, Label: "到某台中继使用的腿", Open: true, States: []StateInfo{{"udp", "UDP 腿", LevelOK}, {"wss", "WSS 腿（伴随承载接管）", LevelInfo}}},
+	{Class: ClassPath, Kind: KindRelayLeg, Label: "到某台中继使用的腿", Open: true, States: []StateInfo{{"udp", "UDP 腿", LevelOK}, {"udp_v6", "UDP 腿，经 IPv6", LevelInfo}, {"wss", "WSS 腿（伴随承载接管）", LevelInfo}}},
 	{Class: ClassRelay, Kind: KindRelay, Label: "中继在分担里的状态（分担控制器的结论）", States: []StateInfo{
 		{"active", "在分担中", LevelOK}, {"reduced", "轻度变差，权重被压低", LevelInfo}, {"standby", "轻度变差，不再接新连接", LevelInfo},
 		{"evicted", "被剔除（低于可用下限或没有应答）", LevelAbnormal}, {"recovering", "恢复中，权重逐步加回", LevelInfo}, {"disabled", "手动停用", LevelInfo}}},
@@ -650,6 +650,8 @@ type UpstreamRelay struct {
 	QoS                     string
 	SpeedKbps, BaselineKbps int64
 	SpeedAt                 int64
+	// Outer: the leg's outer address family ("" in an older record).
+	Outer string
 }
 
 // UpstreamRecord is the gateway's upstream record (hostexec.ParseUpstream
@@ -683,6 +685,7 @@ var (
 const (
 	upRelayFields  = 25
 	upRelayFieldsQ = 30
+	upRelayFieldsO = 33
 	upBackupFields = 12
 	upMaxRelays    = 12
 )
@@ -807,7 +810,7 @@ func ParseUpstreamRecord(text string) (UpstreamRecord, error) {
 				return r, bad
 			}
 			switch {
-			case f[0] == "relay" && (len(f) == upRelayFields || len(f) == upRelayFieldsQ) && !backup:
+			case f[0] == "relay" && (len(f) == upRelayFields || len(f) == upRelayFieldsQ || len(f) == upRelayFieldsO) && !backup:
 				x := UpstreamRelay{ID: f[1], Iface: f[2], Status: f[3], Grade: f[8]}
 				if !upTokenRe.MatchString(x.ID) || !upTokenRe.MatchString(x.Iface) || !upRelaySt[x.Status] || !upGrades[x.Grade] ||
 					!upNumRe.MatchString(f[4]) || !upNumRe.MatchString(f[7]) || (f[5] != "0" && f[5] != "1") || ids[x.ID] || len(r.Relays) == upMaxRelays {
@@ -819,7 +822,13 @@ func ParseUpstreamRecord(text string) (UpstreamRecord, error) {
 					}
 					x.Reason = f[6]
 				}
-				if len(f) == upRelayFieldsQ {
+				if len(f) == upRelayFieldsO {
+					if (f[30] != "v4" && f[30] != "v6") || !upNumRe.MatchString(f[31]) || (f[32] != "-" && !upCodeRe.MatchString(f[32])) {
+						return r, bad
+					}
+					x.Outer = f[30]
+				}
+				if len(f) >= upRelayFieldsQ {
 					if !upQoSStates[f[25]] || (f[26] != "-" && !upNumRe.MatchString(f[26])) || !upNumRe.MatchString(f[27]) || !upNumRe.MatchString(f[28]) {
 						return r, bad
 					}
@@ -1036,8 +1045,14 @@ func (c Config) upstreamObservations(r UpstreamRecord) []Observation {
 		if p, ok := c.pathByIface(x.Iface); ok && p.Mode != "" {
 			leg = p.Mode
 		}
-		out = append(out, Observation{Class: ClassPath, Kind: KindRelayLeg, ID: x.ID, Label: "到中继 " + x.ID + " 使用的腿", State: leg, Source: SourceUpstream,
-			Evidence: "分担控制器记录到中继 " + x.ID + " 的流量走接口 " + x.Iface})
+		ev := "分担控制器记录到中继 " + x.ID + " 的流量走接口 " + x.Iface
+		if leg == "udp" && x.Outer == "v6" {
+			leg = "udp_v6"
+			ev += "，外层经 IPv6"
+		} else if x.Outer == "v4" {
+			ev += "，外层经 IPv4"
+		}
+		out = append(out, Observation{Class: ClassPath, Kind: KindRelayLeg, ID: x.ID, Label: "到中继 " + x.ID + " 使用的腿", State: leg, Source: SourceUpstream, Evidence: ev})
 	}
 	return out
 }

@@ -135,7 +135,7 @@ export default function ListsRuleSets() {
       <DataTable
         size="small"
         rowKey={(r) => r.rule_set.id}
-        pageSize={100}
+        pageSize={20}
         dataSource={rows}
         loading={list.loading && !list.data}
         columns={[
@@ -154,7 +154,7 @@ export default function ListsRuleSets() {
               </Space>
             ),
           },
-          { title: "条数", kind: "fixed", width: 80, render: (_, r) => entryCount(r)?.toLocaleString() ?? "—" },
+          { title: "条数", kind: "fixed", align: "right", width: 80, render: (_, r) => entryCount(r)?.toLocaleString() ?? "—" },
           { title: "更新于", kind: "fixed", width: 130, render: (_, r) => <TimeText value={r.status.fetched_at} /> },
           {
             title: "状态",

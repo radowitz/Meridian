@@ -8,10 +8,12 @@
 
 import { UploadOutlined } from "@ant-design/icons";
 
-import { Alert, Button, Checkbox, Drawer, Form, Input, InputNumber, Modal, Radio, Select, Space, Switch, Tag, Tooltip, Typography, Upload } from "antd";
-import { useEffect, useMemo, useState, type HTMLAttributes } from "react";
+import { Alert, Button, Checkbox, Drawer, Form, Input, InputNumber, Modal, Radio, Select, Space, Tag, Typography, Upload } from "antd";
+import { LiquidSwitch as Switch } from "./glass/LiquidSwitch";
+import { useEffect, useMemo, useRef, useState, type HTMLAttributes } from "react";
 import * as api from "./api";
-import { useRouter } from "./state";
+import { href, useRouter, useTopologyDocIfLoaded } from "./state";
+import { targetText } from "./Sniff";
 import type { RulesFastApply, ExclusionLineError, ImportPreview, ImportRequest, ImportRow, RuleSetAuthInput, RuleSetView, RuleTestResult, Topology } from "./types";
 import {
   ApiErrorAlert,
@@ -25,7 +27,7 @@ import {
   TimeText,
   groupLabel,
   useConfirmDanger,
-  Note,
+  Note, Tip, Link,
 } from "./ui";
 
 type RulesApplied = { apply_required?: boolean; fast_apply?: RulesFastApply };
@@ -333,8 +335,8 @@ export function ImportDrawer({ open, topo, onClose, onDone }: { open: boolean; t
                 pageSize={50}
                 dataSource={preview.rule_sets}
                 columns={[
-                  { title: "名称", kind: "flex", width: 200, render: (_, r) => <span>{r.name}{r.auth ? <Tooltip title="URL 里带的认证信息确认后存入凭据存储，不显示、不导出；面板只在下载这个规则集时附加。"><span className="muted">订阅认证 {r.auth}</span></Tooltip> : null}</span> },
-                  { title: "状态", kind: "fixed", width: 110, render: (_, r) => <Tooltip title={r.error}>{r.state === "available" ? <StatusTag kind="ok">已下载</StatusTag> : r.state === "pending" ? <StatusTag kind="running">下载中</StatusTag> : <StatusTag kind="failed">{r.state}</StatusTag>}</Tooltip> },
+                  { title: "名称", kind: "flex", width: 200, render: (_, r) => <span>{r.name}{r.auth ? <Tip title="URL 里带的认证信息确认后存入凭据存储，不显示、不导出；面板只在下载这个规则集时附加。"><span className="muted">订阅认证 {r.auth}</span></Tip> : null}</span> },
+                  { title: "状态", kind: "fixed", width: 110, render: (_, r) => <Tip title={r.error}>{r.state === "available" ? <StatusTag kind="ok">已下载</StatusTag> : r.state === "pending" ? <StatusTag kind="running">下载中</StatusTag> : <StatusTag kind="failed">{r.state}</StatusTag>}</Tip> },
                   { title: "格式", kind: "fixed", width: 110, render: (_, r) => r.format ?? "—" },
                   { title: "条目", kind: "ellipsis", width: 160, render: (_, r) => (r.counts ? Object.entries(r.counts).map(([k, v]) => `${k} ${v}`).join("，") : "—") },
                   { title: "不能执行", kind: "ellipsis", width: 160, render: (_, r) => (r.unsupported ? Object.entries(r.unsupported).map(([k, v]) => `${k} ${v}`).join("，") : "—") },
@@ -603,11 +605,11 @@ export function RuleSetsSection({ dirty, onChanged }: { dirty: boolean; onChange
               <span>
                 {r.rule_set.name}
                 {r.auth ? (
-                  <Tooltip title="只写：面板不显示、不导出；只在下载这个规则集时发给 URL 的同一来源（仅 https）">
+                  <Tip title="只写：面板不显示、不导出；只在下载这个规则集时发给 URL 的同一来源（仅 https）">
                     <span className="muted" data-testid={`rs-auth-${r.rule_set.id}`}>
                       {AUTH_LABEL[r.auth.kind] ?? r.auth.kind}（已设置）
                     </span>
-                  </Tooltip>
+                  </Tip>
                 ) : null}
               </span>
             ),
@@ -622,24 +624,24 @@ export function RuleSetsSection({ dirty, onChanged }: { dirty: boolean; onChange
                 <span className="cell-tags">
                   {r.status.state === "ok" ? <StatusTag kind="ok">可用</StatusTag> : r.status.state === "fetching" ? <StatusTag kind="running">下载中</StatusTag> : r.status.state === "held" ? <StatusTag kind="attention">新版本暂缓</StatusTag> : r.status.state === "failed" ? <StatusTag kind="failed">下载失败</StatusTag> : <StatusTag kind="neutral">未下载</StatusTag>}
                   {r.status.unsupported && Object.keys(r.status.unsupported).length ? (
-                    <Tooltip title={`不能执行的条目：${counts(r.status.unsupported)}`}>
+                    <Tip title={`不能执行的条目：${counts(r.status.unsupported)}`}>
                       <StatusTag kind="attention">部分生效</StatusTag>
-                    </Tooltip>
+                    </Tip>
                   ) : null}
                 </span>
                 {r.exclusions ? (
                   <span className="cell-tags">
-                    <Tooltip title={`${exclusionSummary(r)}。规则测试立即按新的排除计算。`}>
+                    <Tip title={`${exclusionSummary(r)}。规则测试立即按新的排除计算。`}>
                       <span className="muted" data-testid={`rs-excl-${r.rule_set.id}`}>
                         {r.exclusions.checked ? `生效 ${r.exclusions.effective ?? 0}/${r.exclusions.fetched ?? 0}` : `排除 ${r.rule_set.exclude?.length ?? 0} 条`}
                       </span>
-                    </Tooltip>
+                    </Tip>
                     {(r.exclusions.stale ?? 0) + (r.exclusions.inside ?? 0) > 0 ? (
-                      <Tooltip title={r.exclusions.items.filter((it) => it.notice).map((it) => `${it.line}：${it.notice}`).join("；")}>
+                      <Tip title={r.exclusions.items.filter((it) => it.notice).map((it) => `${it.line}：${it.notice}`).join("；")}>
                         <StatusTag kind="attention" data-testid={`rs-excl-notice-${r.rule_set.id}`}>
                           {(r.exclusions.stale ?? 0) + (r.exclusions.inside ?? 0)} 条排除需留意
                         </StatusTag>
-                      </Tooltip>
+                      </Tip>
                     ) : null}
                   </span>
                 ) : null}
@@ -913,40 +915,80 @@ function AuthFormItems({ required = false }: { required?: boolean }) {
 
 /** Which rule matches a name / address (the reference interpreter). */
 export function RuleTester() {
-  const [name, setName] = useState("");
+  const { route } = useRouter();
+  // ?test=<name> (a log line's 测命中): filled in and run once.
+  const asked = route.query.get("test") ?? "";
+  const askedMac = route.query.get("mac") ?? "";
+  const [name, setName] = useState(asked);
   const [addr, setAddr] = useState("");
   const [mac, setMac] = useState("");
   const [res, setRes] = useState<RuleTestResult | null>(null);
   const [error, setError] = useState<api.ApiError | null>(null);
+  // Only the latest test's answer is shown (an earlier one may come back later).
+  const seq = useRef(0);
+  const [busy, setBusy] = useState(false);
+  const run = async (domain = name, withMac = mac) => {
+    setError(null);
+    setRes(null);
+    const my = ++seq.current;
+    setBusy(true);
+    try {
+      const r = await api.testRule(domain.trim(), addr.trim(), withMac.trim());
+      if (my === seq.current) setRes(r);
+    } catch (e) {
+      if (my === seq.current) setError(e instanceof api.ApiError ? e : new api.ApiError(0, {}));
+    } finally {
+      if (my === seq.current) setBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (!asked) return;
+    setName(asked);
+    setMac(askedMac);
+    void run(asked, askedMac);
+    requestAnimationFrame(() => document.getElementById("rule-tester")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, askedMac]);
+  // Readable target ("direct:" as the server writes it is 直连) and the hit rule as a link to edit it.
+  const topo = useTopologyDocIfLoaded()?.topo;
+  // The rule, keeping the list's search / group filter in the address (closing the editor returns to it).
+  const ruleHref = (id: string) => {
+    const keep = new URLSearchParams();
+    for (const k of ["q", "group"]) {
+      const v = route.query.get(k);
+      if (v) keep.set(k, v);
+    }
+    return href("rules", id) + (keep.toString() ? `?${keep}` : "");
+  };
+  const target = (t: string) =>
+    targetText(t.replace(/:$/, ""), (kind, id) => (kind === "group" ? topo?.region_groups?.find((g) => g.id === id)?.name : topo?.nodes.find((n) => n.id === id)?.name));
   return (
-    <Section title="哪条规则会命中？">
+    <Section title="哪条规则会命中？" id="rule-tester">
       <Note>{"按已保存的列表从上到下判断（和 Clash / Surge 一样，第一条命中生效），之后是内置国内名单、中国地址直连和默认组。"}</Note>
+      {/* A form: Enter in any field runs the test. */}
+      <form onSubmit={(e) => e.preventDefault()}>
       <Space wrap>
         <Input placeholder="域名，例如 www.example.com" value={name} onChange={(e) => setName(e.target.value)} aria-label="测试域名" className="input-w260" />
         <Input placeholder="地址（可选）" value={addr} onChange={(e) => setAddr(e.target.value)} aria-label="测试地址" className="input-w200" />
         <Input placeholder="设备 MAC（可选，按设备的规则）" value={mac} onChange={(e) => setMac(e.target.value)} aria-label="测试设备 MAC" className="input-w240" />
         <Button
-          onClick={async () => {
-            setError(null);
-            try {
-              setRes(await api.testRule(name.trim(), addr.trim(), mac.trim()));
-            } catch (e) {
-              setError(e instanceof api.ApiError ? e : new api.ApiError(0, {}));
-            }
-          }}
+          htmlType="submit"
+          loading={busy}
+          onClick={() => void run()}
         >
           判断
         </Button>
       </Space>
+      </form>
       {error ? <ApiErrorAlert error={error} /> : null}
       {res ? (
         <div data-testid="rule-test-result" className="wrap-text" style={{ marginTop: 8 }}>
           {res.rule ? (
             <Typography.Text>
-              第 {res.rule.position} 条「{res.rule.name}」{res.rule.source_line ? `（mihomo 第 ${res.rule.source_line} 行）` : ""}：{res.reason} → {res.target}
+              第 {res.rule.position} 条「<Link to={ruleHref(res.rule.id)}>{res.rule.name}</Link>」{res.rule.source_line ? `（mihomo 第 ${res.rule.source_line} 行）` : ""}：{res.reason} → {target(res.target)}
             </Typography.Text>
           ) : (
-            <Typography.Text>没有规则命中：{res.reason} → {res.target}</Typography.Text>
+            <Typography.Text>没有规则命中：{res.reason} → {target(res.target)}</Typography.Text>
           )}
           {(res.notes ?? []).map((n) => (
             <div key={n} className="muted" style={{ fontSize: 12 }}>

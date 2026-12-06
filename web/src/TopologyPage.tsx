@@ -1,8 +1,9 @@
+import { useIslandFact } from "./island";
 import { AutoDeployProgress, useAutoDeployProgress } from "./AutoDeployProgress";
 import { newWireGuardPort } from "./wireguard_ports";
 import { applyDeployLinkChanges, deployTopology } from "./automatic_deploy";
 import { NodeHostMesh } from "./host_mesh";
-import { Help, Note } from "./ui";
+import { Help, Note, Tip } from "./ui";
 import { MeshLegQuality, linkCarrier, type HubLegReport } from "./MeshLegQuality";
 // 拓扑: the visual editor of nodes and links. The canvas is the map; a node
 // or link opens in a side drawer. Managed nodes pick a server from the
@@ -10,6 +11,7 @@ import { MeshLegQuality, linkCarrier, type HubLegReport } from "./MeshLegQuality
 // topology). Edits change the working copy; the document bar saves it.
 
 import {
+  LinkOutlined,
   ApartmentOutlined,
   DeleteOutlined,
   ExpandOutlined,
@@ -54,10 +56,10 @@ import {
   Radio,
   Select,
   Space,
-  Switch,
-  Tooltip,
   Typography,
+  App as AntApp,
 } from "antd";
+import { LiquidSwitch as Switch } from "./glass/LiquidSwitch";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as api from "./api";
 import { WSSLinkStatus } from "./WSS";
@@ -173,14 +175,16 @@ function nodeLabel(n: Node, server: ServerView | undefined, dots?: HubDot[], onD
     .join(" · ");
   const needsServer = n.managed && n.role !== "gateway";
   const meta = `${roleLabel[n.role]}${n.region ? ` · ${n.region.toUpperCase()}` : ""}${flags ? ` · ${flags}` : ""}`;
-  const serverText = needsServer ? (server ? `${server.name}${server.ready ? "" : " · 未就绪"}` : "未选服务器") : "";
+  // A server named after its node ("机器 <node>") says nothing new on the card: show only that it is bound.
+  const sameName = !!server && (server.name === (n.name || n.id) || server.name === `机器 ${n.name || n.id}`);
+  const serverText = needsServer ? (server ? `${sameName ? "已绑定服务器" : server.name}${server.ready ? "" : " · 未就绪"}` : "未选服务器") : "";
   // One line each, cut with "…"; the whole text is the card's title (hover).
   return (
     <div className={`node-card${dots?.length ? " has-dots" : ""}`} title={[n.name || n.id, meta, serverText].filter(Boolean).join("\n")}>
       {dots?.length ? (
         <span className="hub-dots nodrag">
           {dots.map((d) => (
-            <Tooltip key={d.link} title={d.text}>
+            <Tip key={d.link} title={d.text}>
               <button
                 type="button"
                 className={`hub-dot ${d.state}`}
@@ -190,15 +194,42 @@ function nodeLabel(n: Node, server: ServerView | undefined, dots?: HubDot[], onD
                   onDot?.(d.link);
                 }}
               />
-            </Tooltip>
+            </Tip>
           ))}
         </span>
       ) : null}
-      <strong>{n.name || n.id}</strong>
+      <strong><span className="node-name">{n.name || n.id}</span></strong>
       <em>{meta}</em>
       {needsServer ? <span className={`node-server ${server ? (server.ready ? "ok" : "warn") : "missing"}`}>{serverText}</span> : null}
     </div>
   );
+}
+
+/** JSON with object keys in order: the same content compares equal whichever side added a field first. */
+export function stableJSON(v: unknown): string {
+  return JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+}
+
+/** A public IPv4 (not private, CGNAT, loopback or link-local): usable as a node's endpoint. */
+export function isPublicIPv4(a: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
+  if (!m) return false;
+  const [p, q] = [Number(m[1]), Number(m[2])];
+  if (m.slice(1).some((x) => Number(x) > 255)) return false;
+  const r = Number(m[3]);
+  return !(
+    p === 10 || p === 127 || p === 0 || p >= 224 ||
+    (p === 172 && q >= 16 && q <= 31) || (p === 192 && q === 168) || (p === 100 && q >= 64 && q <= 127) || (p === 169 && q === 254) ||
+    (p === 198 && (q === 18 || q === 19)) || // benchmarking
+    (p === 192 && q === 0 && (r === 0 || r === 2)) || (p === 198 && q === 51 && r === 100) || (p === 203 && q === 0 && r === 113) // special / documentation
+  );
+}
+
+/** A global unicast IPv6 (2000::/3, not documentation 2001:db8::/32): usable as a node's endpoint. */
+export function isPublicIPv6(a: string): boolean {
+  if (!a.includes(":") || !/^[0-9a-fA-F:]+$/.test(a)) return false;
+  const first = parseInt(a.split(":")[0] || "0", 16);
+  return first >= 0x2000 && first <= 0x3fff && !/^2001:0?db8:/i.test(a);
 }
 
 /** Spacing of the automatic layout: a node card is 200 px wide; the gap leaves room for the link labels. */
@@ -655,7 +686,7 @@ const Canvas = memo(function Canvas({
       </ReactFlow>
       <Space size={4} className="canvas-fit">
         {quietCount > 0 ? (
-          <Tooltip title="平时隐藏未走流量的备用链路（如 Mesh 备用）；正在使用时照常显示。">
+          <Tip title="平时隐藏未走流量的备用链路（如 Mesh 备用）；正在使用时照常显示。">
             <Button
               size="small"
               type={showStandby ? "primary" : "default"}
@@ -663,9 +694,9 @@ const Canvas = memo(function Canvas({
             >
               {showStandby ? `隐藏待命 ${quietCount}` : `显示待命 ${quietCount}`}
             </Button>
-          </Tooltip>
+          </Tip>
         ) : null}
-        <Tooltip title={`按 网关 → 中继 → ${hasIX(topo) ? "IX → " : ""}枢纽 → 出口 重新排列全部节点；改的只是画布位置，保存后记住`}>
+        <Tip title={`按 网关 → 中继 → ${hasIX(topo) ? "IX → " : ""}枢纽 → 出口 重新排列全部节点；改的只是画布位置，保存后记住`}>
           <Button
             size="small"
             onClick={() => {
@@ -678,7 +709,7 @@ const Canvas = memo(function Canvas({
           >
             自动排列
           </Button>
-        </Tooltip>
+        </Tip>
         <Button size="small" icon={<ExpandOutlined />} onClick={() => flow.fitView({ duration: 200 })}>
           适应画布
         </Button>
@@ -738,6 +769,29 @@ export function dialEgressIX(l: Pick<TLink, "from" | "to">, topo: Topology): Nod
 }
 
 /** A new link with the editor's defaults; standby stays false unless asked for. */
+const DIAL_ORDER: Role[] = ["gateway", "relay", "ix", "hub", "exit"];
+
+/**
+ * The end a link's dialer reaches (the one further from the gateway, or the
+ * near one when the far one dials out from behind NAT), and whether
+ * 「经 IPv6 拨号」 applies: a UDP leg, a dialer that is not a hub, a listener
+ * with an IPv6 endpoint (internal/validate checkDialV6).
+ */
+export function dialV6Listener(l: Pick<TLink, "from" | "to" | "transport" | "dial_egress">, topo: Topology): Node | undefined {
+  if (l.dial_egress || (l.transport !== "direct_wg" && l.transport !== "udp_wss_failover")) return undefined;
+  const a = topo.nodes.find((n) => n.id === l.from);
+  const b = topo.nodes.find((n) => n.id === l.to);
+  // Not offered where the panel would have to mirror more of the backend's
+  // end resolution (IX nodes, exit behind exit); the backend validates anyway.
+  if (!a || !b || a.role === "ix" || b.role === "ix" || (a.role === "exit" && b.role === "exit")) return undefined;
+  let [dialer, listener] = DIAL_ORDER.indexOf(a.role) <= DIAL_ORDER.indexOf(b.role) ? [a, b] : [b, a];
+  if (listener.nat_dial_out) [dialer, listener] = [listener, dialer];
+  if (dialer.role === "hub" || !listener.endpoint_v6) return undefined;
+  // A plain direct_wg gateway → relay link is not routed by the gateway yet.
+  if (dialer.role === "gateway" && listener.role === "relay" && l.transport !== "udp_wss_failover") return undefined;
+  return listener;
+}
+
 export function newLink(topo: Topology, from: string, to: string, transport: Transport = "direct_wg", standby = false): TLink {
   let id = `${from}-${to}`;
   for (let i = 2; topo.links.some((l) => l.id === id); i++) id = `${from}-${to}-${i}`;
@@ -774,7 +828,8 @@ function AddLinkDialog({
     }
   }, [open, fixedFrom]);
   const opts = topo.nodes.filter((n) => !(n.role === "exit" && n.external)).map((n) => ({ value: n.id, label: n.name || n.id }));
-  const ok = !!from && !!to && from !== to && (!standbyOnly(transport) || standby);
+  // A standby-only transport is standby by itself (no greyed-out 添加 without a reason).
+  const ok = !!from && !!to && from !== to;
   return (
     <Modal
       title={fixedFrom ? "连接到…" : "添加链路"}
@@ -782,7 +837,7 @@ function AddLinkDialog({
       onCancel={onCancel}
       okText="添加"
       okButtonProps={{ disabled: !ok }}
-      onOk={() => ok && onAdd(newLink(topo, from!, to!, transport, standby))}
+      onOk={() => ok && onAdd(newLink(topo, from!, to!, transport, standby || standbyOnly(transport)))}
       destroyOnHidden
     >
       <Form layout="vertical" size="small" data-testid="add-link-form">
@@ -795,9 +850,10 @@ function AddLinkDialog({
         <Form.Item label="承载方式">
           <Select aria-label="承载方式" value={transport} options={TRANSPORT_OPTIONS} onChange={setTransport} />
         </Form.Item>
-        <Checkbox checked={standby} onChange={(e) => setStandby(e.target.checked)}>
+        <Checkbox checked={standby || standbyOnly(transport)} disabled={standbyOnly(transport)} onChange={(e) => setStandby(e.target.checked)}>
           待命
         </Checkbox>
+        {standbyOnly(transport) ? <Typography.Text type="secondary" style={{ display: "block", fontSize: 12 }}>这种承载方式只能作待命链路，已自动勾选。</Typography.Text> : null}
       </Form>
     </Modal>
   );
@@ -900,6 +956,8 @@ function NodeDetail({
   onDelete,
   onConnect,
   onOpenLink,
+  isNew,
+  onCancelNew,
 }: {
   node: Node;
   topo: Topology;
@@ -909,6 +967,9 @@ function NodeDetail({
   onDelete: () => void;
   onConnect?: () => void;
   onOpenLink?: (id: string) => void;
+  /** Just added here (from 添加 or a link to it): 取消新增 takes it out again. */
+  isNew?: boolean;
+  onCancelNew?: () => void;
 }) {
   const patch = (p: Partial<Node>) => onChange({ ...topo, nodes: topo.nodes.map((n) => (n.id === node.id ? { ...n, ...p } : n)) });
   const server = servers?.find((s) => s.id === node.server_id);
@@ -917,6 +978,10 @@ function NodeDetail({
   const groups = (topo.region_groups ?? []).filter((g) => g.members.includes(node.id));
   const legacySSH = !node.server_id && (node.ssh_host || node.ssh_user || node.ssh_port);
   const regionOptions = useMemo(() => REGION_CODES.map((c) => ({ value: c, label: regionLabel(c) })), []);
+  const { message: nodeMessage } = AntApp.useApp();
+  // Unsaved here: leaving for the exits page would ask to drop the new node; say to save first.
+  const nodeDoc = useTopologyDoc();
+  const unlinkedHubs = topo.nodes.filter((h) => h.role === "hub" && !topo.links.some((l) => (l.from === h.id && l.to === node.id) || (l.from === node.id && l.to === h.id)));
 
   const selectServer = (id: string | undefined) => {
     // The server carries the SSH target: the node's own ssh_* fields go.
@@ -938,6 +1003,25 @@ function NodeDetail({
 
   return (
     <Form layout="vertical" size="small" data-testid="node-detail">
+      {isNew ? (
+        // Just added: undo it in one tap, or connect a managed exit to every hub at once (and stay here).
+        <Space wrap style={{ marginBottom: 12 }} data-testid="node-new-actions">
+          {node.role === "exit" && node.managed && !node.external && unlinkedHubs.length > 0 ? (
+            <Button
+              size="small"
+              type="primary"
+              ghost
+              onClick={() => {
+                onChange({ ...topo, links: [...topo.links, ...unlinkedHubs.reduce<TLink[]>((acc, h) => [...acc, newLink({ ...topo, links: [...topo.links, ...acc] }, h.id, node.id)], [])] });
+                nodeMessage.success(`已连到 ${unlinkedHubs.length} 个枢纽，保存拓扑后生效`);
+              }}
+            >
+              连到所有枢纽（{unlinkedHubs.length}）
+            </Button>
+          ) : null}
+          {onCancelNew ? <Button size="small" onClick={onCancelNew}>取消新增</Button> : null}
+        </Space>
+      ) : null}
       <Row label="名称">
         <Input value={node.name} onChange={(e) => patch({ name: e.target.value })} aria-label="节点名称" />
       </Row>
@@ -1150,7 +1234,7 @@ function NodeDetail({
               ))
             ) : (
               <span>
-                不在任何组里（在 <Link to={href("exits")}>出口</Link> 页加入）
+                不在任何组里（{nodeDoc.dirty ? "先保存拓扑，再到出口页加入组" : <Link to={`${href("exits")}?section=exit-nodes`}>去出口页加入</Link>}）
               </span>
             )}
           </Typography.Paragraph>
@@ -1402,10 +1486,15 @@ function LinkDetail({
   const patch = (p: Partial<TLink>) => {
     const next = { ...link, ...p };
     if (next.dial_egress && !dialEgressIX(next, topo)) delete next.dial_egress;
+    if (next.dial_v6 && !dialV6Listener(next, topo)) delete next.dial_v6;
+    // Turned on: an MTU that is only the IPv4 default (prefilled by new
+    // links) gives way to the IPv6 default (1408).
+    if (p.dial_v6 && (next.mtu === 1420 || next.mtu === 1412)) delete next.mtu;
     onChange({ ...topo, links: topo.links.map((l) => (l.id === link.id ? next : l)) });
   };
   const nm = (id: string) => topo.nodes.find((n) => n.id === id)?.name ?? id;
   const dialIX = dialEgressIX(link, topo);
+  const v6To = dialV6Listener(link, topo);
   return (
     <Form layout="vertical" size="small" data-testid="link-detail">
       <Facts
@@ -1444,6 +1533,18 @@ function LinkDetail({
             checked={!!link.dial_egress}
             onChange={(v) => patch({ dial_egress: v || undefined })}
           />
+        </Row>
+      ) : null}
+      {v6To ? (
+        <Row
+          label="经 IPv6 拨号"
+          help={
+            v6To.endpoint_v4 && v6To.role === "relay"
+              ? `${v6To.name || v6To.id} 的 IPv4 从外面连不上时改连它的 IPv6 ${v6To.endpoint_v6}。多台中继分担时 IPv4 优先：IPv4 不通自动切 IPv6，恢复后自动切回，两个都不通才按中继不通处理；只有一台中继时固定走 IPv6。${link.transport === "udp_wss_failover" ? "WSS 备用腿固定走 IPv6；" : ""}不填 MTU 时用 1408（IPv6 外层更长）。`
+              : `连 ${v6To.name || v6To.id} 的 IPv6 地址 ${v6To.endpoint_v6}（它没有 IPv4 地址）${link.transport === "udp_wss_failover" ? "，WSS 备用腿也走 IPv6" : ""}。不填 MTU 时用 1408（IPv6 外层更长）。`
+          }
+        >
+          <Switch aria-label="经 IPv6 拨号" checked={!!link.dial_v6} onChange={(v) => patch({ dial_v6: v || undefined })} />
         </Row>
       ) : null}
       <Space.Compact block>
@@ -1542,6 +1643,8 @@ const SPLIT_RULES_NOTE =
   "命中名单或规则的域名（包括指向默认组的规则）只问自己目标的解析器：打开这个设置也不会发给国内解析器，目标的解析器不通时解析失败、不改问国内。";
 
 function SettingsDrawer({ open, topo, onClose, onChange }: { open: boolean; topo: Topology; onClose: () => void; onChange: (t: Topology) => void }) {
+  // A phone: with a mask (a tap beside it closes it, like every other drawer).
+  const phoneDrawer = useMediaQuery(STACK_QUERY);
   const s = topo.settings;
   const set = (p: Partial<Settings>) => onChange({ ...topo, settings: { ...s, ...p } });
   const nat = s.nat64 ?? { reserved: true, enabled: false, prefix: "" };
@@ -1551,7 +1654,7 @@ function SettingsDrawer({ open, topo, onClose, onChange }: { open: boolean; topo
     </Row>
   );
   return (
-    <Drawer title="网关设置" open={open} onClose={onClose} width={480} mask={false}>
+    <Drawer title="网关设置" open={open} onClose={onClose} width={480} mask={phoneDrawer}>
       <Alert type="info" showIcon style={{ marginBottom: 16 }} message="全网关共用；保存并安装后生效" />
       <Form layout="vertical" size="small">
         <Divider orientation="left" plain>
@@ -1918,6 +2021,7 @@ function NodeDeleteDialog({
 export default function TopologyPage() {
   const doc = useTopologyDoc();
   const { route, navigate } = useRouter();
+  const { message } = AntApp.useApp();
   const confirm = useConfirmDanger();
   const { progress, track } = useAutoDeployProgress();
   const autoDeploying = progress?.phase === "running";
@@ -1929,6 +2033,8 @@ export default function TopologyPage() {
   const [adding, setAdding] = useState<{ from?: string } | null>(null);
   const [migrationDismissed, setMigrationDismissed] = useState(false);
   const topo = doc.topo;
+  const topoErrors = (doc.issues ?? []).filter((i) => i.severity === "error").length;
+  useIslandFact(topo ? `${topo.nodes.length} 个节点 · ${topo.links.length} 条链路${topoErrors ? ` · ${topoErrors} 处错误` : ""}` : null);
   // The canvas redraws from a deferred copy, so typing in a drawer is not held up by the layout.
   const canvasTopo = useDeferredValue(topo);
   const liveTopo = useRef(topo as Topology);
@@ -1942,7 +2048,8 @@ export default function TopologyPage() {
     if (topo.links.some((l) => l.id === id)) return { kind: "link", id };
     return null;
   }, [route.params, topo]);
-  const select = useCallback((s: Selection) => navigate(s ? href("topology", s.id) : href("topology"), { replace: true }), [navigate]);
+  // `push`: a step from one object to a related one (back returns to the first); otherwise the address is replaced.
+  const select = useCallback((s: Selection, push = false) => navigate(s ? href("topology", s.id) : href("topology"), { replace: !push }), [navigate]);
   const serverMap = useMemo(() => new Map((servers.data?.servers ?? []).map((s) => [s.id, s])), [servers.data]);
   // The hubs' same-exit leg reports (mesh_legs): which leg carries a hop that has a Mesh standby.
   const hasMesh = !!topo?.links.some((l) => l.enabled && l.transport === "cf_mesh");
@@ -1954,7 +2061,12 @@ export default function TopologyPage() {
     return hubs.flatMap((h) => (h.mesh_legs ?? []).map((r) => ({ ...r, hub: h.hub_node })));
   }, [groupsRt.data]);
 
-  const addNode = useCallback((role: Role) => {
+  const [justAdded, setJustAdded] = useState<string | null>(null);
+  // Saved (or discarded): the node is no longer "just added" — taking it out is a delete then, with its confirmation.
+  useEffect(() => {
+    if (!doc.dirty) setJustAdded(null);
+  }, [doc.dirty]);
+  const addNode = useCallback((role: Role, server?: ServerView) => {
     if (!topo) return;
     let id = role === "gateway" ? "gw" : role;
     for (let i = 2; topo.nodes.some((n) => n.id === id); i++) id = `${role}-${i}`;
@@ -1972,16 +2084,79 @@ export default function TopologyPage() {
       nat_dial_out: false,
       residential: false,
       ix_bound: false,
+      // From a server ("作为新出口加入拓扑"): bound to it, named after it, its IPv4 as the endpoint.
+      // The SSH address is the endpoint only when it is a public IPv4 reached directly (not through a jump host).
+      ...(server
+        ? {
+            name: server.name,
+            server_id: server.id,
+            ...(!server.channel && isPublicIPv4(server.address) ? { endpoint_v4: server.address } : {}),
+            ...(!server.channel && isPublicIPv6(server.address) ? { endpoint_v6: server.address } : {}),
+          }
+        : {}),
     };
     doc.setTopo({ ...topo, nodes: [...topo.nodes, node] });
+    setJustAdded(id);
     select({ kind: "node", id });
   }, [topo, doc.setTopo, select]);
 
+  // ?add=exit (from the exits page) adds one exit, once: the topology changes
+  // with the new node before the address drops the query.
   const addExit = route.query.get("add") === "exit";
+  const fromServer = route.query.get("server");
+  const addedExit = useRef(false);
+  // A link from a server: read the latest server list and topology for comparison only (the working
+  // copy is never replaced here, so nothing typed anywhere is lost). The exit is added only on a copy
+  // that is the latest one, with nothing unsaved.
+  const [fresh, setFresh] = useState<{ for: string; servers?: ServerView[]; latest?: Topology; failed?: boolean } | null>(null);
   useEffect(() => {
-    if (addExit && topo) addNode("exit");
-  }, [addExit, topo, addNode]);
+    if (!addExit || !fromServer || fresh?.for === fromServer) return;
+    let live = true;
+    Promise.all([api.listServers(), api.getTopology()]).then(
+      ([sl, latest]) => live && setFresh({ for: fromServer, servers: sl.servers, latest }),
+      () => live && setFresh({ for: fromServer, failed: true }),
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addExit, fromServer]);
+  useEffect(() => {
+    if (!addExit) {
+      addedExit.current = false;
+      return;
+    }
+    if (fromServer && fresh?.for !== fromServer) return;
+    if (topo && !addedExit.current) {
+      addedExit.current = true;
+      if (fromServer && fresh) {
+        const sv = fresh.servers?.find((x) => x.id === fromServer);
+        const used = sv && topo.nodes.find((n) => n.server_id === sv.id);
+        if (used) return select({ kind: "node", id: used.id });
+        const stop = (text: string) => {
+          message.warning(text);
+          navigate(href("topology"), { replace: true });
+        };
+        if (fresh.failed || !fresh.latest) return stop("读不到最新的服务器列表或拓扑，没有添加出口；稍后从服务器页再试。");
+        if (doc.dirty) return stop("拓扑这里有未保存的修改：先保存或放弃，再从服务器页添加。没有添加出口。");
+        if (stableJSON(fresh.latest) !== stableJSON(topo)) return stop("拓扑在别的页面改过：刷新这一页后再从服务器页添加。没有添加出口。");
+        if (!sv) return stop("这台服务器已不存在，没有添加出口。");
+        if (sv.node) return stop("这台服务器已被拓扑里的节点使用，没有添加新出口。");
+        if (!sv.ready) return stop("这台服务器还没就绪，没有添加出口；先在服务器页确认指纹并测试连接。");
+        return addNode("exit", sv);
+      }
+      addNode("exit");
+    }
+  }, [addExit, fromServer, fresh, topo, addNode, select]);
 
+  // From a server: nothing to edit until the latest copy is read (an edit made meanwhile would be replaced).
+  if (topo && addExit && fromServer && fresh?.for !== fromServer) {
+    return (
+      <Page title="拓扑">
+        <Typography.Text type="secondary">正在读取最新的拓扑和服务器…</Typography.Text>
+      </Page>
+    );
+  }
   if (!topo) {
     return (
       <Page title="拓扑">
@@ -2020,7 +2195,7 @@ export default function TopologyPage() {
           <Button icon={<SettingOutlined />} onClick={() => setSettingsOpen(true)}>
             网关设置
           </Button>
-          <Button icon={<PlusOutlined />} onClick={() => setAdding({})}>
+          <Button icon={<LinkOutlined />} onClick={() => setAdding({})}>
             添加链路
           </Button>
           <Dropdown
@@ -2030,7 +2205,8 @@ export default function TopologyPage() {
               onClick: ({ key }) => addNode(key as Role),
             }}
           >
-            <Button type="primary" icon={<PlusOutlined />}>
+            {/* The page's one primary action is deploying (the capsule in the save bar). */}
+            <Button icon={<PlusOutlined />}>
               添加节点
             </Button>
           </Dropdown>
@@ -2084,22 +2260,28 @@ export default function TopologyPage() {
           }
         />
       ) : null}
-      <div className="topo-legend">
-        {(Object.keys(roleLabel) as Role[]).map((r) => (
-          <span key={r} className={`legend-dot role-${r}`}>
-            {roleLabel[r]}
-          </span>
-        ))}
-        <span className="legend-dot residential">住宅出口</span>
-        {topo.nodes.some((n) => n.role === "exit" && n.external) ? <span className="legend-dot external">外部 SOCKS 出口（无链路）</span> : null}
-        <span className="legend-line standby">待命链路</span>
-        {orderedHubs(topo).length > 1 ? (
-          <span className="legend-hub-dots">
-            出口圆点（{orderedHubs(topo).length === 2 ? orderedHubs(topo).map((h, i) => `${i ? "右" : "左"} ${(h.name || h.id).split("（")[0]}`).join(" · ") : "从左到右：主枢纽在前"}）：<i className="hub-dot ok" />已启用 <i className="hub-dot mesh" />走 Mesh <i className="hub-dot idle" />待命/停用 <i className="hub-dot bad" />异常
-          </span>
-        ) : null}
-        <span className="legend-line error">有错误</span>
-      </div>
+      <details className="topo-legend-fold">
+        <summary>图例</summary>
+        <div className="topo-legend">
+          {(Object.keys(roleLabel) as Role[]).map((r) => (
+            <span key={r} className={`legend-dot role-${r}`}>
+              {roleLabel[r]}
+            </span>
+          ))}
+          <span className="legend-dot residential">住宅出口</span>
+          {topo.nodes.some((n) => n.role === "exit" && n.external) ? <span className="legend-dot external">外部 SOCKS 出口（无链路）</span> : null}
+          <span className="legend-line standby">待命链路</span>
+          <span className="legend-line error">有错误</span>
+          {orderedHubs(topo).length > 1 ? (
+            <span className="legend-hub-dots">
+              出口圆点（{orderedHubs(topo).length === 2 ? orderedHubs(topo).map((h, i) => `${i ? "右" : "左"} ${(h.name || h.id).split("（")[0]}`).join(" · ") : "从左到右：主枢纽在前"}）：<i className="hub-dot ok" />已启用 <i className="hub-dot mesh" />走 Mesh <i className="hub-dot idle" />待命/停用 <i className="hub-dot bad" />异常
+            </span>
+          ) : null}
+        </div>
+      </details>
+      {/* On a phone the readable list comes before the (small) canvas. */}
+      <PhoneNodeList topo={topo} issues={doc.issues} servers={serverMap} serversLoaded={!!servers.data} onOpen={(id) => select({ kind: "node", id })} />
+      <PhoneLinkList topo={topo} issues={doc.issues} onOpen={(id) => select({ kind: "link", id })} />
       <ReactFlowProvider>
         <Canvas topo={canvasTopo ?? topo} live={liveTopo} servers={serverMap} issues={doc.issues} legs={legs} selected={selected} onSelect={select} onChange={doc.setTopo} />
       </ReactFlowProvider>
@@ -2132,9 +2314,9 @@ export default function TopologyPage() {
         destroyOnHidden
         extra={
           node ? (
-            <Tooltip title={roleHelp(node.role, topo)}>
+            <Tip title={roleHelp(node.role, topo)}>
               <span className="muted">{roleLabel[node.role]}</span>
-            </Tooltip>
+            </Tip>
           ) : link ? (
             <span className="muted" data-testid="link-carrier">{linkCarrier(link, topo, legs).label}</span>
           ) : null
@@ -2149,7 +2331,14 @@ export default function TopologyPage() {
             onChange={doc.setTopo}
             onDelete={() => setDeleting(node)}
             onConnect={() => setAdding({ from: node.id })}
-            onOpenLink={(id) => select({ kind: "link", id })}
+            onOpenLink={(id) => select({ kind: "link", id }, true)}
+            isNew={justAdded === node.id}
+            onCancelNew={() => {
+              // Out again with its links: the draft is as before (clean when nothing else changed).
+              doc.setTopo({ ...topo, nodes: topo.nodes.filter((n) => n.id !== node.id), links: topo.links.filter((l) => l.from !== node.id && l.to !== node.id) });
+              setJustAdded(null);
+              select(null);
+            }}
           />
         ) : link ? (
           <LinkDetail
@@ -2198,5 +2387,91 @@ export default function TopologyPage() {
         }}
       />
     </Page>
+  );
+}
+
+/**
+ * On a phone the canvas is small: the links as a list under it, each with its
+ * state; tapping one opens the same link details as tapping its line.
+ */
+/**
+ * Phone: the nodes as a list (the small canvas is hard to tap): problems
+ * first, then by role; a tap opens the node like a tap on its card.
+ */
+function PhoneNodeList({ topo, issues, servers, serversLoaded, onOpen }: { topo: Topology; issues: Issue[]; servers: Map<string, ServerView>; serversLoaded: boolean; onOpen: (id: string) => void }) {
+  const [limit, setLimit] = useState(8);
+  if (topo.nodes.length === 0) return null;
+  const bad = (n: Node) => issues.some((i) => i.node_id === n.id && i.severity === "error");
+  // Unknown until the server list is read: only a node without any server is flagged then.
+  const noServer = (n: Node) => n.managed && n.role !== "gateway" && (!n.server_id || (serversLoaded && !servers.get(n.server_id)));
+  const rank = (n: Node) => (bad(n) ? 0 : noServer(n) ? 1 : 2) * 10 + ROLE_ORDER.indexOf(n.role as Role);
+  const all = [...topo.nodes].sort((a, b) => rank(a) - rank(b));
+  const nodes = all.slice(0, limit);
+  return (
+    <section className="phone-links section" aria-label="节点">
+      <div className="section-head">
+        <h2 className="section-title">节点</h2>
+        <span className="muted">{all.length} 个</span>
+      </div>
+      <ul className="phone-link-rows">
+        {nodes.map((n) => (
+          <li key={n.id}>
+            <button type="button" className="phone-link" onClick={() => onOpen(n.id)}>
+              <span className="phone-link-ends">
+                {n.name || n.id}
+                <span className="muted">{` · ${roleLabel[n.role as Role] ?? n.role}${n.region ? ` · ${n.region.toUpperCase()}` : ""}`}</span>
+              </span>
+              <span className="phone-link-meta">
+                {bad(n) ? <StatusTag kind="failed">有错误</StatusTag> : noServer(n) ? <StatusTag kind="attention">未选服务器</StatusTag> : null}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {all.length > limit ? (
+        <button type="button" className="ghost-btn data-cards-more" onClick={() => setLimit((k) => k + 8)}>
+          再显示 {Math.min(8, all.length - limit)} 个（共 {all.length} 个）
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+function PhoneLinkList({ topo, issues, onOpen }: { topo: Topology; issues: Issue[]; onOpen: (id: string) => void }) {
+  const name = (id: string) => topo.nodes.find((n) => n.id === id)?.name || id;
+  const order = (l: TLink) => (issues.some((i) => i.link_id === l.id && i.severity === "error") ? 0 : !l.enabled ? 3 : l.standby ? 2 : 1);
+  const all = [...topo.links].sort((a, b) => order(a) - order(b));
+  const [limit, setLimit] = useState(8);
+  const links = all.slice(0, limit);
+  if (all.length === 0) return null;
+  return (
+    <section className="phone-links section" aria-label="关键链路">
+      <div className="section-head">
+        <h2 className="section-title">关键链路</h2>
+        <span className="muted">{all.length} 条</span>
+      </div>
+      <ul className="phone-link-rows">
+        {links.map((l) => {
+          const bad = issues.some((i) => i.link_id === l.id && i.severity === "error");
+          return (
+            <li key={l.id}>
+              <button type="button" className="phone-link" title={transportLabel[l.transport] ?? l.transport} onClick={() => onOpen(l.id)}>
+                <span className="phone-link-ends">
+                  {name(l.from)} <span className="muted">→</span> {name(l.to)}
+                </span>
+                <span className="phone-link-meta">
+                  {bad ? <StatusTag kind="failed">有错误</StatusTag> : !l.enabled ? <StatusTag kind="neutral">停用</StatusTag> : l.standby ? <StatusTag kind="unverified">待命</StatusTag> : <StatusTag kind="ok">启用</StatusTag>}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {all.length > limit ? (
+        <button type="button" className="ghost-btn data-cards-more" onClick={() => setLimit((n) => n + 8)}>
+          再显示 {Math.min(8, all.length - limit)} 条（共 {all.length} 条）
+        </button>
+      ) : null}
+    </section>
   );
 }

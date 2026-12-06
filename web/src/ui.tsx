@@ -21,7 +21,9 @@ import {
   Skeleton,
   Space,
   Table,
+  Form,
   Tooltip,
+  type TooltipProps,
   Typography,
   type FormInstance,
   type InputProps,
@@ -29,7 +31,9 @@ import {
   type TableColumnType,
   type TableProps,
 } from "antd";
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type HTMLAttributes, type Key, type ReactNode } from "react";
+import { DeployCapsule } from "./glass/DeployCapsule";
+import {
+  isValidElement, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type HTMLAttributes, type Key, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ApiError, isApiError } from "./api";
 import { href, useOptionalRouter, useOptionalStatus, useTopologyDoc, useUnsavedGuard } from "./state";
@@ -162,6 +166,7 @@ export function Page({
   const group = router ? tabGroupOf(router.route.page) : undefined;
   return (
     <div className="page" data-testid="page">
+      <PageHeader title={title} extra={extra} menu={menu} />
       {group && router ? (
         <nav className="page-tabs" aria-label={`${group.title}的标签`}>
           {group.tabs.map((t) => (
@@ -180,7 +185,6 @@ export function Page({
           ))}
         </nav>
       ) : null}
-      <PageHeader title={title} extra={extra} menu={menu} />
       {shellSlot ? null : <div ref={setOwn} hidden data-testid="page-help" />}
       <PageHelpContext.Provider value={ctx}>{children}</PageHelpContext.Provider>
     </div>
@@ -502,12 +506,13 @@ export function TimeText({ value, empty = "—" }: { value: string | null | unde
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return <span>{value}</span>;
   return (
-    <Tooltip title={formatAbsolute(d)}>
+    // The exact time on tap too (a phone checks a log time against an incident).
+    <Tip title={formatAbsolute(d)}>
       <span className="time-text">
         <ClockCircleOutlined style={{ marginRight: 4, opacity: 0.6 }} />
         {formatRelative(d)}
       </span>
-    </Tooltip>
+    </Tip>
   );
 }
 
@@ -611,6 +616,30 @@ export function SecretField({
  * `const confirm = useConfirmDanger(); confirm({title, consequence, okText, onOk})`.
  * onOk may return a promise; the dialog stays open (button loading) until it settles.
  */
+/**
+ * An edit drawer's close (×, the mask, Esc): with fields changed it asks
+ * before the typed values are dropped (取消 too).
+ */
+export function useGuardedClose(form: FormInstance, onClose: () => void, open = true) {
+  const { modal } = AntApp.useApp();
+  // Leaving the page (back, the dock, a link) with a changed field asks too: the drawer's input is not in
+  // the working copy yet, so the page's own guard does not see it. useWatch re-renders on every change.
+  Form.useWatch([], form);
+  useUnsavedGuard(open && form.isFieldsTouched(), "编辑中的内容还没保存，离开后会丢失。");
+  return useCallback(() => {
+    if (!form.isFieldsTouched()) return onClose();
+    modal.confirm({
+      title: "放弃没保存的修改？",
+      content: "这里填写的内容还没有保存，关闭后会丢失。",
+      okText: "放弃修改",
+      okButtonProps: { danger: true },
+      cancelText: "继续编辑",
+      autoFocusButton: "cancel",
+      onOk: onClose,
+    });
+  }, [form, onClose, modal]);
+}
+
 export function useConfirmDanger() {
   const { modal } = AntApp.useApp();
   return useCallback(
@@ -622,6 +651,8 @@ export function useConfirmDanger() {
         okText: o.okText ?? "确定",
         okButtonProps: { danger: o.danger ?? true },
         cancelText: "取消",
+        // A habitual Enter must not run a destructive action: focus starts on 取消.
+        autoFocusButton: (o.danger ?? true) ? "cancel" : "ok",
         onOk: async () => {
           await o.onOk();
         },
@@ -785,7 +816,28 @@ export function TopologyDocBar({ onDeploy, deploying }: { onDeploy?: () => void;
   const errors = doc.issues.filter((i) => i.severity === "error");
   const quiet = !doc.dirty;
   const validate = (
-    <Button size={quiet ? "small" : undefined} onClick={() => act.run(() => doc.validate(), "validate")} loading={act.busy === "validate"}>
+    <Button
+      size={quiet ? "small" : undefined}
+      onClick={() =>
+        act.run(async () => {
+          // Say the result where the button was pressed; with errors, go to their list.
+          const found = await doc.validate();
+          const n = found.filter((i) => i.severity === "error").length;
+          if (n === 0) message.success(found.length ? `校验通过，有 ${found.length} 个提示` : "校验通过");
+          else {
+            // The full list is on the topology page (rendered after this update); elsewhere point there.
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                const list = document.querySelector('[data-testid="topology-issues"]');
+                message.error(list ? `有 ${n} 个错误，已列在下方` : `有 ${n} 个错误，到「拓扑」页查看`);
+                list?.scrollIntoView({ behavior: "smooth", block: "center" });
+              }),
+            );
+          }
+        }, "validate")
+      }
+      loading={act.busy === "validate"}
+    >
       校验
     </Button>
   );
@@ -807,9 +859,7 @@ export function TopologyDocBar({ onDeploy, deploying }: { onDeploy?: () => void;
         <Space wrap>
           {validate}
           {onDeploy && pending ? (
-            <Button size="small" type="primary" disabled={doc.saving || deploying} loading={deploying} onClick={onDeploy}>
-              自动检测并部署
-            </Button>
+            <DeployCapsule label="自动部署" disabled={doc.saving} loading={deploying} onClick={onDeploy} />
           ) : null}
         </Space>
       ) : (
@@ -1050,11 +1100,11 @@ export function SplitStatus({
   return (
     <span className={`split-status split-${detail}`} data-status={kind} data-testid={testId}>
       {title || (detail === "hidden" && tail) ? (
-        <Tooltip title={title ?? label}>
+        <Tip title={title ?? label}>
           <span className="split-status-tag" tabIndex={detail === "hidden" ? 0 : undefined}>
             {tag}
           </span>
-        </Tooltip>
+        </Tip>
       ) : (
         tag
       )}
@@ -1256,6 +1306,7 @@ export function DataTable<T extends object>({
   pagination,
   expandable,
   stack = true,
+  cardCap = true,
   ...rest
 }: Omit<TableProps<T>, "columns" | "scroll"> & {
   columns: DataColumn<T>[];
@@ -1269,6 +1320,11 @@ export function DataTable<T extends object>({
    * matrix-like tables).
    */
   stack?: boolean;
+  /**
+   * A phone shows ten cards first and grows on request. False when the page
+   * pages the list itself (logs: one paging, so no record is skipped).
+   */
+  cardCap?: boolean;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const { cols, minWidth } = useMemo(() => prepareColumns(columns), [columns]);
@@ -1276,7 +1332,7 @@ export function DataTable<T extends object>({
   const phone = useMediaQuery(STACK_QUERY);
   const rows = (rest.dataSource ?? []).length;
   if (stack && phone) {
-    return <DataCards<T> columns={columns} prepared={cols} secondary={secondary} pageSize={pageSize} pagination={pagination} expandable={expandable} {...rest} />;
+    return <DataCards<T> columns={columns} prepared={cols} secondary={secondary} pageSize={pageSize} pagination={pagination} expandable={expandable} cardCap={cardCap} {...rest} />;
   }
   return (
     <div className="data-table-wrap" ref={wrap} data-overflow={hint.overflow ? "true" : "false"}>
@@ -1298,6 +1354,15 @@ export function DataTable<T extends object>({
 export const STACK_QUERY = `(max-width: ${BREAKPOINTS.tablet - 1}px)`;
 
 /** Whether a media query matches now; follows changes. False where matchMedia is missing. */
+/**
+ * Tooltip that a phone can open: hover with a mouse, a tap on a touch screen
+ * (no hover there; a reason must stay reachable). Same props as antd Tooltip.
+ */
+export function Tip(props: TooltipProps) {
+  const touch = useMediaQuery("(hover: none)");
+  return <Tooltip trigger={touch ? ["click"] : ["hover"]} {...props} />;
+}
+
 export function useMediaQuery(query: string): boolean {
   const get = () => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? !!window.matchMedia(query)?.matches : false);
   const [match, setMatch] = useState(get);
@@ -1332,6 +1397,11 @@ function titleText(t: unknown): ReactNode {
  * `secondary` / `expandable` go under a 「详情」 toggle. Same pagination,
  * row attributes (onRow, rowClassName) and expansion state as the table.
  */
+/** Cards at a time on a phone: a page (paged lists) or a step (lists without paging). */
+const CARD_STEP = 10;
+/** (For tests: cards per page / step on a phone.) */
+export const PHONE_CARDS = CARD_STEP;
+
 function DataCards<T extends object>({
   columns,
   prepared,
@@ -1346,11 +1416,13 @@ function DataCards<T extends object>({
   locale,
   loading,
   className,
+  cardCap = true,
   ...rest
 }: Omit<TableProps<T>, "columns" | "scroll"> & {
   columns: DataColumn<T>[];
   prepared: TableColumnType<T>[];
   secondary?: (record: T) => ReactNode;
+  cardCap?: boolean;
   pageSize: number;
 }) {
   const data = (dataSource ?? []) as readonly T[];
@@ -1358,10 +1430,13 @@ function DataCards<T extends object>({
   const [ownPage, setOwnPage] = useState(1);
   const [ownSize, setOwnSize] = useState(pg?.pageSize ?? pageSize);
   const [ownOpen, setOwnOpen] = useState<readonly Key[]>(expandable?.defaultExpandedRowKeys ?? []);
-  const size = pg?.pageSize ?? ownSize;
+  // Capped on a phone, unless the page controls its paging (its page numbers follow its own size).
+  const size = pg?.current !== undefined || !cardCap ? pg?.pageSize ?? ownSize : Math.min(pg?.pageSize ?? ownSize, CARD_STEP);
   const pages = Math.max(1, Math.ceil(data.length / size));
   const current = pg ? Math.min(Math.max(1, pg.current ?? ownPage), pages) : 1;
-  const shown = pg ? data.slice((current - 1) * size, current * size) : data;
+  // A list without paging grows in steps on a phone instead of all at once.
+  const [limit, setLimit] = useState(CARD_STEP);
+  const shown = pg ? data.slice((current - 1) * size, current * size) : cardCap ? data.slice(0, limit) : data;
   const open = expandable?.expandedRowKeys ?? ownOpen;
   const keyOf = (r: T, i: number): Key =>
     typeof rowKey === "function" ? (rowKey as (r: T, i?: number) => Key)(r, i) : ((r as Record<string, unknown>)[(rowKey as string) ?? "key"] as Key) ?? i;
@@ -1389,12 +1464,18 @@ function DataCards<T extends object>({
   const keyCols = cols.filter((c) => c.role === "key");
   const detailCols = cols.filter((c) => c.role === "detail");
   const expandRender = secondary ? (r: T) => <div className="row-secondary">{secondary(r)}</div> : expandable?.expandedRowRender;
-  const field = (c: (typeof cols)[number], r: T, i: number, j: number) => (
-    <div className="data-card-field" key={j}>
-      <dt>{titleText(c.def.title)}</dt>
-      <dd>{render(c.col, r, i)}</dd>
-    </div>
-  );
+  // A field with nothing in it ("—" or empty) is left out of the card.
+  const field = (c: (typeof cols)[number], r: T, i: number, j: number) => {
+    const v = render(c.col, r, i);
+    const dash = (x: unknown) => x === "—" || x === "" || (isValidElement(x) && (x.props as { children?: unknown }).children === "—");
+    if (v === null || v === undefined || dash(v)) return null;
+    return (
+      <div className="data-card-field" key={j}>
+        <dt>{titleText(c.def.title)}</dt>
+        <dd>{v}</dd>
+      </div>
+    );
+  };
   if (loading && data.length === 0) {
     return (
       <div className="data-table-wrap data-cards-wrap" data-stacked="true">
@@ -1432,7 +1513,7 @@ function DataCards<T extends object>({
                 {hasMore ? (
                   <>
                     <button type="button" className="data-card-toggle explain-toggle" aria-expanded={isOpen} aria-controls={moreId} onClick={() => toggle(r, k)}>
-                      {isOpen ? "收起详情" : "详情"}
+                      {isOpen ? "收起" : "更多信息"}
                     </button>
                     <div id={moreId} className="data-card-more" hidden={!isOpen}>
                       {isOpen ? (
@@ -1449,6 +1530,11 @@ function DataCards<T extends object>({
           })}
         </ul>
       )}
+      {!pg && cardCap && data.length > limit ? (
+        <button type="button" className="ghost-btn data-cards-more" onClick={() => setLimit((n) => n + CARD_STEP)}>
+          再显示 {Math.min(CARD_STEP, data.length - limit)} 条（共 {data.length} 条）
+        </button>
+      ) : null}
       {pg && !(pg.hideOnSinglePage && pages <= 1) ? (
         <Pagination
           className="data-cards-pagination"

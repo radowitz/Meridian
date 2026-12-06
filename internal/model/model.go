@@ -235,6 +235,11 @@ type Link struct {
 	// IngressV4. The relay's outer packets leave by its own default route;
 	// nothing else changes. False (the default) keeps the ingress dial.
 	DialEgress bool `json:"dial_egress,omitempty"`
+	// DialV6: the dialer reaches the listener at its EndpointV6 on the UDP
+	// leg (direct_wg, and the UDP leg of udp_wss_failover; the WSS leg keeps
+	// IPv4). For a listener whose IPv4 cannot be reached from outside while
+	// its IPv6 can. The dialer's outer IPv6 leaves by its own default route.
+	DialV6 bool `json:"dial_v6,omitempty"`
 
 	// FromV4 … ToULA override the slot's default tunnel addresses
 	// (validation refuses one that overlaps another link's subnet, manual
@@ -723,6 +728,12 @@ type ManagementChannel struct {
 	Port int `json:"port,omitempty"`
 	// ViaServerID (jump) is the relay's server.
 	ViaServerID string `json:"via_server_id,omitempty"`
+	// Fallback is the channel the panel tries when this one cannot be
+	// reached at all (unreachable or timed out before any SSH exchange):
+	// set by the operator, one level, to the same server (same pinned host
+	// key, same credential). A refused login or another host key never
+	// falls back.
+	Fallback *ManagementChannel `json:"fallback,omitempty"`
 }
 
 // ChannelMode is the effective mode of a possibly nil channel.
@@ -758,6 +769,9 @@ type ConnectionTest struct {
 	SafeToRetry bool `json:"safe_to_retry,omitempty"`
 	// Channel is the management channel the test used (direct when empty).
 	Channel string `json:"channel,omitempty"`
+	// Fallback: the test went over the fallback channel (the first one
+	// could not be reached).
+	Fallback bool `json:"fallback,omitempty"`
 	OS      string `json:"os,omitempty"`
 	Kernel  string `json:"kernel,omitempty"`
 	Arch    string `json:"arch,omitempty"`

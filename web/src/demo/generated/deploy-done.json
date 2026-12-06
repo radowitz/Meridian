@@ -966,7 +966,7 @@
        "server_name": "",
        "user": "root"
       },
-      "mesh_bound": "Mesh 部署（ae94165865db250f，状态 published）还在这个节点的主机上：先在 Mesh 部署卡片里撤回 Mesh（按部署时绑定的主机和 Cloudflare 账户），成功后再撤回节点",
+      "mesh_bound": "Mesh 部署（ae94165865db250f，已发布）还在这个节点的主机上：先在 Mesh 部署卡片里撤回 Mesh（按部署时绑定的主机和 Cloudflare 账户），成功后再撤回节点",
       "node_id": "ix",
       "node_name": "IX 专线（主枢纽）",
       "ok": true,
@@ -1013,7 +1013,7 @@
        "server_name": "",
        "user": "root"
       },
-      "mesh_bound": "Mesh 部署（ae94165865db250f，状态 published）还在这个节点的主机上：先在 Mesh 部署卡片里撤回 Mesh（按部署时绑定的主机和 Cloudflare 账户），成功后再撤回节点",
+      "mesh_bound": "Mesh 部署（ae94165865db250f，已发布）还在这个节点的主机上：先在 Mesh 部署卡片里撤回 Mesh（按部署时绑定的主机和 Cloudflare 账户），成功后再撤回节点",
       "node_id": "jp-a",
       "node_name": "日本东京 · 一个很长很长的出口名字用来测试换行",
       "ok": true,
@@ -1778,6 +1778,10 @@
     ],
     "pending": null,
     "pending_nodes": 0,
+    "previous": {
+     "created_at": "2026-01-01T00:00:00Z",
+     "version": 3
+    },
     "previous_available": true,
     "probe_available": true
    },

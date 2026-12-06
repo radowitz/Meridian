@@ -138,6 +138,11 @@ type UpstreamRelay struct {
 	SpeedAt      int64  `json:"speed_at,omitempty"`
 	BaselineKbps int64  `json:"baseline_kbps,omitempty"`
 	BaselineSrc  string `json:"baseline_src,omitempty"`
+	// The leg's outer address family ("v4", "v6"; empty: an older record),
+	// and for a dual leg (IPv4 first, IPv6 fallback) its last change.
+	Outer       string `json:"outer,omitempty"`
+	OuterSince  int64  `json:"outer_since,omitempty"`
+	OuterReason string `json:"outer_reason,omitempty"`
 }
 
 // UpstreamBackup is the backup line of a version 2 record.

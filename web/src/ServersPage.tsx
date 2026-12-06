@@ -2,8 +2,10 @@
 // the way from "added" to "ready": choose a credential → fetch the host key
 // fingerprint → confirm and pin exactly that value → connection test.
 
+import { useIslandFact } from "./island";
 import { HostMeshTag } from "./host_mesh";
-import { PlusOutlined, SafetyCertificateOutlined, WarningFilled } from "@ant-design/icons";
+import {
+  CloseOutlined, PlusOutlined, SafetyCertificateOutlined, WarningFilled } from "@ant-design/icons";
 import {
   Alert,
   App as AntApp,
@@ -56,7 +58,7 @@ import {
   RateLimitNote,
   retryAfterOf,
   useServerCooldown,
-  Note,
+  Note, useGuardedClose, LinkButton,
 } from "./ui";
 
 // ------------------------------------------------------------ vocabulary ---
@@ -95,37 +97,54 @@ interface FormValues {
   channel_address?: string;
   channel_port?: number | null;
   channel_via?: string;
+  fallback_mode: ChannelMode | "none";
+  fallback_address?: string;
+  fallback_port?: number | null;
+  fallback_via?: string;
 }
 
 /** The management channel in words, for lists and details. */
 export function channelText(s: ServerView, servers: ServerView[] = []): string {
+  const one = (ch: ManagementChannel | undefined) => {
+    if (!ch || ch.mode === "direct") return `直连 ${s.address}:${s.port}`;
+    const port = ch.port || s.port;
+    if (ch.mode === "tunnel") return `经隧道地址 ${ch.address}:${port}`;
+    const via = servers.find((x) => x.id === ch.via_server_id);
+    return `经 ${via?.name ?? ch.via_server_id} 跳转到 ${ch.address || s.address}:${port}`;
+  };
   const ch = s.channel;
-  if (!ch || ch.mode === "direct") return "直连";
-  const port = ch.port || s.port;
-  if (ch.mode === "tunnel") return `经隧道地址 ${ch.address}:${port}`;
-  const via = servers.find((x) => x.id === ch.via_server_id);
-  return `经 ${via?.name ?? ch.via_server_id} 跳转到 ${ch.address || s.address}:${port}`;
+  if (!ch) return "直连";
+  const first = ch.mode === "direct" ? "直连" : one(ch);
+  return ch.fallback ? `${first}；连不上时${one(ch.fallback)}` : first;
 }
 
-function channelOf(v: FormValues): ManagementChannel {
-  switch (v.channel_mode) {
+/** The server has a channel other than plain direct (or a fallback). */
+export function hasChannel(s: ServerView): boolean {
+  return !!s.channel && (s.channel.mode !== "direct" || !!s.channel.fallback);
+}
+
+function oneChannel(mode: ChannelMode, address?: string, port?: number | null, via?: string): ManagementChannel {
+  const addr = (address ?? "").trim();
+  switch (mode) {
     case "tunnel":
-      return { mode: "tunnel", address: (v.channel_address ?? "").trim(), ...(v.channel_port ? { port: v.channel_port } : {}) };
+      return { mode: "tunnel", address: addr, ...(port ? { port } : {}) };
     case "jump":
-      return {
-        mode: "jump",
-        via_server_id: v.channel_via ?? "",
-        ...((v.channel_address ?? "").trim() ? { address: (v.channel_address ?? "").trim() } : {}),
-        ...(v.channel_port ? { port: v.channel_port } : {}),
-      };
+      return { mode: "jump", via_server_id: via ?? "", ...(addr ? { address: addr } : {}), ...(port ? { port } : {}) };
     default:
       return { mode: "direct" };
   }
 }
 
+function channelOf(v: FormValues): ManagementChannel {
+  const ch = oneChannel(v.channel_mode, v.channel_address, v.channel_port, v.channel_via);
+  if (v.fallback_mode && v.fallback_mode !== "none") ch.fallback = oneChannel(v.fallback_mode, v.fallback_address, v.fallback_port, v.fallback_via);
+  return ch;
+}
+
 function sameChannel(a: ManagementChannel | undefined, b: ManagementChannel): boolean {
-  const norm = (c: ManagementChannel | undefined) =>
-    !c || c.mode === "direct" ? "direct" : JSON.stringify([c.mode, c.address ?? "", c.port ?? 0, c.via_server_id ?? ""]);
+  const one = (c: ManagementChannel | undefined) =>
+    !c || c.mode === "direct" ? ["direct"] : [c.mode, c.address ?? "", c.port ?? 0, c.via_server_id ?? ""];
+  const norm = (c: ManagementChannel | undefined) => JSON.stringify([one(c), c?.fallback ? one(c.fallback) : null]);
   return norm(a) === norm(b);
 }
 
@@ -156,9 +175,10 @@ function ServerFormDrawer({
   const channelMode: ChannelMode = Form.useWatch("channel_mode", form) ?? server?.channel?.mode ?? "direct";
   const channelAddress: string = Form.useWatch("channel_address", form) ?? "";
   const channelPort: number | null = Form.useWatch("channel_port", form) ?? null;
+  const fallbackMode: ChannelMode | "none" = Form.useWatch("fallback_mode", form) ?? server?.channel?.fallback?.mode ?? "none";
   // A jump goes through a server that is itself reached directly (one hop).
   const viaOptions = servers
-    .filter((x) => x.id !== server?.id && (!x.channel || x.channel.mode === "direct"))
+    .filter((x) => x.id !== server?.id && !x.channel)
     .map((x) => ({ value: x.id, label: `${x.name}${x.node ? `（${x.node.name || x.node.id}）` : ""}` }));
   const options = creds
     .filter((c) => c.kind === credKindFor(auth))
@@ -178,8 +198,12 @@ function ServerFormDrawer({
         channel_address: server.channel?.address,
         channel_port: server.channel?.port ?? null,
         channel_via: server.channel?.via_server_id,
+        fallback_mode: server.channel?.fallback?.mode ?? "none",
+        fallback_address: server.channel?.fallback?.address,
+        fallback_port: server.channel?.fallback?.port ?? null,
+        fallback_via: server.channel?.fallback?.via_server_id,
       }
-    : { name: "", address: "", port: 22, user: "root", auth: "key", tags: [], channel_mode: "direct" };
+    : { name: "", address: "", port: 22, user: "root", auth: "key", tags: [], channel_mode: "direct", fallback_mode: "none" };
 
   async function save() {
     let v: FormValues;
@@ -204,7 +228,7 @@ function ServerFormDrawer({
         credential_id: v.credential_id ?? "",
         tags: v.tags ?? [],
         notes: v.notes ?? "",
-        ...(v.channel_mode && v.channel_mode !== "direct" ? { channel: channelOf(v) } : {}),
+        ...((v.channel_mode && v.channel_mode !== "direct") || (v.fallback_mode && v.fallback_mode !== "none") ? { channel: channelOf(v) } : {}),
       };
       const res = await act.run(() => api.createServer(input), "save", onError);
       if (res) onSaved(res.server, true);
@@ -248,16 +272,17 @@ function ServerFormDrawer({
     }
   }
 
+  const guardedClose = useGuardedClose(form, onClose, open);
   return (
     <Drawer
       title={server ? `编辑 ${server.name}` : "添加服务器"}
       open={open}
-      onClose={onClose}
+      onClose={guardedClose}
       width={520}
       destroyOnHidden
       footer={
         <Space>
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={guardedClose}>取消</Button>
           <Button type="primary" loading={act.busy === "save"} onClick={() => void save()}>
             {server ? "保存" : "添加"}
           </Button>
@@ -321,7 +346,7 @@ function ServerFormDrawer({
         <Form.Item
           name="channel_mode"
           label="管理通道"
-          extra={<Note>{"面板怎样连到这台服务器的 SSH。只走你选的这一条：它不通时面板如实报告，不会自动改走直连或别的通道。每一跳都用面板保存的凭据和已固定的主机指纹，不转发密钥或 agent。经隧道地址还没有在真实主机上验证过。"}</Note>}
+          extra={<Note>{"面板怎样连到这台服务器的 SSH。它连不上时只改走下面设定的备用通道，不会自动改走直连或别的通道。每一跳都用面板保存的凭据和已固定的主机指纹，不转发密钥或 agent。"}</Note>}
         >
           <Radio.Group
             optionType="button"
@@ -338,7 +363,7 @@ function ServerFormDrawer({
             address={channelAddress}
             port={channelPort ?? undefined}
             onPick={(a) => {
-              form.setFieldValue("channel_address", a);
+              form.setFields([{ name: "channel_address", value: a, touched: true }]);
               void form.validateFields(["channel_address"]).catch(() => undefined);
             }}
           />
@@ -379,6 +404,41 @@ function ServerFormDrawer({
             </Space.Compact>
           </>
         ) : null}
+        <Form.Item
+          name="fallback_mode"
+          label="备用管理通道"
+          extra={<Note>{"上面的通道连不上（拨不通或超时）时改走这一条，连到的仍须是同一把已确认的主机指纹。登录被拒等其它失败不会改走备用通道。"}</Note>}
+        >
+          <Radio.Group
+            optionType="button"
+            options={[
+              { value: "none", label: "不设" },
+              { value: "direct", label: "直连" },
+              { value: "tunnel", label: "经隧道地址" },
+              { value: "jump", label: "经中继或枢纽跳转" },
+            ]}
+          />
+        </Form.Item>
+        {fallbackMode === "tunnel" || fallbackMode === "jump" ? (
+          <Space.Compact block>
+            {fallbackMode === "jump" ? (
+              <Form.Item name="fallback_via" label="经哪台中继或枢纽" style={{ flex: 1 }} rules={[{ required: true, message: "请选择跳板服务器" }]}>
+                <Select placeholder="选择中继或枢纽的服务器" options={viaOptions} aria-label="备用通道的中继服务器" />
+              </Form.Item>
+            ) : null}
+            <Form.Item
+              name="fallback_address"
+              label={fallbackMode === "tunnel" ? "隧道地址" : "中继看到的地址（可选）"}
+              style={{ flex: 1 }}
+              rules={fallbackMode === "tunnel" ? [{ required: true, message: "请填写隧道地址（IP）" }] : []}
+            >
+              <Input className="mono" placeholder="IP" aria-label="备用通道地址" />
+            </Form.Item>
+            <Form.Item name="fallback_port" label="端口" style={{ width: 120 }}>
+              <InputNumber min={1} max={65535} style={{ width: "100%" }} placeholder="同上" aria-label="备用通道端口" />
+            </Form.Item>
+          </Space.Compact>
+        ) : null}
         <Form.Item name="tags" label="标签">
           <Select mode="tags" tokenSeparators={[",", " "]} placeholder="例如 hk、出口" />
         </Form.Item>
@@ -392,7 +452,7 @@ function ServerFormDrawer({
         onClose={() => setNewCred(false)}
         onCreated={(c) => {
           onCredCreated(c);
-          form.setFieldValue("credential_id", c.id);
+          form.setFields([{ name: "credential_id", value: c.id, touched: true }]);
         }}
       />
       <RefusedDialog error={refused} title="这台服务器被部署固定，不能修改连接信息" onClose={() => setRefused(null)} />
@@ -717,7 +777,7 @@ function ServerFlow({
                         { key: "arch", label: "架构", children: lt.arch || "—" },
                         { key: "auth", label: "登录方式", children: lt.auth_method ? authLabel(lt.auth_method) : "—" },
                         { key: "ms", label: "耗时", children: `${lt.duration_ms} ms` },
-                        ...(lt.channel ? [{ key: "ch", label: "管理通道", children: lt.channel === "tunnel" ? "经隧道地址" : "经中继或枢纽跳转" }] : []),
+                        ...(lt.channel ? [{ key: "ch", label: "管理通道", children: `${{ direct: "直连", tunnel: "经隧道地址", jump: "经中继或枢纽跳转" }[lt.channel]}${lt.fallback ? "（主通道连不上，走的备用通道）" : ""}` }] : []),
                       ]}
                     />
                   ) : (
@@ -746,6 +806,14 @@ function ServerFlow({
                 ) : (
                   <Note inline>登录并运行一条固定的只读命令（读系统、内核和架构），不做任何修改。</Note>
                 )}
+                {lt?.ok && server.ready && !server.node ? (
+                  // The next step right where the test turned green (not back at the top of the details).
+                  <div style={{ marginTop: 8 }}>
+                    <LinkButton type="primary" size="small" to={`${href("topology")}?add=exit&server=${encodeURIComponent(server.id)}`}>
+                      作为新出口加入拓扑
+                    </LinkButton>
+                  </div>
+                ) : null}
                 <div style={{ marginTop: 8 }}>
                   <Button
                     type={stepTest === "process" ? "primary" : "default"}
@@ -785,7 +853,10 @@ function ServerDetail({
   onDelete,
   onCredCreated,
   fromDeploy,
+  inline,
 }: {
+  /** Beside the list (design B's split on a wide screen) instead of a drawer. */
+  inline?: boolean;
   server: ServerView | undefined;
   servers: ServerView[];
   creds: SSHCredentialView[];
@@ -797,6 +868,72 @@ function ServerDetail({
   fromDeploy?: boolean;
 }) {
   const r = server ? serverReadiness(server) : null;
+  const body = server ? (
+    <>
+      <Facts
+        items={[
+          ["ID", <Mono copy>{server.id}</Mono>],
+          ["连接", <Mono copy>{`${server.user}@${server.address}:${server.port}`}</Mono>],
+          ["管理通道", channelText(server, servers)],
+          [
+            "节点",
+            server.node ? (
+              <Link to={href("topology", server.node.id)}>{server.node.name || server.node.id}</Link>
+            ) : server.ready ? (
+              // The next step of "a new server becomes an exit": straight to the topology, bound to this server.
+              <Space size={8} wrap>
+                <Typography.Text type="secondary">拓扑里还没有节点使用它</Typography.Text>
+                <LinkButton size="small" to={`${href("topology")}?add=exit&server=${encodeURIComponent(server.id)}`}>作为新出口加入拓扑</LinkButton>
+              </Space>
+            ) : (
+              <Typography.Text type="secondary">拓扑里还没有节点使用它</Typography.Text>
+            ),
+          ],
+          ...(server.tags?.length ? ([["标签", <Space size={4} wrap>{server.tags.map((t) => <span className="muted" key={t}>{t}</span>)}</Space>]] as [string, ReactNode][]) : []),
+          ...(server.notes ? ([["备注", server.notes]] as [string, ReactNode][]) : []),
+        ]}
+      />
+      <Divider orientation="left" plain>
+        接入流程
+      </Divider>
+      <ServerFlow server={server} creds={creds} onChanged={onChanged} onEdit={onEdit} onCredCreated={onCredCreated} />
+      <Divider orientation="left" plain>
+        引用
+      </Divider>
+      <RefList refs={server.in_use_by} empty="没有节点或部署引用这台服务器" />
+    </>
+  ) : null;
+  const actions = server ? (
+    <Space>
+      <Button onClick={onEdit}>编辑</Button>
+      <Button danger onClick={onDelete}>
+        删除
+      </Button>
+    </Space>
+  ) : null;
+  if (inline) {
+    if (!server) return null;
+    return (
+      <aside className="server-detail-panel" aria-label={`${server.name} 的详情`} data-testid="server-detail-panel">
+        <div className="server-detail-head">
+          <div className="server-detail-title">
+            <span>{server.name}</span>
+            {r ? <StatusTag kind={r.kind}>{r.label}</StatusTag> : null}
+          </div>
+          <Space size={6}>
+            {actions}
+            <Button type="text" aria-label="关闭详情" icon={<CloseOutlined />} onClick={onClose} />
+          </Space>
+        </div>
+        <div className="server-detail-body">{body}</div>
+        {fromDeploy ? (
+          <div className="server-detail-foot">
+            <Link to={href("deploy")}>返回部署</Link>
+          </div>
+        ) : null}
+      </aside>
+    );
+  }
   return (
     <Drawer
       title={
@@ -813,41 +950,22 @@ function ServerDetail({
       onClose={onClose}
       width={680}
       footer={fromDeploy ? <Link to={href("deploy")}>返回部署</Link> : undefined}
-      extra={
-        server ? (
-          <Space>
-            <Button onClick={onEdit}>编辑</Button>
-            <Button danger onClick={onDelete}>
-              删除
-            </Button>
-          </Space>
-        ) : null
-      }
+      extra={actions}
     >
-      {server ? (
-        <>
-          <Facts
-            items={[
-              ["ID", <Mono copy>{server.id}</Mono>],
-              ["连接", <Mono copy>{`${server.user}@${server.address}:${server.port}`}</Mono>],
-              ["管理通道", server.channel && server.channel.mode !== "direct" ? <Space size={4} wrap><span>{channelText(server, servers)}</span><span className="muted">未经实机验证</span></Space> : "直连"],
-              ["节点", server.node ? <Link to={href("topology", server.node.id)}>{server.node.name || server.node.id}</Link> : <Typography.Text type="secondary">拓扑里还没有节点使用它</Typography.Text>],
-              ...(server.tags?.length ? ([["标签", <Space size={4} wrap>{server.tags.map((t) => <span className="muted" key={t}>{t}</span>)}</Space>]] as [string, ReactNode][]) : []),
-              ...(server.notes ? ([["备注", server.notes]] as [string, ReactNode][]) : []),
-            ]}
-          />
-          <Divider orientation="left" plain>
-            接入流程
-          </Divider>
-          <ServerFlow server={server} creds={creds} onChanged={onChanged} onEdit={onEdit} onCredCreated={onCredCreated} />
-          <Divider orientation="left" plain>
-            引用
-          </Divider>
-          <RefList refs={server.in_use_by} empty="没有节点或部署引用这台服务器" />
-        </>
-      ) : null}
+      {body}
     </Drawer>
   );
+}
+
+/** Whether the window is at least `px` wide (follows resizes). */
+function useWide(px: number): boolean {
+  const [wide, setWide] = useState(() => typeof window !== "undefined" && window.innerWidth >= px);
+  useEffect(() => {
+    const on = () => setWide(window.innerWidth >= px);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, [px]);
+  return wide;
 }
 
 // -------------------------------------------------------------- the page ---
@@ -865,6 +983,8 @@ export default function ServersPage() {
   const selectedId = route.params[0];
   const list = servers.data?.servers ?? [];
   const selected = list.find((s) => s.id === selectedId);
+  // Design B: a wide screen shows the selected server beside the list; narrower ones use the drawer.
+  const split = useWide(1200) && !!selected;
   // A link to an object this page has not loaded yet (created elsewhere): re-read once.
   const [reread, setReread] = useState<string | null>(null);
   useEffect(() => {
@@ -884,6 +1004,7 @@ export default function ServersPage() {
     const ready = list.filter((s) => s.ready).length;
     return { ready, attention: list.length - ready };
   }, [list]);
+  useIslandFact(servers.data ? `${summary.ready} 台就绪${summary.attention ? ` · ${summary.attention} 台待处理` : ""}` : null);
 
   const askDelete = (s: ServerView) =>
     confirm({
@@ -917,6 +1038,8 @@ export default function ServersPage() {
       }
     >
       {creds.error ? <ApiErrorAlert error={creds.error} onRetry={() => void creds.reload()} /> : null}
+      <div className={split ? "servers-split" : undefined}>
+      <div className="servers-list">
       <DataView
         state={servers}
         isEmpty={(d) => d.servers.length === 0}
@@ -949,7 +1072,8 @@ export default function ServersPage() {
             ) : null}
             <DataTable
               rowKey="id"
-              dataSource={d.servers}
+              // Machines that still need something come first (a phone shows the first ten cards).
+              dataSource={[...d.servers].sort((a, b) => Number(a.ready) - Number(b.ready))}
               pageSize={50}
               secondary={(s) => (
                 <Facts
@@ -992,7 +1116,7 @@ export default function ServersPage() {
                         <Mono>{s.host_key.fingerprint || s.host_key.seen_fingerprint || ""}</Mono>
                       </Space>,
                     ],
-                    ...(s.channel && s.channel.mode !== "direct" ? ([["管理通道", channelText(s, list)]] as FactItem[]) : []),
+                    ...(hasChannel(s) ? ([["管理通道", channelText(s, list)]] as FactItem[]) : []),
                   ]}
                 />
               )}
@@ -1049,13 +1173,29 @@ export default function ServersPage() {
           </>
         )}
       </DataView>
+      </div>
+      {split ? (
+        <ServerDetail
+          inline
+          fromDeploy={route.query.get("from") === "deploy"}
+          server={selected}
+          servers={servers.data?.servers ?? []}
+          creds={credList}
+          onClose={() => navigate(href("servers"))}
+          onChanged={upsert}
+          onEdit={() => selected && setForm({ open: true, server: selected })}
+          onDelete={() => selected && askDelete(selected)}
+          onCredCreated={addCred}
+        />
+      ) : null}
+      </div>
       {selectedId && servers.data && !selected && !servers.loading && reread === selectedId ? (
         <Alert type="warning" showIcon style={{ marginTop: 16 }} message={`没有 ID 为 ${selectedId} 的服务器，它可能已被删除。`} />
       ) : null}
 
       <ServerDetail
         fromDeploy={route.query.get("from") === "deploy"}
-        server={selected}
+        server={split ? undefined : selected}
         servers={servers.data?.servers ?? []}
         creds={credList}
         onClose={() => navigate(href("servers"))}

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"github.com/radowitz/meridian/internal/model"
@@ -153,7 +154,17 @@ func shareConfig(t model.Topology, p *sharePlan) pathquality.Config {
 	for _, r := range p.Relays {
 		rc := pathquality.RelayConfig{ID: r.Node.ID, Index: r.Index, Probe: r.Probe, Value: r.Value, Table: r.Table}
 		for _, l := range r.Legs {
-			leg := pathquality.Leg{Iface: l.Iface(), Mode: l.Mode}
+			leg := pathquality.Leg{Iface: l.Iface(), Mode: l.Mode, V6: l.OuterV6 && l.Mode == "udp" || l.WSSDialV6 && l.Mode == "wss"}
+			if l.DualV6 {
+				// IPv4 coming back is seen on the relay's IPv4 WSS listener
+				// (a TCP connect; the WSS leg itself dials IPv6 then).
+				lis := l.Listener()
+				port := lis.WSSListenPort
+				if port == 0 {
+					port = 443
+				}
+				rc.Dual = &pathquality.DualDial{Iface: l.Iface(), V4Probe: canonicalEndpoint(l.DialV4(), port)}
+			}
 			if speedTestOn(t, p) {
 				leg.Local, leg.Remote = l.WestV4, l.EastV4
 			}
@@ -305,13 +316,25 @@ func shareValues(p *sharePlan) []shareValue {
 // share_record (the status record written by the install and by the
 // shell fallback).
 func sharePrelude(p *sharePlan) string {
-	var names, legs, probes, tables, values []string
+	var names, legs, probes, tables, values, dual, dualPub, dualV4, dualV6, v6legs []string
 	for _, r := range p.Relays {
 		names = append(names, shQuote(r.Node.ID))
-		var ls []string
+		var ls, v6 []string
+		d, dp, d4, d6 := "", "", "", ""
 		for _, l := range r.Legs {
 			ls = append(ls, l.Iface())
+			if l.OuterV6 && l.Mode == "udp" || l.WSSDialV6 && l.Mode == "wss" {
+				v6 = append(v6, l.Iface())
+			}
+			if l.DualV6 {
+				lis := l.Listener()
+				// Written as WireGuard reports them (wg show), so the script's
+				// read-back compares equal however the topology spells them.
+				d, dp, d4, d6 = l.Iface(), pubkey(lis), canonicalEndpoint(l.DialV4(), l.WGPort), canonicalEndpoint(lis.EndpointV6, l.WGPort)
+			}
 		}
+		dual, dualPub, dualV4, dualV6 = append(dual, shQuote(d)), append(dualPub, shQuote(dp)), append(dualV4, shQuote(d4)), append(dualV6, shQuote(d6))
+		v6legs = append(v6legs, shQuote(strings.Join(v6, " ")))
 		legs = append(legs, shQuote(strings.Join(ls, " ")))
 		probes = append(probes, shQuote(r.Probe))
 		tables = append(tables, fmt.Sprint(r.Table))
@@ -325,6 +348,10 @@ func sharePrelude(p *sharePlan) string {
 	sb.WriteString("# relay sharing (compile.planShare); only share_apply changes the map and the relay tables at run time\n")
 	fmt.Fprintf(&sb, "SH_NAME=(%s)\nSH_LEGS=(%s)\nSH_PROBE=(%s)\nSH_TABLE=(%s)\nSH_VALUE=(%s)\n",
 		strings.Join(names, " "), strings.Join(legs, " "), strings.Join(probes, " "), strings.Join(tables, " "), strings.Join(values, " "))
+	// Dual legs (IPv4 first, IPv6 fallback): the only endpoints the failover
+	// script may give them (share_outer_apply); fixed-IPv6 legs.
+	fmt.Fprintf(&sb, "SH_DUAL=(%s)\nSH_DUAL_PUB=(%s)\nSH_DUAL_V4=(%s)\nSH_DUAL_V6=(%s)\nSH_V6LEGS=(%s)\n",
+		strings.Join(dual, " "), strings.Join(dualPub, " "), strings.Join(dualV4, " "), strings.Join(dualV6, " "), strings.Join(v6legs, " "))
 	fmt.Fprintf(&sb, "SH_BK_HUB=%s\nSH_BK_IFACE=%s\nSH_BK_PROBE=%s\nSH_BK_TABLE=%s\nSH_BK_VALUE=%s\n",
 		shQuote(bkHub), shQuote(bkIface), shQuote(bkProbe), shQuote(bkTable), shQuote(bkValue))
 	fmt.Fprintf(&sb, "SH_PRIMARY=%s\nSH_IN=%s\nSH_HASH4=%s\nSH_HASH6=%s\n", shQuote(p.Primary.ID), shQuote(p.In), shQuote(shareHash4), shQuote(shareHash6))
@@ -472,6 +499,17 @@ add rule inet meridian relay_redirect ct mark $v meta l4proto != tcp meta nfprot
   share_tables "${legs[@]}" || return $?
   share_designate "$desif"
 }
+# share_outer_of I LEG: the outer address family of relay I's LEG now (a
+# dual leg: what the kernel has; a fixed-IPv6 leg: v6; else v4).
+share_outer_of() {
+  local i="$1" leg="$2" ep
+  if [ -n "${SH_DUAL[$i]:-}" ] && [ "$leg" = "${SH_DUAL[$i]}" ]; then
+    ep=$(wg show "$leg" endpoints 2>/dev/null | awk 'NR == 1 {print $2}')
+    case "$ep" in "["*) echo v6 ;; *) echo v4 ;; esac
+    return 0
+  fi
+  case " ${SH_V6LEGS[$i]:-} " in *" $leg "*) echo v6 ;; *) echo v4 ;; esac
+}
 # share_record STATE CONTROLLER UP DESIGNATED SINCE SWITCHED ALERT: the
 # upstream record from the shell (the install, and the fallback when
 # path-step is unavailable); relay lines from SH_R_* (no measurements).
@@ -499,7 +537,7 @@ share_record() {
     echo "switched $sw"
     echo "designated $des"
     for ((i = 0; i < ${#SH_NAME[@]}; i++)); do
-      echo "relay ${SH_NAME[$i]} ${SH_R_LEG[$i]} ${SH_R_STATUS[$i]} ${SH_R_W[$i]} 0 ${SH_R_REASON[$i]} $since ${SH_R_GRADE[$i]} - - - - 0 0 0 0 0 0 - 0 - - - 0 ${SH_R_QOS[$i]:-$SH_QOS_DEF} ${SH_R_SPEED[$i]:--} ${SH_R_SPAT[$i]:-0} ${SH_R_BASE[$i]:-0} ${SH_R_BSRC[$i]:--}"
+      echo "relay ${SH_NAME[$i]} ${SH_R_LEG[$i]} ${SH_R_STATUS[$i]} ${SH_R_W[$i]} 0 ${SH_R_REASON[$i]} $since ${SH_R_GRADE[$i]} - - - - 0 0 0 0 0 0 - 0 - - - 0 ${SH_R_QOS[$i]:-$SH_QOS_DEF} ${SH_R_SPEED[$i]:--} ${SH_R_SPAT[$i]:-0} ${SH_R_BASE[$i]:-0} ${SH_R_BSRC[$i]:--} $(share_outer_of "$i" "${SH_R_LEG[$i]}") 0 -"
     done
     if [ -n "$SH_BK_IFACE" ]; then echo "backup $SH_BK_HUB $SH_BK_IFACE ${SH_BK_GRADE:-none} - - - - 0 0 0 0"; fi
     echo "end"
@@ -601,10 +639,41 @@ func renderGatewayFailoverShare(t model.Topology, p *sharePlan) string {
 const shareLoopShell = `share_alive() {
   ping -n -q -I "$1" -c 1 -W 2 "$2" >/dev/null 2>&1
 }
+# share_outer_ok I FAMILY: FAMILY is acceptable for relay I ("-" leaves
+# its legs as they are; v4 / v6 only for a relay with a dual leg).
+share_outer_ok() {
+  case "$2" in
+    -) return 0 ;;
+    v4|v6) [ -n "${SH_DUAL[$1]:-}" ] ;;
+    *) return 1 ;;
+  esac
+}
+# share_outer_ep I: the dual leg's endpoint in the kernel now.
+share_outer_ep() {
+  wg show "${SH_DUAL[$1]}" endpoints 2>/dev/null | awk 'NR == 1 {print $2}'
+}
+# share_outer_set I ENDPOINT: sets relay I's dual leg to ENDPOINT, which must
+# be one of its two compiled endpoints; 0 when the kernel has it after.
+share_outer_set() {
+  local i="$1" want="$2"
+  [ "$want" = "${SH_DUAL_V4[$i]}" ] || [ "$want" = "${SH_DUAL_V6[$i]}" ] || return 1
+  [ "$(share_outer_ep "$i")" != "$want" ] || return 0
+  timeout 10 wg set "${SH_DUAL[$i]}" peer "${SH_DUAL_PUB[$i]}" endpoint "$want" || return 1
+  [ "$(share_outer_ep "$i")" = "$want" ]
+}
+# share_outer_restore: puts the dual legs back to the endpoints in
+# SH_OUTER_PREV (one per relay, "" for a leg that was not touched).
+share_outer_restore() {
+  local i
+  for ((i = 0; i < ${#SH_NAME[@]}; i++)); do
+    [ -n "${SH_OUTER_PREV[$i]:-}" ] || continue
+    share_outer_set "$i" "${SH_OUTER_PREV[$i]}" || echo "meridian-failover: ${SH_NAME[$i]}: restoring ${SH_OUTER_PREV[$i]} failed" >&2
+  done
+}
 # share_decide TEXT: 0 applied (or unchanged), 1 refused (use the
 # fallback), 2 valid but not applied (logged; the previous state stays).
 share_decide() {
-  local text="$1" up="" des="" bk="" n=${#SH_NAME[@]} i=0 args=() f first=1
+  local text="$1" up="" des="" bk="" n=${#SH_NAME[@]} i=0 args=() outer=() f first=1
   while read -r -a f; do
     if [ "$first" = 1 ]; then
       [ "${f[*]:-}" = "meridian-pathq 1" ] || return 1
@@ -615,8 +684,11 @@ share_decide() {
       upstream) up="${f[1]:-}" ;;
       designated) des="${f[1]:-}" ;;
       relay)
-        [ "$i" -lt "$n" ] && [ "${f[1]:-}" = "${SH_NAME[$i]}" ] && [ "${#f[@]}" -eq 5 ] || return 1
+        # Five fields (no relay has a dual leg) or six (the last: -|v4|v6).
+        [ "$i" -lt "$n" ] && [ "${f[1]:-}" = "${SH_NAME[$i]}" ] && { [ "${#f[@]}" -eq 5 ] || [ "${#f[@]}" -eq 6 ]; } || return 1
+        share_outer_ok "$i" "${f[5]:--}" || return 1
         args+=("${f[2]}" "${f[3]}" "${f[4]}")
+        outer+=("${f[5]:--}")
         i=$((i + 1))
         ;;
       backup) bk="${f[1]:-}" ;;
@@ -625,7 +697,29 @@ share_decide() {
     esac
   done <<< "$text"
   [ "$first" = 0 ] && [ "$i" -eq "$n" ] && [ -n "$up" ] && [ -n "$des" ] && [ -n "$bk" ] || return 1
-  share_once "$up $des ${args[*]} $bk" "$up" "$des" "${args[@]}" "$bk" || return $?
+  # The dual legs' address family first (every line is checked above): outside
+  # the switch fence (a peer endpoint change touches neither routes nor the
+  # map). A failed set, or a switch that is then not applied, puts every
+  # changed leg back; nothing is published then.
+  local rc ep
+  SH_OUTER_PREV=()
+  for ((i = 0; i < n; i++)); do
+    SH_OUTER_PREV[$i]=""
+    case "${outer[$i]}" in v4) ep="${SH_DUAL_V4[$i]}" ;; v6) ep="${SH_DUAL_V6[$i]}" ;; *) continue ;; esac
+    SH_OUTER_PREV[$i]=$(share_outer_ep "$i")
+    if ! share_outer_set "$i" "$ep"; then
+      # This leg only: back to what it had; the rest of the decision is
+      # applied (the controller sees the kernel's family next pass).
+      echo "meridian-failover: ${SH_NAME[$i]}: the ${outer[$i]} endpoint could not be set; the leg keeps ${SH_OUTER_PREV[$i]:-its endpoint}" >&2
+      [ -z "${SH_OUTER_PREV[$i]}" ] || share_outer_set "$i" "${SH_OUTER_PREV[$i]}" || true
+      SH_OUTER_PREV[$i]=""
+      continue
+    fi
+    [ "${SH_OUTER_PREV[$i]}" = "$ep" ] || echo "meridian-failover: ${SH_NAME[$i]} ${SH_DUAL[$i]} outer ${outer[$i]} ($ep)"
+  done
+  share_once "$up $des ${args[*]} $bk" "$up" "$des" "${args[@]}" "$bk"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then share_outer_restore; return "$rc"; fi
   for ((i = 0; i < n; i++)); do
     SH_R_LEG[$i]="${args[$((3 * i))]}"
     SH_R_W[$i]="${args[$((3 * i + 1))]}"
@@ -1030,4 +1124,13 @@ func shareInstallFinish(p *sharePlan) string {
 	}
 	sb.WriteString(" 0\ntrap - ERR\n")
 	return sb.String()
+}
+
+// canonicalEndpoint is ip:port as WireGuard prints it ([v6]:port).
+func canonicalEndpoint(ip string, port int) string {
+	a, err := netip.ParseAddr(strings.TrimSpace(ip))
+	if err != nil {
+		return fmt.Sprintf("%s:%d", ip, port)
+	}
+	return netip.AddrPortFrom(a.Unmap(), uint16(port)).String()
 }

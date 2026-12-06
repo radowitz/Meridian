@@ -8,7 +8,7 @@
 // outcomes withdrawn / already_withdrawn / recovered are shown as done.
 
 import { DeleteOutlined, RollbackOutlined, StopOutlined, UndoOutlined } from "@ant-design/icons";
-import { Alert, App as AntApp, Button, Input, Modal, Popconfirm, Space, Tooltip, Typography } from "antd";
+import { Alert, App as AntApp, Button, Input, Modal, Popconfirm, Space, Typography } from "antd";
 import { useEffect, useState, type ReactNode } from "react";
 import * as api from "./api";
 import type { ApiError } from "./api";
@@ -38,7 +38,7 @@ import {
   TimeText,
   type MoreAction,
   type StatusKind,
-  Note,
+  Note, Tip,
 } from "./ui";
 
 // ------------------------------------------------------------- labels ---
@@ -461,9 +461,9 @@ export function DeploymentRecords({
                       节点已从拓扑删除
                     </StatusTag>
                   ) : d.current_server_id && d.current_server_id !== d.server_id ? (
-                    <Tooltip title="拓扑里这个节点现在指向另一台服务器；这条记录是之前那台服务器上的安装">
+                    <Tip title="拓扑里这个节点现在指向另一台服务器；这条记录是之前那台服务器上的安装">
                       <StatusTag kind="attention">节点已改用其他服务器</StatusTag>
-                    </Tooltip>
+                    </Tip>
                   ) : null}
                 </Space>
               ),

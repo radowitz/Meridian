@@ -51,6 +51,12 @@ type statusAgent struct {
 	Error      string `json:"error,omitempty"`
 }
 
+// statusPrevious is the snapshot a rollback restores.
+type statusPrevious struct {
+	Version   int64  `json:"version"`
+	CreatedAt string `json:"created_at,omitempty"`
+}
+
 type statusInstall struct {
 	State            string           `json:"state"`
 	InstalledVersion *int64           `json:"installed_version"`
@@ -88,6 +94,8 @@ type statusView struct {
 	// PreviousAvailable: a previous snapshot exists, so a rollback has
 	// something to go back to.
 	PreviousAvailable bool               `json:"previous_available"`
+	// Previous: what a rollback goes back to (absent when unknown).
+	Previous *statusPrevious `json:"previous,omitempty"`
 	Pending           *apply.PendingView `json:"pending"`
 	// Nodes is every managed node's install state; PendingNodes counts the
 	// rows with pending true.
@@ -132,6 +140,9 @@ func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.PreviousAvailable = ap.PreviousAvailable()
+	if ver, at, ok := ap.PreviousSnapshot(); ok {
+		v.Previous = &statusPrevious{Version: ver, CreatedAt: at}
+	}
 	var built *compile.Bundle
 	v.Install = s.installState(ap, inst, func() (*compile.Bundle, error) {
 		b, err := s.compileTopo(t)

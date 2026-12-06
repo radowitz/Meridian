@@ -79,6 +79,9 @@ export function HelpGuide({
     );
   };
   return (
+    <>
+    {/* A tap beside the guide closes it, like any sheet. */}
+    <div className="help-guide-scrim" aria-hidden="true" onClick={onClose} />
     <aside
       ref={panel}
       className="help-guide"
@@ -106,6 +109,7 @@ export function HelpGuide({
         )}
       </div>
     </aside>
+    </>
   );
 }
 

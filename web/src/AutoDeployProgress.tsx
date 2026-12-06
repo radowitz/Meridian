@@ -79,7 +79,7 @@ export function AutoDeployProgress({ onResume }: { onResume?: () => void }) {
   return <Alert className="auto-deploy-progress" showIcon
     type={value.phase === "running" ? "info" : value.phase === "stopped" ? "warning" : "success"}
     message={message}
-    closable={value.phase === "done"} onClose={dismiss}
+    closable={value.phase !== "running"} onClose={dismiss}
     description={<div role="status">
       {run?.steps.length ? <div>已完成 {done}/{run.steps.length}{current ? ` · ${current.node_name}` : ""}{value.phase === "running" ? ` · ${stage}` : ""}</div>
         : value.phase === "running" ? <div>{stage}</div> : null}

@@ -30,6 +30,14 @@ const relayFields = 25 // "relay" + 24 values (before the speed tests)
 // relayFieldsQoS: with the speed tests' QoS verdict (5 more values).
 const relayFieldsQoS = 30
 
+// relayFieldsOuter: with the leg's outer address family (3 more values).
+const relayFieldsOuter = 33
+
+var (
+	upOuter       = map[string]bool{"v4": true, "v6": true}
+	upOuterReason = map[string]bool{"v4_down": true, "v4_recovered": true, "v4_probe_failed": true, "v6_down": true, "kernel_drift": true, "v4_trying": true, "-": true}
+)
+
 var (
 	upQoS         = map[string]bool{"ok": true, "throttled": true, "unknown": true, "off": true}
 	upBaselineSrc = map[string]bool{"nominal": true, "p90": true, "-": true}
@@ -118,7 +126,7 @@ func parseUpstream2(lines []string) (UpstreamState, error) {
 			return st, fmt.Errorf("上游记录第 %d 行格式不对", len(head)+2+k)
 		}
 		switch {
-		case f[0] == "relay" && (len(f) == relayFields || len(f) == relayFieldsQoS) && st.Backup == nil:
+		case f[0] == "relay" && (len(f) == relayFields || len(f) == relayFieldsQoS || len(f) == relayFieldsOuter) && st.Backup == nil:
 			r, err := parseRelayLine(f)
 			if err != nil {
 				return st, err
@@ -279,13 +287,20 @@ func parseRelayLine(f []string) (UpstreamRelay, error) {
 		}
 	}
 	x.ProbeBytesToday = r.num()
-	if len(f) == relayFieldsQoS {
+	if len(f) >= relayFieldsQoS {
 		x.QoS = r.oneOf(upQoS)
 		x.SpeedKbps = r.opt()
 		x.SpeedAt = r.num()
 		x.BaselineKbps = r.num()
 		if v := r.oneOf(upBaselineSrc); v != "-" {
 			x.BaselineSrc = v
+		}
+	}
+	if len(f) == relayFieldsOuter {
+		x.Outer = r.oneOf(upOuter)
+		x.OuterSince = r.num()
+		if v := r.oneOf(upOuterReason); v != "-" {
+			x.OuterReason = v
 		}
 	}
 	if r.err == nil && x.Weight > 1000 {

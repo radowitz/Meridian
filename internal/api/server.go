@@ -677,6 +677,7 @@ const (
 	codeNothingToRollback      = "nothing_to_rollback"     // 409
 	codeRollbackModeRequired   = "rollback_mode_required"  // 409: installed host, neither install nor snapshot_only
 	codeGatewayKey             = "gateway_key_unavailable" // 409: the gateway private key cannot be resolved
+	codePreviousChanged        = "previous_changed"        // 409: the previous snapshot is not the one confirmed
 	codeHostStateMalformed     = "host_state_malformed"    // 500
 	codeApplyFailed            = "apply_failed"            // fallback
 	// codeAutoChanged: an automatic install found the compiled bundle no
@@ -871,6 +872,10 @@ type rollbackBody struct {
 	// SnapshotOnly explicitly asks for a data-dir-only swap on a host that
 	// has Meridian installed. Without it such a request is refused.
 	SnapshotOnly bool `json:"snapshot_only"`
+	// ExpectPrevious is the snapshot version the operator confirmed going
+	// back to; when set and the previous snapshot is another one (a
+	// rollback from another tab swapped them), the request is refused.
+	ExpectPrevious *int64 `json:"expect_previous,omitempty"`
 }
 
 func (s *Server) postRollback(w http.ResponseWriter, r *http.Request) {
@@ -888,6 +893,8 @@ func (s *Server) postRollback(w http.ResponseWriter, r *http.Request) {
 	}
 	ap := s.applier(body.Install)
 	ap.SnapshotOnly = body.SnapshotOnly
+	// Checked under the transaction lock (a concurrent rollback cannot slip in between).
+	ap.ExpectPrevious = body.ExpectPrevious
 	if body.Install {
 		_, key, err := s.resolveKey(localNodeID, provision.KeyReuse)
 		if err != nil {
@@ -938,6 +945,8 @@ func writeTxnErr(w http.ResponseWriter, err error, key string, fallback int, sec
 		writeCoded(w, http.StatusConflict, codeLegacyRefused, msg, nil)
 	case errors.Is(err, apply.ErrNoPrevious):
 		writeCoded(w, http.StatusConflict, codeNothingToRollback, msg, nil)
+	case errors.Is(err, apply.ErrPreviousChanged):
+		writeCoded(w, http.StatusConflict, codePreviousChanged, msg, nil)
 	case errors.Is(err, apply.ErrWithdrawnState):
 		writeCoded(w, http.StatusConflict, codeGatewayWithdrawn, msg, nil)
 	case errors.As(err, &te):

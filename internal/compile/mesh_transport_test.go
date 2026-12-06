@@ -90,7 +90,7 @@ var noMeshCompile = map[string]string{
 	"example_stored_allocations": "8b663a95b7b02c474cfb92000134aea48bdec0a24cc9420d581f55d44f470618",
 	"dual_hub":                   "e3017a4ca0ee1747475cbd9d93e7a581f1718ecdf7b71be11af5a39e415a0b5f",
 	"dual_hub_sniff":             "372b3c3c7b768aa5db391cdc9934567ae898d20bcb31b0d2be1d59c40171d051",
-	"shared_relays":              "1a70c63b78c88a75b018ce0dd284891e78983d7cfea70974824f027b4e9781c0", // R2: relay speed-test endpoint, QoS shell, config fields; T2 review-391aa50: protected switch transaction; QA: fallback counters, pending commit finish
+	"shared_relays":              "6b1e69b56a6de9062e6e04d85061fb201196aad8b00ec121e133336fcaab1bf7", // R2: relay speed-test endpoint, QoS shell, config fields; T2 review-391aa50: protected switch transaction; QA: fallback counters, pending commit finish; dial_v6 dual legs (shell arrays, outer apply, record columns)
 	"nested":                     "7d0a6740d5365f888b9725bd20ac2963e5e7cfcbac4a40e0d3b816090eabac1b",
 	"external":                   "86d27393e3f64c6d473e543f4a8babe2761a4aa2ca96dc24daeeb4f2c4d5e189",
 }
@@ -161,7 +161,7 @@ func TestNoMeshCompileUnchangedByMeshTransport(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		sum := sha256.Sum256([]byte(goldenDigest(withLegacyFailoverComments(withoutTrafficCounters(t, topo, withoutProbeDNSException(t, topo, withoutDNSHostsInclude(b)))))))
+		sum := sha256.Sum256([]byte(goldenDigest(withoutDialOutRebind(withLegacyFailoverComments(withoutTrafficCounters(t, topo, withoutProbeDNSException(t, topo, withoutDNSHostsInclude(b))))))))
 		if got := hex.EncodeToString(sum[:]); got != noMeshCompile[name] {
 			t.Errorf("%s: a topology without Mesh edges compiles differently than before the Mesh underlay (%s, pinned %s)", name, got, noMeshCompile[name])
 		}

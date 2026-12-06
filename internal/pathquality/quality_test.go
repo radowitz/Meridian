@@ -352,7 +352,7 @@ func TestParseConfigStrict(t *testing.T) {
 
 func TestParseDecisionRefuses(t *testing.T) {
 	c := testConfig(t, nil)
-	ok := "meridian-pathq 1\nupstream main\ndesignated access\nrelay access m02 500 0\nrelay access2 m03 500 0\nbackup 0\nend\n"
+	ok := "meridian-pathq 1\nupstream main\ndesignated access\nrelay access m02 500 0 -\nrelay access2 m03 500 0 -\nbackup 0\nend\n"
 	if _, err := ParseDecision(c, ok); err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +368,7 @@ func TestParseDecisionRefuses(t *testing.T) {
 			t.Errorf("accepted:\n%s", bad)
 		}
 	}
-	bk := "meridian-pathq 1\nupstream backup\ndesignated backup\nrelay access m02 0 1\nrelay access2 m03 0 1\nbackup 0\nend\n"
+	bk := "meridian-pathq 1\nupstream backup\ndesignated backup\nrelay access m02 0 1 -\nrelay access2 m03 0 1 -\nbackup 0\nend\n"
 	if _, err := ParseDecision(c, bk); err != nil {
 		t.Fatal(err)
 	}

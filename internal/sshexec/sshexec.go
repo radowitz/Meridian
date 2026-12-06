@@ -111,6 +111,9 @@ type Error struct {
 	SafeToRetry bool
 	// Hop is "relay" when the failure is on the relay of a jump channel.
 	Hop string
+	// reached: the server (or the relay) sent its SSH version line before
+	// the failure, so a login may have been under way.
+	reached bool
 }
 
 func (e *Error) Error() string { return e.Msg }
@@ -230,6 +233,8 @@ type Result struct {
 	Reused bool
 	// Channel is the management channel used (direct | tunnel | jump).
 	Channel string
+	// Fallback: Channel is the server's fallback channel.
+	Fallback bool
 	// Markers are the lines of the command's standard output that start
 	// with "MERIDIAN_", in order (at most maxMarkers). They are collected
 	// from stdout alone, line by line, so they are never split or glued by
@@ -334,6 +339,27 @@ func (c *Connector) DiscoverVia(ctx context.Context, serverID string, ch *model.
 		return Discovery{}, rateLimitedErr(sv.Name, p.desc, left)
 	}
 	raw, relay, err := c.openPath(ctx, p, sv.Name)
+	if err != nil && ch == nil && sv.Channel != nil && sv.Channel.Fallback != nil && fallbackable(err) {
+		// The stored first channel cannot be reached: its fallback, as for
+		// any other connection.
+		desc := channelDesc(sv, sv.Channel.Fallback)
+		fb, ferr := c.pathOf(fallbackServer(sv))
+		if ferr == nil {
+			if left := c.Pool.cooling(fb.cool); left > 0 {
+				ferr = rateLimitedErr(sv.Name, fb.desc, left)
+			}
+		}
+		if ferr == nil {
+			var raw2 net.Conn
+			var relay2 *session
+			if raw2, relay2, ferr = c.openPath(ctx, fb, sv.Name); ferr == nil {
+				raw, relay, err, p, ep = raw2, relay2, nil, fb, fb.cool
+			}
+		}
+		if ferr != nil {
+			err = bothDown(err, desc, ferr)
+		}
+	}
 	if err != nil {
 		return Discovery{}, err
 	}
@@ -444,6 +470,14 @@ type resolved struct {
 	meta   credentials.SSHCredential
 	key    poolKey
 	path   path
+	// fallback is the operator's fallback channel, resolved as a target of
+	// its own (its own pool key: a session over it is never filed under the
+	// first channel). nil: none, or fbErr says why it cannot be used.
+	fallback *resolved
+	fbDesc   string
+	fbErr    error
+	// isFallback: this is the fallback of another resolved target.
+	isFallback bool
 }
 
 // connect checks the target, dials, verifies the host key against the
@@ -454,7 +488,31 @@ func (c *Connector) connect(ctx context.Context, t Target) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.handshake(ctx, r)
+	s, _, err := c.handshakeAny(ctx, r)
+	return s, err
+}
+
+// handshakeAny is handshake over the first channel, then, when that one
+// could not be reached at all, over the fallback. It returns the resolved
+// target the session was made over (its pool key and channel).
+func (c *Connector) handshakeAny(ctx context.Context, r resolved) (*session, resolved, error) {
+	s, err := c.handshake(ctx, r)
+	if err == nil || !fallbackable(err) || (r.fallback == nil && r.fbErr == nil) {
+		return s, r, err
+	}
+	if r.fallback == nil {
+		return nil, r, bothDown(err, r.fbDesc, r.fbErr)
+	}
+	s, ferr := c.handshake(ctx, *r.fallback)
+	if ferr != nil {
+		if !fallbackable(ferr) {
+			// The fallback got further (refused, rate limited): the
+			// result speaks for it.
+			return nil, *r.fallback, bothDown(err, r.fbDesc, ferr)
+		}
+		return nil, r, bothDown(err, r.fbDesc, ferr)
+	}
+	return s, *r.fallback, nil
 }
 
 // resolve performs every check that needs no network: the server exists,
@@ -516,15 +574,27 @@ func (c *Connector) resolve(t Target) (resolved, error) {
 	if err != nil {
 		return resolved{}, err
 	}
-	k := poolKey{ServerID: sv.ID, Address: sv.Address, Port: sv.Port, User: sv.User,
-		Fingerprint: sv.HostKey.Fingerprint, KeyType: sv.HostKey.KeyType, PinnedAt: sv.HostKey.PinnedAt, CredentialID: credID, CredentialGn: gen,
-		Channel: p.mode, Dial: p.dial, Cool: p.cool}
-	if p.via != nil {
-		vk := p.via.key
-		k.ViaID, k.ViaCred, k.ViaCool = vk.ServerID, vk.CredentialID, vk.Cool
-		k.ViaKey = fmt.Sprintf("%+v", vk)
+	keyOf := func(p path) poolKey {
+		k := poolKey{ServerID: sv.ID, Address: sv.Address, Port: sv.Port, User: sv.User,
+			Fingerprint: sv.HostKey.Fingerprint, KeyType: sv.HostKey.KeyType, PinnedAt: sv.HostKey.PinnedAt, CredentialID: credID, CredentialGn: gen,
+			Channel: p.mode, Dial: p.dial, Cool: p.cool}
+		if p.via != nil {
+			vk := p.via.key
+			k.ViaID, k.ViaCred, k.ViaCool = vk.ServerID, vk.CredentialID, vk.Cool
+			k.ViaKey = fmt.Sprintf("%+v", vk)
+		}
+		return k
 	}
-	return resolved{t: t, sv: sv, credID: credID, meta: meta, key: k, path: p}, nil
+	r := resolved{t: t, sv: sv, credID: credID, meta: meta, key: keyOf(p), path: p}
+	if t.Channel == nil && sv.Channel != nil && sv.Channel.Fallback != nil {
+		r.fbDesc = channelDesc(sv, sv.Channel.Fallback)
+		if fp, ferr := c.pathOf(fallbackServer(sv)); ferr != nil {
+			r.fbErr = ferr
+		} else {
+			r.fallback = &resolved{t: t, sv: sv, credID: credID, meta: meta, key: keyOf(fp), path: fp, isFallback: true}
+		}
+	}
+	return r, nil
 }
 
 // handshake dials the resolved target and authenticates.
@@ -668,7 +738,8 @@ func (c *Connector) handshake(ctx context.Context, r resolved) (*session, error)
 		HostKeyAlgorithms: hostKeyAlgos(pinnedType),
 		Timeout:           c.handshakeTimeout(),
 	}
-	raw, relay, err := c.openPath(ctx, r.path, sv.Name)
+	p := r.path
+	raw, relay, err := c.openPath(ctx, p, sv.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -677,7 +748,7 @@ func (c *Connector) handshake(ctx context.Context, r resolved) (*session, error)
 	// A forwarded connection (jump) has no deadlines: the watchdog closes
 	// any connection whose handshake outlives the timeout.
 	wd := newWatchdog(c.handshakeTimeout(), conn)
-	sc, chans, reqs, err := ssh.NewClientConn(conn, r.path.dial, cfg)
+	sc, chans, reqs, err := ssh.NewClientConn(conn, p.dial, cfg)
 	wd.stop()
 	if err != nil {
 		conn.collect(collectWait)
@@ -691,7 +762,7 @@ func (c *Connector) handshake(ctx context.Context, r resolved) (*session, error)
 			// Refused before the version exchange: no key was seen, no
 			// credential was read or sent.
 			c.Pool.rateLimited(ep)
-			return nil, rateLimitedErr(sv.Name, r.path.desc, c.Pool.cooldown())
+			return nil, rateLimitedErr(sv.Name, p.desc, c.Pool.cooldown())
 		case authErr != nil:
 			return nil, notExecuted(errf(CodeAuthFailed, "%s", credentials.Scrub(authErr.Error(), s.secrets...)), false)
 		case errors.Is(err, errProbeOnly) || strings.Contains(err.Error(), "unable to authenticate"):
@@ -711,11 +782,15 @@ func (c *Connector) handshake(ctx context.Context, r resolved) (*session, error)
 			e.Offered = append([]string{own}, others...)
 			return nil, notExecuted(e, false)
 		case wd.fired() || isTimeout(err):
-			return nil, timeoutErr(sv.Name, sawSSH, r.path.note())
+			return nil, timeoutErr(sv.Name, sawSSH, p.note())
 		case !sawSSH && pre == "" && closedEarly(err):
-			return nil, closedBeforeBannerErr(sv.Name, r.path.note())
+			return nil, closedBeforeBannerErr(sv.Name, p.note())
 		default:
-			return nil, notExecuted(errf(CodeUnreachable, "%s 的 SSH 握手失败：%s%s%s", sv.Name, credentials.Scrub(err.Error(), s.secrets...), preBannerNote(credentials.Scrub(pre, s.secrets...), sawSSH), r.path.note()), false)
+			e := notExecuted(errf(CodeUnreachable, "%s 的 SSH 握手失败：%s%s%s", sv.Name, credentials.Scrub(err.Error(), s.secrets...), preBannerNote(credentials.Scrub(pre, s.secrets...), sawSSH), p.note()), false)
+			// Something answered (a version line, or other bytes: not an
+			// unreachable channel but a wrong one).
+			e.reached = sawSSH || pre != ""
+			return nil, e
 		}
 	}
 	conn.stop()
@@ -874,17 +949,24 @@ func (c *Connector) runOn(ctx context.Context, t Target, command string, stdin i
 	var s *session
 	reused := false
 	if c.Pool != nil && t.Channel == nil {
+		keys := []poolKey{r.key}
+		if r.fallback != nil {
+			keys = append(keys, r.fallback.key)
+		}
 		if fresh {
 			// A fresh login was asked for: the idle one of this identity
 			// would only be a second connection to the same host.
-			c.Pool.drop(func(k poolKey) bool { return k == r.key })
-		} else if s = c.Pool.take(r.key); s != nil {
-			reused = true
+			c.Pool.drop(func(k poolKey) bool { return k == keys[0] || len(keys) > 1 && k == keys[1] })
+		} else if got, at := c.Pool.takeAny(keys...); got != nil {
+			s, reused = got, true
+			if at == 1 {
+				r = *r.fallback
+			}
 		}
 	}
 	if s == nil {
-		if s, err = c.handshake(ctx, r); err != nil {
-			return Result{ServerID: t.ServerID, Channel: r.path.mode}, err
+		if s, r, err = c.handshakeAny(ctx, r); err != nil {
+			return Result{ServerID: t.ServerID, Channel: r.path.mode, Fallback: r.isFallback}, err
 		}
 	}
 	defer func() {
@@ -894,7 +976,7 @@ func (c *Connector) runOn(ctx context.Context, t Target, command string, stdin i
 		}
 		s.close()
 	}()
-	res = Result{AuthMethod: s.method, Fingerprint: s.fp, ServerID: t.ServerID, CredentialID: s.credID, Reused: reused, Channel: r.path.mode}
+	res = Result{AuthMethod: s.method, Fingerprint: s.fp, ServerID: t.ServerID, CredentialID: s.credID, Reused: reused, Channel: r.path.mode, Fallback: r.isFallback}
 	sess, err := s.client.NewSession()
 	if err != nil {
 		// No channel, nothing started.
@@ -1035,9 +1117,10 @@ func (c *Connector) TestVia(ctx context.Context, serverID string, ch *model.Mana
 	// the connection then stays in the pool for the next step.
 	res, err := c.runOn(ctx, Target{ServerID: serverID, Channel: ch}, TestCommand, nil, true, nil)
 	ct := model.ConnectionTest{AuthMethod: res.AuthMethod, DurationMS: time.Since(start).Milliseconds()}
-	if res.Channel != model.ChannelDirect {
+	if res.Channel != model.ChannelDirect || res.Fallback {
 		ct.Channel = res.Channel
 	}
+	ct.Fallback = res.Fallback
 	if err != nil {
 		switch CodeOf(err) {
 		case CodeNotFound, CodeUntrusted, CodeNoCredential:

@@ -69,6 +69,13 @@ type sharingRelay struct {
 	// Speed is the speed tests' QoS verdict and the last valid test (nil:
 	// the gateway's record predates the speed tests).
 	Speed *speedResult `json:"speed,omitempty"`
+	// Outer is the address family the relay's leg in use dials ("v4", "v6";
+	// empty: an older record). A dual leg (link dial_v6: IPv4 first, IPv6
+	// fallback) also says since when and why (OuterReason: v4_down,
+	// v4_recovered, v4_probe_failed, v6_down, kernel_drift).
+	Outer       string     `json:"outer,omitempty"`
+	OuterSince  *time.Time `json:"outer_since,omitempty"`
+	OuterReason string     `json:"outer_reason,omitempty"`
 }
 
 // speedResult is one relay's download speed test as the gateway recorded it.
@@ -294,6 +301,11 @@ func sharingFromRecord(t model.Topology, rec *hostexec.UpstreamState, fresh bool
 		}
 		if r.QoS != "" {
 			sr.Speed = speedFromRecord(sharingSettings(t), r, rec.Beat)
+		}
+		sr.Outer, sr.OuterReason = r.Outer, r.OuterReason
+		if r.OuterSince > 0 {
+			at := time.Unix(r.OuterSince, 0).UTC()
+			sr.OuterSince = &at
 		}
 		v.Relays = append(v.Relays, sr)
 	}

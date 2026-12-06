@@ -19,7 +19,7 @@ import {
   CloudUploadOutlined,
 } from "@ant-design/icons";
 import { Alert, App as AntApp, Button, Space, Tag, Tooltip, Typography } from "antd";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { forwardRef, useEffect, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { ApiError } from "./api";
 import * as api from "./api";
 import { href, useOptionalRouter, useOptionalStatus, useRouter, useStatus } from "./state";
@@ -56,25 +56,31 @@ export const STATUS: Record<StatusKind, { label: string; color: string; icon: Re
 /** States that get a coloured tag: something failed, needs attention or a human sign-off. */
 export const PROBLEM: ReadonlySet<StatusKind> = new Set<StatusKind>(["attention", "failed", "signoff"]);
 
-/** `<StatusTag kind="unverified">数据面未验证</StatusTag>`; children override the label, never the colour. */
-export function StatusTag({ kind, children, title, "data-testid": testId }: { kind: StatusKind; children?: ReactNode; title?: ReactNode; "data-testid"?: string }) {
-  const s = STATUS[kind];
-  // Only problems are coloured; healthy and neutral states are plain muted text.
-  if (!PROBLEM.has(kind)) {
-    const text = (
-      <span className={`status-text status-${kind}`} data-status={kind} data-testid={testId} tabIndex={title ? 0 : undefined}>
+/**
+ * `<StatusTag kind="unverified">数据面未验证</StatusTag>`; children override the label, never the colour.
+ * Forwards its ref and the pointer / focus handlers, so a wrapping tooltip (Tip) can open it.
+ */
+export const StatusTag = forwardRef<HTMLElement, { kind: StatusKind; children?: ReactNode; title?: ReactNode; "data-testid"?: string } & Omit<HTMLAttributes<HTMLElement>, "title" | "children">>(
+  function StatusTag({ kind, children, title, "data-testid": testId, ...rest }, ref) {
+    const s = STATUS[kind];
+    // Only problems are coloured; healthy and neutral states are plain muted text.
+    if (!PROBLEM.has(kind)) {
+      const text = (
+        <span {...rest} ref={ref} className={`status-text status-${kind}`} data-status={kind} data-testid={testId} tabIndex={title ? 0 : rest.tabIndex}>
+          {children ?? s.label}
+        </span>
+      );
+      // Tap as well as hover: a phone has no hover, and the reason must stay reachable.
+      return title ? <Tooltip title={title} trigger={["hover", "click"]}>{text}</Tooltip> : text;
+    }
+    const tag = (
+      <Tag {...rest} ref={ref} color={s.color} icon={s.icon} className={`status-tag status-${kind}`} data-status={kind} data-testid={testId}>
         {children ?? s.label}
-      </span>
+      </Tag>
     );
-    return title ? <Tooltip title={title}>{text}</Tooltip> : text;
-  }
-  const tag = (
-    <Tag color={s.color} icon={s.icon} className={`status-tag status-${kind}`} data-status={kind} data-testid={testId}>
-      {children ?? s.label}
-    </Tag>
-  );
-  return title ? <Tooltip title={title}>{tag}</Tooltip> : tag;
-}
+    return title ? <Tooltip title={title} trigger={["hover", "click"]}>{tag}</Tooltip> : tag;
+  },
+);
 
 // =================================================================== errors ===
 
@@ -686,7 +692,23 @@ export function CopyButton({ text, label = "复制" }: { text: string; label?: s
 export function PendingInstallIndicator({ compact }: { compact?: boolean }) {
   const { install, status } = useStatus();
   const { navigate } = useRouter();
-  if (install.kind === "loading" || install.kind === "in_sync") return null;
+  if (install.kind === "loading") return null;
+  if (install.kind === "in_sync") {
+    // The gateway is current, but remote nodes may still wait for their copy.
+    const nodes = status?.pending_nodes ?? 0;
+    if (nodes <= 0) return null;
+    const to = `${href("deploy")}?section=remote`;
+    return (
+      <Space size={6} className="pending-install" data-testid="pending-install">
+        <StatusTag kind="pending" title="网关已是最新；这些远端节点还没确认装上当前配置（含只需核对的）。在「部署」页处理。">
+          {compact ? `${nodes} 待部署` : `${nodes} 个节点待部署`}
+        </StatusTag>
+        <Button size="small" type="primary" ghost onClick={() => navigate(to)}>
+          {compact ? "部署" : "去部署"}
+        </Button>
+      </Space>
+    );
+  }
   if (install.kind === "error") {
     return (
       <Space size={6} className="pending-install" data-testid="pending-install">

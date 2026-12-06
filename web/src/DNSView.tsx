@@ -16,10 +16,10 @@
 import "./layout_b.css";
 import { DNSLocal } from "./DNSLocal";
 import { Alert, App as AntApp, Button, Input, InputNumber, Radio, Select, Space, Typography } from "antd";
-import { useEffect, useRef, useState, type HTMLAttributes } from "react";
+import { useEffect, useRef, useState, type HTMLAttributes, useCallback } from "react";
 import * as api from "./api";
 import type { ApiError } from "./api";
-import { href, useUnsavedGuard } from "./state";
+import { href, useOptionalStatus, useUnsavedGuard } from "./state";
 import type { DNSAccountView, DNSCheckResult, DNSConfigState, DNSExitRow, DNSPathRow, DNSResolverStatus, DNSView, ExitDNSUpstream } from "./types";
 import {
   ApiErrorAlert,
@@ -41,7 +41,7 @@ import {
   type FactItem,
   type StatusKind,
   Note,
-  useConfirmDanger,
+  useConfirmDanger, STACK_QUERY,
 } from "./ui";
 
 export const TRANSPORT: Record<string, string> = { plain: "明文", dot: "DoT", doh: "DoH", tunnel: "隧道内明文" };
@@ -269,12 +269,28 @@ function UpstreamFields({
   const [value, setValue] = useState("");
   // The typed text is kept as typed (a trailing separator is not eaten); the addresses are parsed from it.
   const [addrText, setAddrText] = useState((u.addresses ?? []).join(", "));
+  // Checked as typed (not after a save round trip): at most two IP addresses.
+  const addrs = addrText.split(/[,\s]+/).filter(Boolean);
+  // IPv4 by its four numbers; IPv6 (including ::ffff:1.2.3.4) by the browser's own URL parser.
+  const isIP = (x: string) => {
+    // As the server parses them: no leading zeros in IPv4, IPv6 only hex digits, colons and an embedded IPv4.
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(x)) return x.split(".").every((p) => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) <= 255);
+    if (!x.includes(":") || !/^[0-9a-fA-F:.]+$/.test(x)) return false;
+    try {
+      new URL(`http://[${x}]/`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const badAddr = addrs.length > 2 ? "最多两个地址" : addrs.filter((x) => !isIP(x)).length ? `不是 IP 地址：${addrs.filter((x) => !isIP(x)).join("、")}` : "";
   return (
     <>
       <Help title="上游填写方法"><UpstreamHelp proto={proto} masked={masked} /></Help>
       <Input
         aria-label="上游地址"
         addonBefore="地址"
+        status={badAddr ? "error" : undefined}
         placeholder="上游 IP 地址，最多两个，用逗号分隔（出口直接连接，不先解析名字）"
         value={addrText}
         onChange={(e) => {
@@ -282,6 +298,7 @@ function UpstreamFields({
           setU({ ...u, addresses: e.target.value.split(/[,\s]+/).filter(Boolean) });
         }}
       />
+      {badAddr ? <Typography.Text type="danger" style={{ fontSize: 12 }} data-testid="dns-upstream-addr-error">{badAddr}</Typography.Text> : null}
       <Input
         aria-label="TLS 主机名"
         addonBefore="主机名"
@@ -501,6 +518,7 @@ function ExitEditor({
   reloadAccounts,
   onSaved,
   onClose,
+  onDirty,
 }: {
   exit: DNSExitRow;
   view: DNSView;
@@ -508,6 +526,8 @@ function ExitEditor({
   reloadAccounts: () => void;
   onSaved: (r: SavedUpstream) => void;
   onClose: () => void;
+  /** The page asks before closing or switching away from an editor with unsaved changes. */
+  onDirty?: (dirty: boolean) => void;
 }) {
   const { message } = AntApp.useApp();
   const act = useAction();
@@ -518,9 +538,23 @@ function ExitEditor({
   const [proto, setProto] = useState<Proto>((start?.protocol as Proto) ?? "dot");
   const [u, setU] = useState<ExitDNSUpstream>(start ?? EMPTY);
   const name = exit.name || exit.id;
-  const body = (): ExitDNSUpstream | null => (mode === "inherit" ? null : mode === "builtin" ? { protocol: "builtin" } : upstreamBody(proto, u));
+  // Opened below a long list (a phone): bring it into view, below the top bar.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (window.matchMedia?.(STACK_QUERY).matches) box.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, []);
+  const bodyOf = (m: ExitMode, p: Proto, uu: ExitDNSUpstream): ExitDNSUpstream | null => (m === "inherit" ? null : m === "builtin" ? { protocol: "builtin" } : upstreamBody(p, uu));
+  const body = () => bodyOf(mode, proto, u);
+  // Changed and not saved: what a save would send differs from what is stored (hidden fields do not count).
+  const [saved, setSaved] = useState(() => JSON.stringify(bodyOf(modeOf(exit), (start?.protocol as Proto) ?? "dot", start ?? EMPTY)));
+  const dirty = JSON.stringify(body()) !== saved;
+  useUnsavedGuard(dirty, `出口 ${name} 的解析上游有未保存的修改，离开后会丢失。`);
+  useEffect(() => {
+    onDirty?.(dirty);
+    return () => onDirty?.(false);
+  }, [dirty, onDirty]);
   return (
-    <div className="dns-exit-editor" data-testid={`dns-exit-editor-${exit.id}`} style={{ border: "1px solid var(--m-border)", borderRadius: 8, padding: 12, marginTop: 12, maxWidth: "100%" }}>
+    <div ref={box} className="dns-exit-editor" data-testid={`dns-exit-editor-${exit.id}`} style={{ border: "1px solid var(--m-border)", borderRadius: 8, padding: 12, marginTop: 12, maxWidth: "100%" }}>
       <Space direction="vertical" style={{ width: "100%" }}>
         <Typography.Text strong>{`出口 ${name} 的解析上游`}</Typography.Text>
         <Radio.Group aria-label={`出口 ${name} 的解析上游来源`} value={mode} onChange={(e) => setMode(e.target.value as ExitMode)}>
@@ -559,6 +593,7 @@ function ExitEditor({
               act.run(async () => {
                 const r = await api.putDNSUpstream({ exits: { [exit.id]: body() } });
                 message.success(r.note);
+                setSaved(JSON.stringify(body()));
                 onSaved({ changed: r.changed_exits ?? [], note: r.note });
               }, "save")
             }
@@ -694,12 +729,15 @@ function ExitTable({
             <Button
               size="small"
               disabled={!v.check_available || !r.exit.checkable}
-              title={!v.check_available ? "面板现在没有宿主代理，不能检查" : !r.exit.checkable ? "没有隧道解析器" : undefined}
               loading={act.busy === `check:${r.id}`}
               onClick={() => act.run(async () => (await api.postDNSCheck(r.id), void reload()), `check:${r.id}`)}
             >
               解析检查
             </Button>
+            {/* A disabled button cannot be tapped for its reason: the reason in words beside it. */}
+            {!v.check_available || !r.exit.checkable ? (
+              <span className="muted table-action-why">{!v.check_available ? "面板没有宿主代理，不能检查" : "没有隧道解析器"}</span>
+            ) : null}
             <Button size="small" type={editing === r.id ? "primary" : "default"} aria-label={`设置 ${r.name} 的解析上游`} onClick={() => setEditing(editing === r.id ? null : r.id)}>
               设置
             </Button>
@@ -736,7 +774,15 @@ function PendingNote({ saved, v, onClose }: { saved: SavedUpstream; v: DNSView; 
       style={{ marginBottom: 12 }}
       data-testid="dns-pending"
       message={names.length ? `已保存到拓扑，生效的上游有变化、待下发的出口：${names.join("、")}` : "已保存到拓扑：没有出口的生效上游发生变化"}
-      description={names.length ? "保存没有安装任何东西：到部署页对这些出口预检、确认差异并安装后才生效；在那之前它们仍按已安装的配置解析。" : saved.note}
+      description={
+        names.length ? (
+          <>
+            保存没有安装任何东西：到<Link to={href("deploy")}>部署页</Link>对这些出口预检、确认差异并安装后才生效；在那之前它们仍按已安装的配置解析。
+          </>
+        ) : (
+          saved.note
+        )
+      }
     />
   );
 }
@@ -814,7 +860,7 @@ function UpstreamStatus({ v, onSetup }: { v: DNSView; onSetup: () => void }) {
   const pending =
     st.notInstalled > 0 ? (
       <div>
-        {st.notInstalled} 个出口尚未安装这份设置，<Link to={href("deploy")}>部署页</Link> 安装前仍按旧配置解析。
+        {st.notInstalled} 个出口尚未安装这份设置，安装前仍按旧配置解析。<Link to={href("deploy")}>去部署页安装</Link>
       </div>
     ) : null;
   const setup = (
@@ -864,12 +910,33 @@ export function DNSConfigView() {
   const view = useApi(() => api.getDNS(), []);
   const accounts = useApi(() => api.listDNSAccounts(), []);
   const [editing, setEditing] = useState<string | null>(null);
+  // Closing or switching away from an editor with unsaved changes asks first.
+  const editorDirty = useRef(false);
+  const setEditorDirty = useCallback((d: boolean) => {
+    editorDirty.current = d;
+  }, []);
+  const confirmLeave = useConfirmDanger();
+  const openEditor = (id: string | null) =>
+    editorDirty.current
+      ? confirmLeave({
+          title: "放弃这个出口没保存的修改？",
+          consequence: "改过的解析上游还没保存，切换或关闭后会丢失。",
+          okText: "放弃修改",
+          onOk: () => {
+            editorDirty.current = false;
+            setEditing(id);
+          },
+        })
+      : setEditing(id);
   const [saved, setSaved] = useState<SavedUpstream | null>(null);
   const [setup, setSetup] = useState(0);
   const [checkError, setCheckError] = useState<ApiError | null>(null);
   const accts = accounts.data?.accounts ?? [];
+  const st = useOptionalStatus();
   const onSaved = (r: SavedUpstream) => {
     setSaved(r);
+    // The top bar's 待部署 follows at once: read the status again (a save that changed nothing changes nothing).
+    st?.refresh();
     void view.reload();
     void accounts.reload();
   };
@@ -890,20 +957,22 @@ export function DNSConfigView() {
             <UpstreamForm view={v} accounts={accts} reloadAccounts={() => void accounts.reload()} onSaved={onSaved} setup={setup} />
             <details className="dns-overrides">
               <summary>按出口覆盖与解析检查</summary>
-            <ExitTable v={v} editing={editing} setEditing={setEditing} reload={() => void view.reload()} onError={setCheckError} />
+            <ExitTable v={v} editing={editing} setEditing={openEditor} reload={() => void view.reload()} onError={setCheckError} />
             </details>
             {checkError ? <ApiErrorAlert error={checkError} onClose={() => setCheckError(null)} /> : null}
             {(() => {
               const e = v.exits.find((x) => x.id === editing);
               return e ? (
                 <ExitEditor
-                  key={`${e.id}:${e.source}:${JSON.stringify(e.upstream ?? null)}`}
+                  // One editor per exit: a save's re-read does not replace it (typing after the save stays).
+                  key={e.id}
+                  onDirty={setEditorDirty}
                   exit={e}
                   view={v}
                   accounts={accts}
                   reloadAccounts={() => accounts.reload()}
                   onSaved={onSaved}
-                  onClose={() => setEditing(null)}
+                  onClose={() => openEditor(null)}
                 />
               ) : null;
             })()}

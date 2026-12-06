@@ -98,7 +98,7 @@ describe("部署: three status cards, one main action, the rest folded", () => {
     expect(screen.getByTestId("deploy-stat-last")).toHaveTextContent("前");
     expect(screen.getByTestId("fold-deploy-pending")).toHaveTextContent("家宽网关、hk10");
     const go = await screen.findByTestId("deploy-auto");
-    expect(go).toHaveTextContent("按顺序部署 2 个节点");
+    expect(go).toHaveTextContent("自动部署 2 个节点");
     await waitFor(() => expect(go).toBeEnabled());
     await userEvent.click(go);
     expect((await screen.findAllByText("自动预检并部署待变更节点？")).length).toBeGreaterThan(0);
@@ -112,7 +112,7 @@ describe("部署: three status cards, one main action, the rest folded", () => {
       "GET /api/deploy": () => ({ plan: { steps: [{ node_id: "jp1", node_name: "jp1", phase: "pending" }, { node_id: "gw", node_name: "家宽网关", phase: "pending" }, { node_id: "hk10", node_name: "hk10", phase: "pending", verify_only: true }] }, topology_version: "v1", limits: { proves: [], does_not_prove: [], independent: [] }, run: null }),
     });
     renderAt("#/deploy");
-    expect(await screen.findByTestId("deploy-auto", {}, { timeout: 4000 })).toHaveTextContent("按顺序部署 2 个节点");
+    expect(await screen.findByTestId("deploy-auto", {}, { timeout: 4000 })).toHaveTextContent("自动部署 2 个节点");
   });
 
   it("a resumed run counts only the steps it can run now", async () => {
@@ -125,7 +125,7 @@ describe("部署: three status cards, one main action, the rest folded", () => {
       }),
     });
     renderAt("#/deploy");
-    expect(await screen.findByTestId("deploy-auto", {}, { timeout: 4000 })).toHaveTextContent("按顺序部署 1 个节点");
+    expect(await screen.findByTestId("deploy-auto", {}, { timeout: 4000 })).toHaveTextContent("自动部署 1 个节点");
   });
 
   it("the same link opens a fold again after it was closed by hand", async () => {

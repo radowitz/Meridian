@@ -36,6 +36,14 @@ type Tunnel struct {
 	// OuterV6 means the listener is dialed on IPv6. The hub never does this;
 	// only a dual-stack relay, which itself was reached over v4, dials it.
 	OuterV6 bool
+	// DualV6 (Link.DialV6 on a UDP leg whose listener has both endpoints):
+	// the file dials IPv4; the gateway's failover controller switches the
+	// peer to the listener's IPv6 while IPv4 does not answer (outerStep).
+	DualV6 bool
+	// WSSDialV6 (Link.DialV6 on a WSS leg whose listener has an IPv6
+	// endpoint): the wstunnel client dials the listener's IPv6, and the
+	// listener's wstunnel server listens on IPv6 too.
+	WSSDialV6 bool
 	// MeshAddr (a cf_mesh link only) is the exit's Mesh underlay address:
 	// the hub's Endpoint for this leg. The outer packets reach it through
 	// the hub's Mesh sidecar, the Cloudflare Mesh and the exit's sidecar
@@ -218,6 +226,22 @@ func linkTunnels(t model.Topology, l model.Link, alloc *model.Allocations, ports
 		if !tun.East.PathV4 && tun.East.PathV6 && tun.East.EndpointV6 != "" &&
 			tun.West.Role != model.RoleHub && tun.West.PathV6 {
 			tun.OuterV6 = true
+		}
+		// Link.DialV6: the WSS leg dials the IPv6 endpoint (its listener
+		// binds both families). The UDP leg: with an IPv4 endpoint too, IPv4
+		// first and IPv6 as fallback (DualV6, the gateway's controller
+		// switches); without one, IPv6 only.
+		if l.DialV6 && mode == "wss" && tun.Listener().EndpointV6 != "" {
+			tun.WSSDialV6 = true
+		}
+		if l.DialV6 && mode == "udp" && tun.Listener().EndpointV6 != "" {
+			// The switching is the relay-sharing controller's: a single relay
+			// (no controller) dials IPv6 only.
+			if tun.DialV4() != "" && tun.Dialer().Role == model.RoleGateway && tun.Listener().Role == model.RoleRelay && t.RelaySharing() {
+				tun.DualV6 = true
+			} else {
+				tun.OuterV6 = true
+			}
 		}
 		if tun.WestV4 == "" || tun.EastV4 == "" || tun.WestULA == "" || tun.EastULA == "" {
 			w4, e4, w6, e6 := allocatedAddrs(i)
@@ -406,10 +430,12 @@ func UplinkCarriers(t model.Topology, nodeID string) ([]mtu.Carrier, error) {
 		if self.Role == model.RoleGateway {
 			c.Mark = fmt.Sprintf("%#x", markUnderlay)
 		}
-		// wstunnel always dials the listener's IPv4 dial address
-		// (renderWstunnelClient); a UDP leg is outer v6 only past the
-		// dual-stack relay (Tunnel.OuterV6).
-		if tun.OuterV6 && tun.Mode == mtu.ModeUDP {
+		// wstunnel dials the listener's IPv4 dial address, or its IPv6 on a
+		// link with dial_v6 (Tunnel.WSSDialV6, renderWstunnelClient); a UDP
+		// leg is outer v6 past the dual-stack relay (Tunnel.OuterV6) or with
+		// dial_v6. A dual leg is checked on its IPv6 (the larger overhead,
+		// and the route that only the fallback uses).
+		if (tun.OuterV6 || tun.DualV6) && tun.Mode == mtu.ModeUDP || tun.WSSDialV6 && tun.Mode == mtu.ModeWSS {
 			c.Family = 6
 		}
 		switch {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,6 +41,8 @@ type Measurer struct {
 	Clock func() time.Time
 	// QoSPath is the verdict file (default QoSPath).
 	QoSPath string
+	// Connect opens a TCP connection (nil: net.Dialer; tests replace it).
+	Connect func(ctx context.Context, addr string) error
 }
 
 var (
@@ -134,6 +137,40 @@ func (ms Measurer) counter(iface, name string) uint64 {
 	return v
 }
 
+// connect: a TCP connection to addr opens within 2 s (closed at once).
+func (ms Measurer) connect(ctx context.Context, addr string) error {
+	if ms.Connect != nil {
+		return ms.Connect(ctx, addr)
+	}
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	conn, err := (&net.Dialer{}).DialContext(cctx, "tcp4", addr)
+	if err != nil {
+		return err
+	}
+	return conn.Close()
+}
+
+// outer is the family of iface's (single) peer endpoint: "v6" for a
+// bracketed address, "v4" otherwise, "" when there is none.
+func (ms Measurer) outer(ctx context.Context, iface string) string {
+	out, err := ms.Run.Run(ctx, "wg", "show", iface, "endpoints")
+	if err != nil {
+		return ""
+	}
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Fields(l)
+		if len(f) != 2 || f[1] == "(none)" {
+			continue
+		}
+		if strings.HasPrefix(f[1], "[") {
+			return "v6"
+		}
+		return "v4"
+	}
+	return ""
+}
+
 func (ms Measurer) handshake(ctx context.Context, iface string) int64 {
 	out, err := ms.Run.Run(ctx, "wg", "show", iface, "latest-handshakes")
 	if err != nil {
@@ -210,6 +247,41 @@ func (ms Measurer) Measure(ctx context.Context, c Config, st *State, now int64) 
 		pre := fmt.Sprintf("share_r%d_", r.Index)
 		ps.TCPOut, ps.TCPIn, ps.New = counters[pre+"tcp_out"], counters[pre+"tcp_in"], counters[pre+"new"]
 		m.Relays[r.ID] = ps
+	}
+	// The dual legs' current outer family (what the kernel has now), and
+	// whether the relay's IPv4 accepts a connection (only while the leg is
+	// on IPv6: that is when IPv4 coming back matters).
+	// The connects run side by side: a relay whose IPv4 drops them
+	// silently costs the pass one timeout, not one per relay.
+	type v4probe struct {
+		id, addr string
+		ok       bool
+	}
+	var v4 []v4probe
+	for _, r := range c.Relays {
+		if r.Dual == nil {
+			continue
+		}
+		ps := m.Relays[r.ID]
+		ps.Outer = ms.outer(ctx, r.Dual.Iface)
+		m.Relays[r.ID] = ps
+		if ps.Outer == "v6" && r.Dual.V4Probe != "" {
+			v4 = append(v4, v4probe{id: r.ID, addr: r.Dual.V4Probe})
+		}
+	}
+	var probes sync.WaitGroup
+	for i := range v4 {
+		probes.Add(1)
+		go func(p *v4probe) {
+			defer probes.Done()
+			p.ok = ms.connect(ctx, p.addr) == nil
+		}(&v4[i])
+	}
+	probes.Wait()
+	for _, p := range v4 {
+		ps := m.Relays[p.id]
+		ps.V4Reach = p.ok
+		m.Relays[p.id] = ps
 	}
 	// The speed tests' QoS verdict (written by "meridian path-speedtest").
 	if c.SpeedPort != 0 && !c.Settings.SpeedTestOff {

@@ -106,27 +106,35 @@ export function TrafficStats({ rate, conns }: { rate: RatePoint | null | undefin
       <span className="num">{fmtCount(ok ? n : null)}</span>
     </span>
   );
+  const sum = (a: number | null | undefined, b: number | null | undefined) => (typeof a === "number" && typeof b === "number" ? a + b : null);
+  // Design B: one large reading per box (the total), the split small underneath.
   return (
     <div className="traffic-stats" data-testid="traffic-stats">
       <div className="ts-col" data-testid="ts-down">
         <div className="ts-head">下载</div>
-        <Row label="国内" kind="dom"><Rate id="traffic-down-dom" bps={v?.down_domestic} /></Row>
-        <Row label="国外" kind="for"><Rate id="traffic-down-for" bps={v?.down_foreign} /></Row>
+        <div className="ts-main"><Rate id="traffic-down-total" bps={sum(v?.down_domestic, v?.down_foreign)} /></div>
+        <div className="ts-sub">
+          <Row label="国内" kind="dom"><Rate id="traffic-down-dom" bps={v?.down_domestic} /></Row>
+          <Row label="国外" kind="for"><Rate id="traffic-down-for" bps={v?.down_foreign} /></Row>
+        </div>
       </div>
       <div className="ts-col" data-testid="ts-up">
         <div className="ts-head">上传</div>
-        <Row label="国内" kind="dom"><Rate id="traffic-up-dom" bps={v?.up_domestic} /></Row>
-        <Row label="国外" kind="for"><Rate id="traffic-up-for" bps={v?.up_foreign} /></Row>
+        <div className="ts-main"><Rate id="traffic-up-total" bps={sum(v?.up_domestic, v?.up_foreign)} /></div>
+        <div className="ts-sub">
+          <Row label="国内" kind="dom"><Rate id="traffic-up-dom" bps={v?.up_domestic} /></Row>
+          <Row label="国外" kind="for"><Rate id="traffic-up-for" bps={v?.up_foreign} /></Row>
+        </div>
       </div>
       <div className="ts-col" data-testid="ts-conns">
         <div className="ts-head">连接</div>
+        <div className="ts-main">{count("traffic-conn-total", conns?.total)}</div>
         {ok && conns!.split ? (
-          <>
+          <div className="ts-sub">
             <Row label="国内" kind="dom">{count("traffic-conn-dom", conns!.domestic)}</Row>
             <Row label="国外" kind="for">{count("traffic-conn-for", conns!.foreign)}</Row>
-          </>
+          </div>
         ) : null}
-        <Row label="合计">{count("traffic-conn-total", conns?.total)}</Row>
       </div>
     </div>
   );
@@ -134,7 +142,7 @@ export function TrafficStats({ rate, conns }: { rate: RatePoint | null | undefin
 
 type TrendPoint = { t: number; down: number | null; up: number | null };
 
-function TrafficTrend({ points, now }: { points: TrendPoint[]; now: number }) {
+function TrafficTrend({ points, now, sampling = true }: { points: TrendPoint[]; now: number; sampling?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const max = Math.max(1_000, ...points.flatMap(p => [p.down ?? 0, p.up ?? 0]));
   const magnitude = 10 ** Math.floor(Math.log10(max));
@@ -165,10 +173,31 @@ function TrafficTrend({ points, now }: { points: TrendPoint[]; now: number }) {
         ctx.fillStyle = css.getPropertyValue("--m-border").trim();
         ctx.fillRect(x, 0, 1, height);
       }
-      for (const [key, color] of [["down", "--m-accent"], ["up", "--m-role-relay"]] as const) {
+      // Design B: download in cold blue with a soft area under it, upload in grey.
+      for (const [key, color] of [["down", "--m-ice"], ["up", "--m-text-2"]] as const) {
+        const stroke = css.getPropertyValue(color).trim();
+        if (key === "down") {
+          const pts = points.filter((p) => p.down !== null);
+          if (pts.length > 1) {
+            ctx.beginPath();
+            pts.forEach((p, i) => {
+              const x = 2 + (width - 4) * (1 - (now - p.t) / HISTORY_MS);
+              const y = height - 2 - (height - 4) * (p.down as number) / step;
+              if (i === 0) ctx.moveTo(x, height - 2);
+              ctx.lineTo(x, y);
+              if (i === pts.length - 1) ctx.lineTo(x, height - 2);
+            });
+            ctx.closePath();
+            const g = ctx.createLinearGradient(0, 0, 0, height);
+            g.addColorStop(0, css.getPropertyValue("--m-ice-line").trim());
+            g.addColorStop(1, "transparent");
+            ctx.fillStyle = g;
+            ctx.fill();
+          }
+        }
         ctx.beginPath();
-        ctx.strokeStyle = css.getPropertyValue(color).trim();
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = key === "down" ? 2 : 1.5;
         ctx.lineJoin = "round";
         let previousTime: number | undefined;
         for (const point of points) {
@@ -196,6 +225,7 @@ function TrafficTrend({ points, now }: { points: TrendPoint[]; now: number }) {
   return <figure className="traffic-trend" aria-label="最近 60 秒上传和下载速率">
     <div className="traffic-chart-grid">
       <span className="traffic-axis-max">{top.n} {top.unit}</span>
+      {sampling && samples.length < 2 ? <span className="traffic-sampling">正在采样最近 60 秒…</span> : null}
       <canvas ref={canvas} tabIndex={0} role="img" aria-label="上传下载图，左右方向键查看采样"
         onPointerMove={event => {
           if (event.pointerType === "touch" && event.buttons === 0) return;
@@ -358,7 +388,8 @@ export default function TrafficChart() {
           {down ? ` · ${QUIET[down.code] ?? "读不到"}` : ""}
         </span>
       </div>
-      {trend.length > 1 && trend.some(point => point.down !== null || point.up !== null) ? <TrafficTrend points={trend} now={now} /> : null}
+      {/* Always drawn (grid and baseline while the first samples come in). */}
+      <TrafficTrend points={trend} now={now} sampling={!down && (f === "live" || f === "waiting")} />
       <TrafficUsage usage={usage} since={since} />
       <TrafficStats rate={cur} conns={f === "live" ? conns : null} />
     </section>

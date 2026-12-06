@@ -60,6 +60,10 @@ type Leg struct {
 	// Empty without a speed test.
 	Local  string `json:"local,omitempty"`
 	Remote string `json:"remote,omitempty"`
+	// V6: the leg's outer packets are IPv6 (a fixed IPv6 dial, or the WSS
+	// leg of a link dialed over IPv6; a dual leg
+	// reports its current family instead, RelayConfig.Dual).
+	V6 bool `json:"v6,omitempty"`
 }
 
 // RelayConfig is one sharing relay as compiled.
@@ -80,6 +84,20 @@ type RelayConfig struct {
 	// backup hub; Probe is then the backup hub's address on that tunnel),
 	// empty for the main group.
 	Group string `json:"group,omitempty"`
+	// Dual: the UDP leg (Dual.Iface) may dial the relay on IPv4 or IPv6
+	// (link dial_v6 with both endpoints): IPv4 while it works, IPv6 when it
+	// does not (outerStep). Nil: one fixed endpoint.
+	Dual *DualDial `json:"dual,omitempty"`
+}
+
+// DualDial names the leg whose peer the shell may set to either of its two
+// compiled endpoints (the endpoints themselves are constants of the shell).
+type DualDial struct {
+	Iface string `json:"iface"`
+	// V4Probe is the relay's IPv4 WSS listener ("ip:port"): a TCP connect
+	// to it says whether IPv4 reaches the relay again (outerStep), without
+	// touching the leg that carries on IPv6.
+	V4Probe string `json:"v4_probe"`
 }
 
 // GroupBackup is RelayConfig.Group of a backup-group relay.
@@ -196,6 +214,17 @@ func (c Config) check() error {
 				}
 			} else if l.Local != "" || l.Remote != "" {
 				return fmt.Errorf("path-quality config: relay %s leg addresses without a speed port", r.ID)
+			}
+		}
+		if r.Dual != nil {
+			ok := false
+			for _, l := range r.Legs {
+				ok = ok || (l.Iface == r.Dual.Iface && l.Mode == "udp" && !l.V6)
+			}
+			// An empty probe is a config from before it existed: IPv4 is
+			// then only tried blind (outerBlindSec).
+			if ap, err := netip.ParseAddrPort(r.Dual.V4Probe); !ok || r.Dual.V4Probe != "" && (err != nil || !ap.Addr().Is4() || ap.Port() == 0) {
+				return fmt.Errorf("path-quality config: relay %s dual leg", r.ID)
 			}
 		}
 		if a, err := netip.ParseAddr(r.Probe); err != nil || !a.Is4() {

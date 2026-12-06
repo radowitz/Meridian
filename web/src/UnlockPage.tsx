@@ -10,13 +10,14 @@
 // refreshes the matrix and the shared topology, so the Rules page shows the
 // new target.
 
-import { App as AntApp, Button, Select, Tooltip } from "antd";
+import { useIslandFact } from "./island";
+import { App as AntApp, Button, Select} from "antd";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import { useStatus, useTopologyDoc } from "./state";
 import "./layout_c.css";
 import type { RulesFastApply, UnlockMatrixView, UnlockCell, UnlockCellState, UnlockCurrent, UnlockMatrixRegion, UnlockMatrixService } from "./types";
-import { ApiErrorAlert, DataView, EmptyState, Page, RulesApplyLine, Section, WideGrid, useAction, useApi, useRulesApplied } from "./ui";
+import { ApiErrorAlert, DataView, EmptyState, Page, RulesApplyLine, Section, WideGrid, useAction, useApi, useRulesApplied, Tip } from "./ui";
 
 export const CELL_LABEL: Record<UnlockCellState, string> = {
   unlocked: "解锁",
@@ -42,7 +43,7 @@ export function pickGroups(region: UnlockMatrixRegion, s: UnlockMatrixService) {
   const groups = (s.groups ?? []).map((g) => ({ value: `g:${g.id}`, label: g.preferred_name ? `${g.name} · ${g.preferred_name}` : g.name, state: "" }));
   const exits = pickOptions(region, s).map((o) => ({ ...o, value: `e:${o.value}` }));
   return [
-    ...(groups.length ? [{ label: "出口组", options: groups }] : []),
+    ...(groups.length ? [{ label: "地区组", options: groups }] : []),
     { label: "具体节点", options: exits },
   ];
 }
@@ -65,7 +66,7 @@ function Cell({ c }: { c: UnlockCell }) {
       {region && c.state !== "untested" ? <span className="ucell-region">{region}</span> : null}
     </span>
   );
-  return c.reason ? <Tooltip title={c.reason}>{body}</Tooltip> : body;
+  return c.reason ? <Tip title={c.reason}>{body}</Tip> : body;
 }
 
 /** A pending two-step save: the service, the exit (and whether picked by hand) and how many other rules move. */
@@ -154,15 +155,15 @@ function RecCell({
         <span className="unlock-confirm" data-testid={`adopt-confirm-${s.id}`}>
           <span className="unlock-impact">同时影响 {pending.others} 条规则</span>
           <Button size="small" type="primary" disabled={!canAdopt} loading={adopting === s.id} onClick={() => onAdopt(s)} aria-label={`确认采用 ${s.name} → ${target}`}>
-            确认
+            确认采用
           </Button>
           <Button size="small" type="text" onClick={onCancel}>
             取消
           </Button>
         </span>
       ) : (
-        <Button size="small" disabled={!canAdopt} loading={adopting === s.id} onClick={() => onAdopt(s)} aria-label={`确认 ${s.name} → ${target}`}>
-          确认
+        <Button size="small" disabled={!canAdopt} loading={adopting === s.id} onClick={() => onAdopt(s)} aria-label={`采用 ${s.name} → ${target}`}>
+          采用
         </Button>
       )}
       {pending && !pending.manual ? null : manual}
@@ -239,6 +240,7 @@ export default function UnlockPage() {
   const [applied, setApplied] = useState<{ fa?: RulesFastApply; req?: boolean } | null>(null);
 
   const running = matrix.data?.running || started;
+  useIslandFact(matrix.data ? (running ? "探测中" : `${matrix.data.regions.filter((r) => r.code !== "global").length} 个地区`) : null);
   const available = (matrix.data?.available ?? false) && (status ? status.probe_available : true);
 
   // A fresh read outside the polling; its answer is shown only when no

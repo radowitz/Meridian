@@ -701,7 +701,7 @@ describe("topology: adding links", () => {
     expect(l.transport).not.toBe("direct_wg");
   });
 
-  it("refuses a standby-only transport until 待命 is ticked", async () => {
+  it("makes a standby-only transport a standby link by itself (checked, locked, 添加 enabled)", async () => {
     save();
     renderAt("#/topology");
     await userEvent.click(await screen.findByRole("button", { name: /添加链路/ }));
@@ -709,8 +709,10 @@ describe("topology: adding links", () => {
     await pick("起点", "网关", dlg);
     await pick("终点", "主枢纽", dlg);
     await pick("承载方式", "Mesh", dlg);
-    expect(screen.getByRole("button", { name: btn("添加") })).toBeDisabled();
-    await userEvent.click(within(dlg).getByRole("checkbox", { name: "待命" }));
+    const standby = within(dlg).getByRole("checkbox", { name: "待命" });
+    expect(standby).toBeChecked();
+    expect(standby).toBeDisabled();
+    expect(within(dlg.parentElement!.parentElement!.parentElement!).queryByText(/只能作待命链路/) ?? screen.getByText(/只能作待命链路/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: btn("添加") })).toBeEnabled();
   });
 
@@ -752,5 +754,38 @@ describe("topology: adding links", () => {
     await waitFor(() => expect(api.find("PUT /api/topology")).toHaveLength(1));
     expect(saved!.links.find((l) => l.id === "r-ix")!.dial_egress).toBe(true);
     expect(saved!.links.find((l) => l.id === "g-ix")!.dial_egress).toBeUndefined();
+  });
+});
+
+describe("topology: a new exit from a server", () => {
+  it("adds an exit bound to the server on the latest copy, and adds nothing when the topology changed elsewhere", async () => {
+    let latest = topology();
+    fakeApi({
+      "GET /api/topology": () => latest,
+      "GET /api/servers": () => ({ servers: [server({ id: "srv-new", name: "东京新机", address: "45.32.18.9", ready: true })] }),
+      "POST /api/validate": () => ({ issues: [], paths: [] }),
+    });
+    renderAt("#/topology?add=exit&server=srv-new");
+    const actions = await screen.findByTestId("node-new-actions");
+    expect(actions).toHaveTextContent("取消新增");
+    const detail = screen.getByTestId("node-detail");
+    expect(within(detail).getByDisplayValue("东京新机")).toBeInTheDocument();
+  });
+
+  it("refuses on a stale copy (another tab saved since the page loaded)", async () => {
+    let calls = 0;
+    fakeApi({
+      // The page's own read, then the comparison read: someone added a node in between.
+      "GET /api/topology": () => {
+        calls++;
+        const t = topology();
+        return calls > 1 ? { ...t, nodes: [...t.nodes, { ...t.nodes[t.nodes.length - 1], id: "other-tab", name: "别处新加" }] } : t;
+      },
+      "GET /api/servers": () => ({ servers: [server({ id: "srv-new", name: "东京新机", address: "45.32.18.9", ready: true })] }),
+      "POST /api/validate": () => ({ issues: [], paths: [] }),
+    });
+    renderAt("#/topology?add=exit&server=srv-new");
+    expect(await screen.findByText(/拓扑在别的页面改过/)).toBeInTheDocument();
+    expect(screen.queryByTestId("node-new-actions")).toBeNull();
   });
 });

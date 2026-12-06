@@ -168,6 +168,10 @@ func stateFromAppliedStatus(c Config, path string, now int64) *State {
 			if err != nil {
 				return nil
 			}
+			// The dual leg's family as recorded (the shell reads the kernel).
+			if rc, ok := c.RelayByID(f[1]); ok && rc.Dual != nil && rc.Dual.Iface == f[2] && len(f) >= 33 && (f[30] == "v4" || f[30] == "v6") {
+				r.Outer, r.OuterSince = f[30], now
+			}
 		}
 	}
 	if _, err := ParseDecision(c, FormatDecision(decisionOf(c, st))); err != nil {

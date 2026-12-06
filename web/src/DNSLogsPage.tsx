@@ -32,27 +32,27 @@ import {
 // device around its time, and the page shows the queries around a
 // connection when opened with ?device=&at=[&mac=] (log_common.tsx).
 
-import { Alert, App as AntApp, Button, Checkbox, Select, Skeleton, Space, Tag, Typography } from "antd";
+import { Alert, App as AntApp, Button, Checkbox, Select, Skeleton, Space, Typography } from "antd";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import * as api from "./api";
-import { LogEmpty, LogIntro, LogPager, LogStats, LogToolbar, RelatedPanel, ScopeLists, WhenText, ageText, relatedHref, relatedOf, sinceHours } from "./log_common";
-import { href, useRouter, useStatus } from "./state";
+import { LogEmpty, LogIntro, LogPager, LogStats, LogToolbar, RelatedPanel, ScopeLists, WhenText, ageText, logPageLimit, newRuleHref, relatedHref, testRuleHref, relatedOf, sinceHours } from "./log_common";
+import { href, useRouter, useStatus, useQueryState } from "./state";
 import type { DNSLogClearError, DNSLogClearResidual, DNSLogDeviceSummary, DNSLogGroup, DNSLogJournalView, DNSLogQuery, DNSLogRecord, DNSLogView } from "./types";
-import { ApiErrorAlert, DataTable, EllipsisText, Facts, Link, LinkButton, Mono, Page, Section, StatusTag, TimeText, bytes, useAction, useApi, useConfirmDanger, type DataColumn, type FactItem } from "./ui";
+import { ApiErrorAlert, DataTable, EllipsisText, Facts, Fold, Link, LinkButton, Mono, Page, Section, StatusTag, TimeText, bytes, useAction, useApi, useConfirmDanger, type DataColumn, type FactItem, type StatusKind } from "./ui";
 
 /** The result classes in plain words (the audit line has no response code). */
-export const DNS_RESULT: Record<string, { label: string; color?: string; hint: string }> = {
-  answered: { label: "有应答", color: "green", hint: "应答里至少有一个地址" },
-  no_answer: { label: "无应答", hint: "没有地址，很快返回：名字不存在、没有所问类型的记录或上游很快拒绝，日志里分不开" },
-  no_answer_slow: { label: "无应答且慢", color: "orange", hint: "没有地址，而且慢：多半是上游失败或超时，也可能是很慢的「不存在」" },
+export const DNS_RESULT: Record<string, { label: string; kind: StatusKind; hint: string }> = {
+  answered: { label: "有应答", kind: "ok", hint: "应答里至少有一个地址" },
+  no_answer: { label: "无应答", kind: "neutral", hint: "没有地址，很快返回：名字不存在、没有所问类型的记录或上游很快拒绝，日志里分不开" },
+  no_answer_slow: { label: "无应答且慢", kind: "attention", hint: "没有地址，而且慢：多半是上游失败或超时，也可能是很慢的「不存在」" },
 };
 
 function resultTag(r: string) {
   const d = DNS_RESULT[r];
   return (
-    <Tag color={d?.color} title={d?.hint}>
+    <StatusTag kind={d?.kind ?? "neutral"} title={d?.hint}>
       {d?.label ?? r}
-    </Tag>
+    </StatusTag>
   );
 }
 
@@ -105,6 +105,7 @@ function recordDetails(r: DNSLogRecord, ctx: Ctx): FactItem[] {
     ],
     ["结果说明", `${DNS_RESULT[r.result]?.hint ?? r.result}；耗时 ${r.elapsed_ms} 毫秒`],
     ["连接日志", <ConnectionsLink key="l" r={r} />, "stacked"],
+    ...(newRuleHref(r.name) ? ([["分流", <Space key="nr" size={12} wrap><Link to={testRuleHref(r.name, r.mac || undefined)!}>测它命中哪条规则</Link><Link to={newRuleHref(r.name)!}>为这个名字新建规则</Link></Space>]] as FactItem[]) : []),
   ];
 }
 
@@ -135,6 +136,7 @@ function QueryTable({ records, ctx, mac, empty }: { records: DNSLogRecord[]; ctx
   return (
     <DataTable<DNSLogRecord>
       size="small"
+      cardCap={false}
       rowKey={(r) => String(r.id)}
       dataSource={records}
       pageSize={100}
@@ -212,8 +214,9 @@ function SwitchSection({ v, onView, reload, loading }: { v: DNSLogView; onView: 
       danger: false,
       onOk: () => put(false),
     });
-  return (
-    <Section title="开关与状态">
+  // Running as it should: one folded line, the records get the screen. Anything to act on: open.
+  const healthy = on && inst.known && inst.enabled && rt.available && !rt.code && !v.pending && cap.available && !asking && !act.error;
+  const body = (
       <div data-testid="dns-log-switch" data-setting={on ? "on" : "off"} data-installed={inst.known ? (inst.enabled ? "on" : "off") : "unknown"}>
         {v.pending === "enable" ? (
           <Alert
@@ -267,7 +270,14 @@ function SwitchSection({ v, onView, reload, loading }: { v: DNSLogView; onView: 
               ? ([
                   [
                     "解析器",
-                    `可以打开：SmartDNS ${cap.version ?? "版本未知"}，审计日志的行为已核对${cap.verified_on ? `（${cap.verified_on}，${VERIFIED_BY[cap.verified_by ?? ""] ?? cap.verified_by ?? ""}）` : ""}`,
+                    <span key="r">
+                      可以打开：SmartDNS {cap.version ?? "版本未知"}（支持查询记录）
+                      {cap.verified_on ? (
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {` 核对于 ${cap.verified_on}，${VERIFIED_BY[cap.verified_by ?? ""] ?? cap.verified_by ?? ""}`}
+                        </Typography.Text>
+                      ) : null}
+                    </span>,
                   ],
                 ] as FactItem[])
               : []),
@@ -324,14 +334,19 @@ function SwitchSection({ v, onView, reload, loading }: { v: DNSLogView; onView: 
           ) : null}
         </Space>
       </div>
-    </Section>
+  );
+  // One fold (the content keeps its place): folded while healthy, opened by itself when anything needs attention.
+  return (
+    <Fold title="开关与状态" summary={healthy ? `正在记录 · ${rt.data_files} 个文件，${bytes(rt.data_bytes)}` : undefined} defaultOpen={!healthy} testId="dns-log-switch-fold">
+      {body}
+    </Fold>
   );
 }
 
 // ---------------------------------------------------------------- the data ---
 
 const RANGES: { value: string; label: string; hours: number }[] = [
-  { value: "all", label: "全部（保留期内）", hours: 0 },
+  { value: "all", label: "全部保留期", hours: 0 },
   { value: "1h", label: "最近 1 小时", hours: 1 },
   { value: "6h", label: "最近 6 小时", hours: 6 },
 ];
@@ -410,15 +425,16 @@ function DeviceSummary({ rows, groups, onOpen }: { rows: DeviceRow[]; groups: DN
           ),
         },
         { title: "最近", kind: "fixed", width: 100, render: (_, r) => <TimeText value={r.last_seen} /> },
-        { title: "查询", kind: "fixed", width: 80, render: (_, r) => r.total },
+        { title: "查询", kind: "fixed", align: "right", width: 80, render: (_, r) => (r.total ?? 0).toLocaleString() },
         {
           // Counts can be five digits each: a wrapping column, not a nowrap one.
           title: "无应答",
           kind: "flex",
+          align: "right",
           width: 110,
           render: (_, r) => {
             const n = noAnswer(r);
-            return n.all > 0 ? `${n.all}${n.slow ? `（慢 ${n.slow}）` : ""}` : 0;
+            return n.all > 0 ? `${n.all.toLocaleString()}${n.slow ? `（慢 ${n.slow.toLocaleString()}）` : ""}` : 0;
           },
         },
         {
@@ -460,11 +476,12 @@ function DataSections({ v, clearTick, askClear }: { v: DNSLogView; clearTick: nu
   // clearTick changes after every clear attempt: both lists are read again,
   // so what a clear could not delete stays on the page.
   const devs = useApi(() => api.getDNSLogDevices(), [clearTick]);
-  const [device, setDevice] = useState("");
-  const [result, setResult] = useState("");
-  const [group, setGroup] = useState("");
-  const [range, setRange] = useState("all");
-  const [text, setText] = useState("");
+  // The filters live in the address (dev, not device: that one is the related-records link).
+  const [device, setDevice] = useQueryState("dev");
+  const [result, setResult] = useQueryState("result");
+  const [group, setGroup] = useQueryState("group");
+  const [range, setRange] = useQueryState("range", "all");
+  const [text, setText] = useQueryState("q");
   const [cursors, setCursors] = useState<number[]>([]);
   const before = cursors.length > 0 ? cursors[cursors.length - 1] : 0;
   const query: DNSLogQuery = useMemo(() => {
@@ -476,7 +493,7 @@ function DataSections({ v, clearTick, askClear }: { v: DNSLogView; clearTick: nu
       from: sinceHours(h),
       text: text.trim() || undefined,
       before: before || undefined,
-      limit: 50,
+      limit: logPageLimit(),
     };
   }, [device, result, group, range, text, before]);
   const recs = useApi(() => api.getDNSLogJournal(query), [JSON.stringify(query), clearTick]);
@@ -527,6 +544,8 @@ function DataSections({ v, clearTick, askClear }: { v: DNSLogView; clearTick: nu
               onOpen={(d) => {
                 setDevice(d);
                 reset();
+                // The records are below the device list: take the reader there.
+                requestAnimationFrame(() => document.querySelector('[data-testid="dns-log-records"]')?.scrollIntoView({ behavior: "smooth", block: "start" }));
               }}
             />
           ) : (
@@ -539,6 +558,8 @@ function DataSections({ v, clearTick, askClear }: { v: DNSLogView; clearTick: nu
           <Space direction="vertical" style={{ width: "100%" }} data-testid="dns-log-records">
             <LogToolbar
               testId="dns-log-filters"
+              active={[device, result, group, range !== "all" ? range : "", text.trim()].filter(Boolean).length}
+              onResetFilters={() => { setDevice(""); setResult(""); setGroup(""); setRange("all"); setText(""); reset(); }}
               filters={
                 <>
               <Select
@@ -548,7 +569,7 @@ function DataSections({ v, clearTick, askClear }: { v: DNSLogView; clearTick: nu
                   setDevice(x);
                   reset();
                 }}
-                className="input-w240"
+                className="input-w200"
                 options={[
                   { value: "", label: "全部设备" },
                   ...rows.map((d) => ({ value: d.device, label: d.label ? `${d.label}（${d.device}）` : d.device })),
@@ -562,7 +583,7 @@ function DataSections({ v, clearTick, askClear }: { v: DNSLogView; clearTick: nu
                   setRange(x);
                   reset();
                 }}
-                className="input-w200"
+                className="input-w160"
                 options={RANGES.map(({ value, label }) => ({ value, label }))}
               />
               <SearchInput
@@ -583,7 +604,7 @@ function DataSections({ v, clearTick, askClear }: { v: DNSLogView; clearTick: nu
                   setResult(x);
                   reset();
                 }}
-                className="input-w240"
+                className="input-w160"
                 options={[
                   { value: "", label: "全部结果" },
                   { value: "answered", label: "有应答" },
@@ -599,7 +620,7 @@ function DataSections({ v, clearTick, askClear }: { v: DNSLogView; clearTick: nu
                   setGroup(x);
                   reset();
                 }}
-                className="input-w200"
+                className="input-w160"
                 options={[{ value: "", label: "全部解析组" }, ...groups.map((g) => ({ value: g.group, label: g.label }))]}
               />
                 </>

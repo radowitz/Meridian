@@ -49,6 +49,11 @@ type Applier struct {
 	// SnapshotOnly allows a rollback without Install even though the host has
 	// an installed manifest. Without it such a rollback is refused.
 	SnapshotOnly bool
+	// ExpectPrevious, when set, is the previous snapshot version the
+	// operator confirmed; a rollback finding another one (swapped by a
+	// concurrent rollback) is refused with ErrPreviousChanged. Checked under
+	// the transaction lock.
+	ExpectPrevious *int64
 	// LocalID is the node whose files are installed on this host (the gateway).
 	LocalID string
 	// PrivateKey is LocalID's WireGuard private key. It is injected only while
@@ -152,6 +157,39 @@ func (a Applier) probe(rt Runtime) error {
 func (a Applier) PreviousAvailable() bool {
 	fi, err := os.Stat(filepath.Join(a.data(), "previous"))
 	return err == nil && fi.IsDir()
+}
+
+// PreviousSnapshot is the version and time of the snapshot a rollback goes
+// back to (from its manifest); ok false when there is none. A snapshot
+// without a readable manifest reports version 0: still a value a rollback
+// can be confirmed against (after a swap the previous one has a version).
+// Read-only.
+func (a Applier) PreviousSnapshot() (version int64, createdAt string, ok bool) {
+	dir := filepath.Join(a.data(), "previous")
+	before, err := os.Stat(dir)
+	if err != nil || !before.IsDir() {
+		return 0, "", false
+	}
+	m, err := readManifest(dir)
+	// A rollback may swap the snapshots while this reads (no lock here): the
+	// answer counts only if the directory is the same one before and after.
+	after, serr := os.Stat(dir)
+	if serr != nil || !os.SameFile(before, after) {
+		return 0, "", false
+	}
+	if err != nil {
+		return 0, "", false
+	}
+	if m.Version == 0 {
+		// No manifest: version 0 only for a true legacy pair (neither snapshot
+		// has one yet). A missing manifest next to a numbered "applied" is a
+		// read during a swap: unknown.
+		if snapVersion(filepath.Join(a.data(), "applied")) > 0 {
+			return 0, "", false
+		}
+		return 0, "", true
+	}
+	return m.Version, m.CreatedAt, true
 }
 
 // InstalledDiff compares what installing b would put on this host with the
@@ -378,6 +416,17 @@ func (a Applier) RollbackReport() (*HostReport, error) {
 	previous := filepath.Join(root, "previous")
 	if _, err := os.Stat(previous); err != nil {
 		return nil, ErrNoPrevious
+	}
+	if a.ExpectPrevious != nil {
+		// 0 was confirmed for a snapshot without a version record: begin() above
+		// has just numbered it 1 (upgradeLegacy); after any swap it is no longer 1.
+		want := *a.ExpectPrevious
+		if want == 0 {
+			want = 1
+		}
+		if v, _, ok := a.PreviousSnapshot(); !ok || v != want {
+			return nil, fmt.Errorf("%w（确认的是 v%d）", ErrPreviousChanged, *a.ExpectPrevious)
+		}
 	}
 	from, err := a.Installed()
 	if err != nil {

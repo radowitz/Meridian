@@ -43,7 +43,7 @@ describe("navigation", () => {
     renderAt("#/");
     await screen.findByRole("heading", { level: 1, name: "概览" });
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
-    const search = await screen.findByRole("textbox", { name: "搜索页面" });
+    const search = await screen.findByRole("combobox", { name: "搜索页面" });
     await userEvent.type(search, "deploy{Enter}");
     expect(await screen.findByRole("heading", { level: 1, name: "部署" })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/deploy");

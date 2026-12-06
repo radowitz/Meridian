@@ -271,7 +271,7 @@ describe("resolution settings page: guidance", () => {
     expect(st).toHaveTextContent("1 个出口使用加密上游，1 个仍向内置公共解析器明文查询：台湾");
     // jp-a's installed config differs from the plan.
     expect(st).toHaveTextContent("1 个出口尚未安装这份设置");
-    expect(within(st).getByRole("link", { name: "部署页" })).toHaveAttribute("href", "#/deploy");
+    expect(within(st).getByRole("link", { name: "去部署页安装" })).toHaveAttribute("href", "#/deploy");
     expect(within(st).getByRole("button", { name: "设置加密上游" })).toBeInTheDocument();
   });
 
@@ -599,5 +599,19 @@ describe("per-exit upstream", () => {
     expect(container.querySelector(".data-table-wrap[data-overflow='true']")).toBeNull();
     expect(container.querySelector(".ant-table-cell-fix-right")).toBeNull();
     layoutChecks("phone #/dns");
+  });
+});
+
+describe("per-exit upstream: unsaved changes", () => {
+  it("asks before switching to another exit, and keeps the edit when told to stay", async () => {
+    fakeApi({ "GET /api/dns": () => perExitView(), "GET /api/dns-accounts": () => ({ accounts: ACCOUNTS }) });
+    mount();
+    const ed = await openEditor("jp-a", "日本");
+    await userEvent.click(radio(ed, "使用内置解析器"));
+    // Another exit's 设置: the changed editor is not dropped silently.
+    await userEvent.click(screen.getByRole("button", { name: "设置 新加坡 的解析上游" }));
+    expect((await screen.findAllByText("放弃这个出口没保存的修改？")).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: /取\s*消/ }));
+    expect(radio(screen.getByTestId("dns-exit-editor-jp-a"), "使用内置解析器").checked).toBe(true);
   });
 });

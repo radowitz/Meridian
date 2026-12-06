@@ -203,7 +203,7 @@ func (s *Server) meshBinds(node string) (string, bool) {
 	}
 	for _, h := range j.Hosts {
 		if h.NodeID == node {
-			return fmt.Sprintf("Mesh 部署（%s，状态 %s）还在这个节点的主机上：先在 Mesh 部署卡片里撤回 Mesh（按部署时绑定的主机和 Cloudflare 账户），成功后再撤回节点", j.RunID, j.State), true
+			return fmt.Sprintf("Mesh 部署（%s，%s）还在这个节点的主机上：先在 Mesh 部署卡片里撤回 Mesh（按部署时绑定的主机和 Cloudflare 账户），成功后再撤回节点", j.RunID, mesh.StateWord(j.State)), true
 		}
 	}
 	return "", false

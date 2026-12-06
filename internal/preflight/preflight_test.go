@@ -408,8 +408,8 @@ func TestDebian12ExitPasses(t *testing.T) {
 	}
 }
 
-// Supported platforms only: Debian 12/13 on x86_64, Ubuntu 20.04 on
-// aarch64. Other releases, distributions and combinations are refused.
+// Supported platforms only: Debian 12/13 on x86_64 and aarch64, Ubuntu
+// 20.04 on aarch64. Other releases, distributions and combinations are refused.
 func TestPlatformMatrix(t *testing.T) {
 	fp := FootprintOf(nodeFiles(t, "hk-resi"))
 	for _, tc := range []struct {
@@ -418,7 +418,8 @@ func TestPlatformMatrix(t *testing.T) {
 		{"debian", "12", "x86_64", ""},
 		{"debian", "13", "x86_64", ""},
 		{"ubuntu", "20.04", "aarch64", ""},
-		{"debian", "13", "aarch64", CodeArchUnsupported},
+		{"debian", "13", "aarch64", ""},
+		{"debian", "12", "aarch64", ""},
 		{"ubuntu", "20.04", "x86_64", CodeArchUnsupported},
 		{"ubuntu", "22.04", "aarch64", CodeOSUnsupported},
 		{"debian", "11", "x86_64", CodeOSUnsupported},
@@ -2162,5 +2163,71 @@ func TestPrimaryMeshReturnTableResidue(t *testing.T) {
 				t.Fatalf("table blocking = %v, want %v, findings = %v", got, tc.block, e.out.Findings)
 			}
 		})
+	}
+}
+
+// A hub this install manages points an exit's resolver address at a
+// blackhole while neither of the exit's legs answers (its failover script):
+// a reinstall in that moment is not refused for it. The same route on a host
+// Meridian does not manage still is.
+func TestOwnFailoverBlackholeIsNotAnOverlap(t *testing.T) {
+	files := nodeFiles(t, "hk-hub")
+	fp := FootprintOf(files)
+	var dst netip.Prefix
+	for _, rp := range fp.Routes {
+		if rp.Table == 0 && rp.Family == 6 && !rp.Blackhole && rp.Dev != "" && rp.Dst.IsSingleIP() {
+			dst = rp.Dst
+			break
+		}
+	}
+	if !dst.IsValid() {
+		t.Fatal("the hub routes no single IPv6 address")
+	}
+	const h1 = "1111111111111111111111111111111111111111111111111111111111111111"
+	present := map[string]string{}
+	var man strings.Builder
+	man.WriteString("manifest-begin\nmanifest meridian-node-manifest 1\nmanifest node hk-hub\nmanifest deployment dep-test\n")
+	for _, p := range fp.Files {
+		present[p] = "file 100 yes " + h1
+		man.WriteString("manifest file " + p + " " + h1 + "\n")
+	}
+	man.WriteString("manifest nft inet meridian\nmanifest-end\n")
+	running := "nft table inet meridian {\nroute6 blackhole " + dst.Addr().String() + " dev lo metric 1024 pref medium\n"
+	ev := Evaluate(fixture(t, "clean-debian13.txt", fp, present, man.String()+running), fp, remote("hk-hub"))
+	if ev.Ownership != OwnSame {
+		t.Fatalf("not the same install: %s %v", ev.Ownership, codes(ev, ""))
+	}
+	for _, f := range find(ev, CodeRouteOverlap) {
+		if strings.Contains(f.Message, dst.Addr().String()) {
+			t.Fatalf("own failover blackhole refused: %+v", f)
+		}
+	}
+	// Managed, but another metric (not the failover's replace): an overlap.
+	ev = Evaluate(fixture(t, "clean-debian13.txt", fp, present, man.String()+"nft table inet meridian {\nroute6 blackhole "+dst.Addr().String()+" dev lo metric 100 pref medium\n"), fp, remote("hk-hub"))
+	found100 := false
+	for _, f := range find(ev, CodeRouteOverlap) {
+		found100 = found100 || strings.Contains(f.Message, dst.Addr().String())
+	}
+	if !found100 {
+		t.Fatal("a blackhole at another metric passed as the failover's")
+	}
+	// Managed, a source-specific blackhole (a plain replace does not touch
+	// it): an overlap.
+	ev = Evaluate(fixture(t, "clean-debian13.txt", fp, present, man.String()+"nft table inet meridian {\nroute6 blackhole "+dst.Addr().String()+" from 2001:db8::/32 dev lo metric 1024 pref medium\n"), fp, remote("hk-hub"))
+	foundFrom := false
+	for _, f := range find(ev, CodeRouteOverlap) {
+		foundFrom = foundFrom || strings.Contains(f.Message, dst.Addr().String())
+	}
+	if !foundFrom {
+		t.Fatal("a source-specific blackhole passed as the failover's")
+	}
+	// Not managed by this install: still an overlap.
+	ev = Evaluate(fixture(t, "clean-debian13.txt", fp, nil, "route6 blackhole "+dst.Addr().String()+" dev lo metric 1024 pref medium\n"), fp, remote("hk-hub"))
+	found := false
+	for _, f := range find(ev, CodeRouteOverlap) {
+		found = found || strings.Contains(f.Message, dst.Addr().String())
+	}
+	if !found {
+		t.Fatal("a foreign blackhole for a planned destination is not reported")
 	}
 }

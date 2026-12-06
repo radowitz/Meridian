@@ -187,6 +187,11 @@ type PathSample struct {
 	New    uint64 `json:"new"`
 	// Probe is set when a throughput probe ran on this pass.
 	Probe *ProbeResult `json:"probe,omitempty"`
+	// Outer is the address family the dual leg's peer endpoint has in the
+	// kernel now ("v4", "v6"; "" unknown or not dual).
+	Outer string `json:"outer,omitempty"`
+	// V4Reach: on IPv6, the relay's IPv4 accepted a TCP connection.
+	V4Reach bool `json:"v4_reach,omitempty"`
 }
 
 // Measurement is one pass of the gateway's loop.
@@ -275,6 +280,17 @@ type RelayState struct {
 	SpeedAt      int64  `json:"speed_at"`
 	BaselineKbps int    `json:"baseline_kbps"`
 	BaselineSrc  string `json:"baseline_src"`
+	// The dual leg's outer address family (RelayConfig.Dual; empty
+	// otherwise): see outerStep.
+	Outer        string `json:"outer,omitempty"`
+	OuterSince   int64  `json:"outer_since,omitempty"`
+	OuterReason  string `json:"outer_reason,omitempty"`
+	OuterFails   int    `json:"outer_fails,omitempty"`
+	OuterWSSOKs  int    `json:"outer_wss_oks,omitempty"`
+	OuterBackoff int    `json:"outer_backoff,omitempty"`
+	OuterNextTry int64  `json:"outer_next_try,omitempty"`
+	OuterProbing bool   `json:"outer_probing,omitempty"`
+	OuterLastTry int64  `json:"outer_last_try,omitempty"`
 }
 
 // StateVersion is the controller state's format. Version 1 states (RTT and
@@ -338,6 +354,8 @@ type RelayDecision struct {
 	Leg    string
 	Weight int
 	Drain  bool
+	// Outer: the dual leg's address family to apply ("v4", "v6"; "" not dual).
+	Outer string
 }
 
 // NewState is the state an install starts from: every relay active at
@@ -409,7 +427,11 @@ func Step(c Config, st *State, m Measurement) (*State, Decision) {
 	for _, r := range c.Relays {
 		rs := st.Relays[r.ID]
 		sample, ok := m.Relays[r.ID]
-		observe(&rs.PathState, r.Legs, sample, ok, now, s, true)
+		// A pass that verified a try of IPv4 (switched back at once) leaves
+		// the relay's reachability as it was.
+		if !outerStep(r, rs, sample, ok, now) {
+			observe(&rs.PathState, r.Legs, sample, ok, now, s, true)
+		}
 		readQoS(c, rs, r.ID, m.QoS, now)
 	}
 	if c.Backup != nil {
@@ -440,7 +462,7 @@ func decisionOf(c Config, st *State) Decision {
 		if st.Upstream == UpstreamBackup && !c.Grouped() {
 			w = 0
 		}
-		d.Relays = append(d.Relays, RelayDecision{ID: r.ID, Leg: rs.Leg, Weight: w, Drain: rs.Drain})
+		d.Relays = append(d.Relays, RelayDecision{ID: r.ID, Leg: rs.Leg, Weight: w, Drain: rs.Drain, Outer: rs.Outer})
 	}
 	return d
 }
@@ -819,6 +841,31 @@ func transition(rs *RelayState, id string, now int64, s model.PathQuality) {
 	}
 }
 
+// soleHealthy: r is retained only because it is the only relay of its group
+// that is not disabled (retain() releases a relay once a peer carries, and
+// it has none), while answering well and not throttled. Nothing about it is
+// poor: no alert. Its status and the failover around it are unchanged.
+func soleHealthy(c Config, r RelayConfig, rs *RelayState) bool {
+	if rs.Grade != GradeGood || rs.Throttled || rs.QoS == QoSThrottled {
+		return false
+	}
+	for _, o := range c.Relays {
+		if o.ID == r.ID {
+			continue
+		}
+		disabled := false
+		for _, ov := range c.Settings.Overrides {
+			if ov.Relay == o.ID && ov.Disabled {
+				disabled = true
+			}
+		}
+		if !disabled {
+			return false
+		}
+	}
+	return true
+}
+
 func inSet(status string) bool {
 	return status == StatusActive || status == StatusReduced || status == StatusRecovering
 }
@@ -905,7 +952,7 @@ func weigh(full Config, st *State, now int64) {
 		st.Alert = AlertNothingReachable
 	} else {
 		for _, r := range c.Relays {
-			if rs := st.Relays[r.ID]; retained(rs) {
+			if rs := st.Relays[r.ID]; retained(rs) && !soleHealthy(c, r, rs) {
 				st.Alert = AlertAllPoor
 				if rs.Throttled {
 					st.Alert = AlertAllThrottled

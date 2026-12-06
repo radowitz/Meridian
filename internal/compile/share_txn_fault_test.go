@@ -26,15 +26,15 @@ func txnCases() []txnCase {
 		{
 			name:  "ungrouped",
 			lab:   newShellLab,
-			decA:  "meridian-pathq 1\nupstream main\ndesignated access\nrelay access m02 500 0\nrelay access2 m03 500 0\nbackup 0\nend\n",
-			decB:  "meridian-pathq 1\nupstream backup\ndesignated backup\nrelay access m02 0 1\nrelay access2 m03 0 1\nbackup 0\nend\n",
+			decA:  "meridian-pathq 1\nupstream main\ndesignated access\nrelay access m02 500 0 -\nrelay access2 m03 500 0 -\nbackup 0\nend\n",
+			decB:  "meridian-pathq 1\nupstream backup\ndesignated backup\nrelay access m02 0 1 -\nrelay access2 m03 0 1 -\nbackup 0\nend\n",
 			argsA: "main access m02 500 0 m03 500 0 0", pathA: "main", routeCalls: 20,
 		},
 		{
 			name:  "grouped",
 			lab:   func(t *testing.T) *shellLab { return newShellLabFor(t, noIXCompile(t, relayBackupTopo(nil))) },
-			decA:  "meridian-pathq 1\nupstream main\ndesignated access\nrelay access m05 1000 0\nrelay bk1 m06 0 0\nrelay bk2 m07 0 0\nbackup 0\nend\n",
-			decB:  "meridian-pathq 1\nupstream backup\ndesignated bk1\nrelay access m05 0 0\nrelay bk1 m06 500 0\nrelay bk2 m07 500 0\nbackup 0\nend\n",
+			decA:  "meridian-pathq 1\nupstream main\ndesignated access\nrelay access m05 1000 0 -\nrelay bk1 m06 0 0 -\nrelay bk2 m07 0 0 -\nbackup 0\nend\n",
+			decB:  "meridian-pathq 1\nupstream backup\ndesignated bk1\nrelay access m05 0 0 -\nrelay bk1 m06 500 0 -\nrelay bk2 m07 500 0 -\nbackup 0\nend\n",
 			argsA: "main access m05 1000 0 m06 0 0 m07 0 0 0", pathA: "main", routeCalls: 20,
 		},
 	}

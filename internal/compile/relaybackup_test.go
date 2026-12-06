@@ -284,8 +284,8 @@ func TestRelayBackupMainRelayWSS(t *testing.T) {
 func TestRelayBackupControllerSync(t *testing.T) {
 	l := newShellLabFor(t, noIXCompile(t, relayBackupTopo(nil)))
 	const (
-		decMain = "meridian-pathq 1\nupstream main\ndesignated access\nrelay access m05 1000 0\nrelay bk1 m06 0 0\nrelay bk2 m07 0 0\nbackup 0\nend\n"
-		decBk   = "meridian-pathq 1\nupstream backup\ndesignated bk1\nrelay access m05 0 0\nrelay bk1 m06 500 0\nrelay bk2 m07 500 0\nbackup 0\nend\n"
+		decMain = "meridian-pathq 1\nupstream main\ndesignated access\nrelay access m05 1000 0 -\nrelay bk1 m06 0 0 -\nrelay bk2 m07 0 0 -\nbackup 0\nend\n"
+		decBk   = "meridian-pathq 1\nupstream backup\ndesignated bk1\nrelay access m05 0 0 -\nrelay bk1 m06 500 0 -\nrelay bk2 m07 500 0 -\nbackup 0\nend\n"
 	)
 	var sb strings.Builder
 	step := func(now int, dec string, up []string, wantUp, wantW string, wantSwitched int) {

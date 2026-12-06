@@ -768,7 +768,7 @@ describe("domestic relays sharing the main path", () => {
     });
     renderAt("#/");
     const view = await screen.findByTestId("relay-sharing");
-    expect(screen.getByTestId("sharing-path")).toHaveTextContent("备用枢纽 hkb");
+    await waitFor(() => expect(screen.getByTestId("island")).toHaveTextContent("承载 备用 · hkb"));
     // Compact: the path, the relay count and the problems; the per-relay table is on the exits page.
     expect(within(view).queryByRole("table")).toBeNull();
   });
@@ -805,7 +805,7 @@ describe("domestic relays sharing the main path", () => {
     });
     renderAt("#/");
     await screen.findByTestId("ov-group-backup");
-    expect(screen.getAllByTestId("sharing-path")[0]).toHaveTextContent("备用枢纽 hkb");
+    await waitFor(() => expect(screen.getByTestId("island")).toHaveTextContent("承载 备用 · hkb"));
     const main = screen.getByRole("list", { name: "主组" });
     expect(within(main).getByTestId("ov-relay-access")).toBeInTheDocument();
     const backup = screen.getByRole("list", { name: "备用组 · hkb" });

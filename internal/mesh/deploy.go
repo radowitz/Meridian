@@ -59,6 +59,26 @@ const (
 // Stages lists the stages in order.
 var Stages = []string{StagePlan, StagePreflight, StageCFNode, StageInstall, StageHealth, StageActivate}
 
+// StateWord is a run state in the words the panel shows (names of
+// references and messages carry it; the raw value stays in the journal).
+func StateWord(s string) string {
+	switch s {
+	case StateRunning:
+		return "部署中"
+	case StatePublished:
+		return "已发布"
+	case StateFailed:
+		return "失败，已撤回"
+	case StateCompensating:
+		return "撤回中"
+	case StateCompensationFailed:
+		return "撤回未完成"
+	case StateWithdrawn:
+		return "已撤回"
+	}
+	return s
+}
+
 // Run states.
 const (
 	StateRunning            = "running"
@@ -1206,11 +1226,13 @@ func (d *Deployer) stageHealth(ctx context.Context, j *Journal, p Plan, rec *Sta
 	for _, n := range p.Nodes {
 		if err := d.hostHealth(ctx, j, n, rec); err != nil {
 			rec.Detail = append(rec.Detail, n.ID+": "+d.red(err.Error()))
-			failed = append(failed, n.ID)
+			// The reason goes into the error too: a failed run is
+			// compensated and its stage details are not kept.
+			failed = append(failed, n.ID+"（"+d.red(err.Error())+"）")
 		}
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("Mesh 节点检查失败：%s", strings.Join(failed, ", "))
+		return fmt.Errorf("Mesh 节点检查失败：%s", strings.Join(failed, "；"))
 	}
 	wait, poll := d.HealthWait, d.HealthPoll
 	if wait <= 0 {

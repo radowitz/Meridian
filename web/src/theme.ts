@@ -1,7 +1,9 @@
 // Panel theme: one palette per scheme, shared by the antd ConfigProvider
 // (App.tsx) and the CSS custom properties in styles.css (`--m-*`). The two
-// are kept in step by theme.test.ts. Light: cool gray page, white surfaces,
-// thin borders, blue-cyan accent. Dark: slate "tech" palette. Status colours
+// are kept in step by theme.test.ts. Monochrome with one cold-blue accent
+// (after dinggao-ui): light is a ceramic-white stage with white surfaces and
+// cobalt; dark is an obsidian stage (graded greys, not pure black) with sky
+// blue. Status colours
 // (ok / warn / bad) are for status only. Every text colour meets 4.5:1 on
 // the backgrounds it sits on (checked in theme.test.ts). System fonts only.
 
@@ -28,33 +30,34 @@ export interface Palette {
 
 export const PALETTE: Record<"light" | "dark", Palette> = {
   light: {
-    bg: "#f3f5fa",
+    bg: "#f8f9fb",
     surface: "#ffffff",
-    surface2: "#eef1f8",
-    border: "#e2e7ee",
-    borderStrong: "#cbd3de",
-    text: "#0f172a",
-    text2: "#475569",
-    accent: "#4338ca",
+    surface2: "#f1f3f7",
+    border: "#e6e9ef",
+    borderStrong: "#cfd5de",
+    text: "#0b0c10",
+    text2: "#475161",
+    accent: "#1d5fd6",
     onAccent: "#ffffff",
     ok: "#137a37",
     warn: "#a94f08",
     bad: "#b91c1c",
   },
   dark: {
-    bg: "#0b101a",
-    surface: "#111824",
-    surface2: "#192234",
-    border: "#1f2a3c",
-    borderStrong: "#334155",
-    text: "#e2e8f0",
-    text2: "#94a3b8",
-    accent: "#a5b4fc",
-    onAccent: "#0b101a",
+    bg: "#050608",
+    surface: "#0b0e14",
+    surface2: "#111622",
+    border: "#1a2030",
+    borderStrong: "#2a3345",
+    text: "#e6edf6",
+    text2: "#9aa6b8",
+    accent: "#38bdf8",
+    onAccent: "#050608",
     ok: "#4ade80",
     warn: "#fbbf24",
     bad: "#f87171",
   },
+
 };
 
 /**
@@ -101,6 +104,8 @@ export function themeConfig(dark: boolean): ThemeConfig {
       colorText: p.text,
       colorTextSecondary: p.text2,
       colorTextDescription: p.text2,
+      colorTextPlaceholder: dark ? "#78869c" : "#616b7c",
+      colorTextDisabled: dark ? "#78869c" : "#616b7c",
       colorBgLayout: p.bg,
       colorBgContainer: p.surface,
       colorBgElevated: p.surface,
@@ -130,6 +135,11 @@ export function themeConfig(dark: boolean): ThemeConfig {
       Table: { cellPaddingBlock: 10, cellPaddingInline: 12, headerBg: p.surface, borderColor: p.border, headerSplitColor: "transparent" },
       Card: { colorBorderSecondary: p.border },
       Drawer: { footerPaddingBlock: 12 },
+      // Fields a little rounder than the 8 px base (design B); the group seams stay square.
+      Input: { borderRadius: 10 },
+      InputNumber: { borderRadius: 10 },
+      Select: { borderRadius: 10 },
+      DatePicker: { borderRadius: 10 },
     },
   };
 }

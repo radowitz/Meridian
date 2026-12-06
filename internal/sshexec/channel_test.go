@@ -483,3 +483,128 @@ func TestTunnelChannelCandidate(t *testing.T) {
 		t.Fatalf("connected during the cooldown: %+v (%d)", ct, f.srv.Accepted()-before)
 	}
 }
+
+// The operator's fallback channel: tried when the first channel cannot be
+// reached at all, to the same server with the same pinned key; never after
+// the first one got as far as the server (a refused login stays refused).
+func TestFallbackChannel(t *testing.T) {
+	f := newFixture(t)
+	pw := "pw-" + randHex(6)
+	f.srv.SetPassword(pw)
+	c, _ := f.cs.CreateSSHCredential("p", "", credentials.SSHSecretInput{Kind: credentials.KindPassword, Password: pw})
+	srv := endpoint(f.srv.Host, f.srv.Port)
+	sv, err := f.cs.CreateServer(credentials.ServerInput{Name: "exit", Address: "203.0.113.30", Port: 22, User: "root", Auth: model.AuthPassword, CredentialID: c.ID,
+		Channel: &model.ManagementChannel{Mode: model.ChannelTunnel, Address: "203.0.113.99", Port: 22,
+			Fallback: &model.ManagementChannel{Mode: model.ChannelTunnel, Address: f.srv.Host, Port: f.srv.Port}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.conn.Pool = &Pool{}
+	dl := &dialLog{}
+	f.conn.Dial = dl.dial
+	f.trust(t, sv.ID)
+	dl.mu.Lock()
+	dl.addrs = nil
+	dl.mu.Unlock()
+	res, err := f.conn.RunScript(context.Background(), Target{ServerID: sv.ID, Fingerprint: f.srv.Fingerprint()}, "x")
+	if err != nil {
+		t.Fatalf("fallback not used: %v (dialed %v)", err, dl.list())
+	}
+	if got := dl.list(); len(got) != 2 || got[0] != "203.0.113.99:22" || got[1] != srv || !res.Fallback || res.Channel != model.ChannelTunnel {
+		t.Fatalf("dialed %v, result %+v", got, res)
+	}
+	// The session is filed under the fallback's own identity: reused over
+	// it while it stays, and gone with it when the fallback is changed.
+	res, err = f.conn.RunScript(context.Background(), Target{ServerID: sv.ID}, "x")
+	if err != nil || !res.Reused || !res.Fallback {
+		t.Fatalf("not reused over the fallback: %+v %v", res, err)
+	}
+	moved := model.ManagementChannel{Mode: model.ChannelTunnel, Address: "203.0.113.99", Port: 22,
+		Fallback: &model.ManagementChannel{Mode: model.ChannelTunnel, Address: "127.0.0.1", Port: 1}}
+	if _, err := f.cs.UpdateServer(sv.ID, credentials.ServerPatch{Channel: &moved}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.conn.RunScript(context.Background(), Target{ServerID: sv.ID}, "x"); err == nil || res.Reused {
+		t.Fatalf("the old fallback's session was reused after the fallback changed: %+v %v", res, err)
+	}
+	restore := model.ManagementChannel{Mode: model.ChannelTunnel, Address: "203.0.113.99", Port: 22,
+		Fallback: &model.ManagementChannel{Mode: model.ChannelTunnel, Address: f.srv.Host, Port: f.srv.Port}}
+	if _, err := f.cs.UpdateServer(sv.ID, credentials.ServerPatch{Channel: &restore}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The first channel reaches the server but the login is refused: no
+	// fallback is tried.
+	bad, _ := f.cs.CreateSSHCredential("bad", "", credentials.SSHSecretInput{Kind: credentials.KindPassword, Password: "wrong"})
+	sv2, err := f.cs.CreateServer(credentials.ServerInput{Name: "exit2", Address: "203.0.113.31", Port: 22, User: "root", Auth: model.AuthPassword, CredentialID: bad.ID,
+		Channel: &model.ManagementChannel{Mode: model.ChannelTunnel, Address: f.srv.Host, Port: f.srv.Port,
+			Fallback: &model.ManagementChannel{Mode: model.ChannelTunnel, Address: "127.0.0.1", Port: 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.trust(t, sv2.ID)
+	dl2 := &dialLog{}
+	f.conn.Dial = dl2.dial
+	if _, err := f.conn.RunScript(context.Background(), Target{ServerID: sv2.ID}, "x"); err == nil {
+		t.Fatal("a wrong password was accepted")
+	}
+	for _, a := range dl2.list() {
+		if a != srv {
+			t.Fatalf("fell back after a refused login: %v", dl2.list())
+		}
+	}
+
+	// The first channel unreachable, the fallback refuses the login: the
+	// refusal is what is reported, for the fallback.
+	sv3, err := f.cs.CreateServer(credentials.ServerInput{Name: "exit3", Address: "203.0.113.32", Port: 22, User: "root", Auth: model.AuthPassword, CredentialID: bad.ID,
+		Channel: &model.ManagementChannel{Mode: model.ChannelTunnel, Address: "203.0.113.98", Port: 22,
+			Fallback: &model.ManagementChannel{Mode: model.ChannelTunnel, Address: f.srv.Host, Port: f.srv.Port}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.trust(t, sv3.ID)
+	res3, err := f.conn.RunScript(context.Background(), Target{ServerID: sv3.ID}, "x")
+	if CodeOf(err) != CodeAuthFailed || !res3.Fallback || SafeToRetryOf(err) || !strings.Contains(err.Error(), "203.0.113.98") {
+		t.Fatalf("refused on the fallback: %+v %v", res3, err)
+	}
+
+	// Both down: the error names both channels.
+	f.srv.Close()
+	f.conn.Pool.CloseAll()
+	f.conn.Dial = dl.dial
+	_, err = f.conn.RunScript(context.Background(), Target{ServerID: sv.ID}, "x")
+	if err == nil || !strings.Contains(err.Error(), "203.0.113.99") || !strings.Contains(err.Error(), "备用管理通道") || !NotExecutedOf(err) {
+		t.Fatalf("both down: %v", err)
+	}
+}
+
+func TestFallbackChannelValidation(t *testing.T) {
+	f := newJumpFix(t)
+	nested := model.ManagementChannel{Mode: model.ChannelTunnel, Address: "10.66.0.2",
+		Fallback: &model.ManagementChannel{Mode: model.ChannelTunnel, Address: "10.66.0.3", Fallback: &model.ManagementChannel{Mode: model.ChannelDirect}}}
+	same := model.ManagementChannel{Mode: model.ChannelTunnel, Address: "10.66.0.2", Fallback: &model.ManagementChannel{Mode: model.ChannelTunnel, Address: "10.66.0.2"}}
+	spelled := model.ManagementChannel{Mode: model.ChannelTunnel, Address: "fd66:0:0:3a::2", Fallback: &model.ManagementChannel{Mode: model.ChannelTunnel, Address: "fd66::3a:0:0:0:2"}}
+	samePort := model.ManagementChannel{Mode: model.ChannelTunnel, Address: "10.66.0.2", Fallback: &model.ManagementChannel{Mode: model.ChannelTunnel, Address: "10.66.0.2", Port: 22}}
+	badFb := model.ManagementChannel{Mode: model.ChannelTunnel, Address: "10.66.0.2", Fallback: &model.ManagementChannel{Mode: model.ChannelTunnel, Address: "hub.example"}}
+	for _, ch := range []model.ManagementChannel{nested, same, samePort, spelled, badFb} {
+		ch := ch
+		if _, err := f.cs.UpdateServer(f.targetSv.ID, credentials.ServerPatch{Channel: &ch}); err == nil {
+			t.Fatalf("accepted %+v", ch)
+		}
+	}
+	// Direct first, a jump as fallback: kept (not stored as "no channel"),
+	// and the relay counts as in use (it may not go behind a channel).
+	ok := model.ManagementChannel{Mode: model.ChannelDirect, Fallback: &model.ManagementChannel{Mode: model.ChannelJump, ViaServerID: f.relaySv.ID, Address: "10.198.1.1"}}
+	sv, err := f.cs.UpdateServer(f.targetSv.ID, credentials.ServerPatch{Channel: &ok})
+	if err != nil || sv.Channel == nil || sv.Channel.Fallback == nil || sv.Channel.Fallback.ViaServerID != f.relaySv.ID {
+		t.Fatalf("%+v %v", sv.Channel, err)
+	}
+	tun := model.ManagementChannel{Mode: model.ChannelTunnel, Address: "10.66.0.1"}
+	withFb := model.ManagementChannel{Mode: model.ChannelDirect, Fallback: &tun}
+	for _, ch := range []model.ManagementChannel{tun, withFb} {
+		ch := ch
+		if _, err := f.cs.UpdateServer(f.relaySv.ID, credentials.ServerPatch{Channel: &ch}); err == nil {
+			t.Fatalf("the fallback's relay got %+v", ch)
+		}
+	}
+}

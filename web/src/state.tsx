@@ -98,7 +98,9 @@ export function RouterProvider({ children }: { children: ReactNode }) {
 
   const navigate = useCallback(
     (to: string, opts?: { replace?: boolean }) => {
-      const msg = activeGuard();
+      // Within the same page (a list ↔ one of its items, a filter) nothing is left behind: no guard.
+      const pageOf = (h: string) => /^#\/([^/?]*)/.exec(h)?.[1] ?? "";
+      const msg = pageOf(to) === pageOf(current.current || window.location.hash) ? "" : activeGuard();
       if (!msg) {
         go(to, opts?.replace);
         return;
@@ -127,15 +129,19 @@ export function RouterProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (next === current.current) return;
-      const msg = activeGuard();
+      // Back/forward within the same page leaves nothing behind (as navigate): no guard.
+      const pageOf = (h: string) => /^#\/([^/?]*)/.exec(h)?.[1] ?? "";
+      const msg = pageOf(next) === pageOf(current.current || "#/") ? "" : activeGuard();
       if (!msg) {
         current.current = next;
         show(next);
         return;
       }
       const target = next;
+      // Back to where we were by adding an entry, not by rewriting this one: the entry the back
+      // landed on (the page before) stays in the history.
       reverting.current = true;
-      window.history.replaceState(null, "", current.current || "#/");
+      window.history.pushState(null, "", current.current || "#/");
       reverting.current = false;
       modal.confirm({
         title: "离开这个页面？",
@@ -217,6 +223,29 @@ export function useRouter(): RouterCtx {
  * Asks before navigating away (in-app links, back button, closing the tab)
  * while `dirty` is true.
  */
+/**
+ * A filter kept in the address (?key=value): back, a reload and a link keep it.
+ * Writing replaces the address on the same page (no history step, no leave guard);
+ * the default value is left out of the address.
+ */
+export function useQueryState(key: string, def = ""): [string, (v: string) => void] {
+  const { route, navigate } = useRouter();
+  const value = route.query.get(key) ?? def;
+  const set = useCallback(
+    (v: string) => {
+      const h = window.location.hash || "#/";
+      const i = h.indexOf("?");
+      const p = new URLSearchParams(i < 0 ? "" : h.slice(i + 1));
+      if (!v || v === def) p.delete(key);
+      else p.set(key, v);
+      const path = i < 0 ? h : h.slice(0, i);
+      navigate(path + (p.toString() ? `?${p}` : ""), { replace: true });
+    },
+    [key, def, navigate],
+  );
+  return [value, set];
+}
+
 export function useUnsavedGuard(dirty: boolean, message = "有未保存的修改，离开后会丢失。") {
   // Outside a router (a component shown on its own) there is nothing to leave.
   const registerGuard = useContext(RouterContext)?.registerGuard;
@@ -373,7 +402,8 @@ interface TopologyCtx {
   rulesApply: { fast_apply?: RulesFastApply; apply_required?: boolean } | null;
   /** PUT the working copy; draft skips the validation gate. */
   save: (draft: boolean) => Promise<false | TopologySaveResult>;
-  validate: () => Promise<void>;
+  /** Validates the working copy; resolves with its issues. */
+  validate: () => Promise<Issue[]>;
   /** Drop local edits and re-read the stored document. */
   reload: () => Promise<void>;
   /**
@@ -475,10 +505,11 @@ export function TopologyProvider({ children }: { children: ReactNode }) {
   );
 
   const validate = useCallback(async () => {
-    if (!topo) return;
+    if (!topo) return [];
     const res = await api.validate(topo);
     setIssues(res.issues || []);
     setPaths(res.paths || []);
+    return res.issues || [];
   }, [topo]);
 
   const applyServerChange = useCallback((fn: (t: Topology) => Topology) => {

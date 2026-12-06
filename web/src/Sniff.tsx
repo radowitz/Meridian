@@ -19,10 +19,11 @@
 // (and whether it grows) and sniff_wg_outer, and a plain message when
 // failures concentrate on the tunnel targets while direct works.
 
-import { Alert, Button, Checkbox, Input, Space, Switch, Typography } from "antd";
+import { Alert, App as AntApp, Button, Checkbox, Input, Space, Typography } from "antd";
+import { LiquidSwitch as Switch } from "./glass/LiquidSwitch";
 import { useEffect, useState } from "react";
 import * as api from "./api";
-import { href, useOptionalRouter } from "./state";
+import { href, useOptionalRouter, useOptionalStatus, useTopologyDocIfLoaded, useUnsavedGuard } from "./state";
 import type { SniffDiagnosis, SniffRecord, SniffSettings, SniffTargetDiag, SniffView } from "./types";
 import {
   ApiErrorAlert,
@@ -171,7 +172,7 @@ export function ResultCell({ r }: { r: SniffRecord }) {
       ) : r.result === "active" ? (
         <StatusTag kind="running">{label}</StatusTag>
       ) : FAILURE_RESULTS.has(r.result) ? (
-        <Typography.Text type="warning">{label}</Typography.Text>
+        <StatusTag kind="attention">{label}</StatusTag>
       ) : (
         <Typography.Text type="secondary">{label}</Typography.Text>
       )}
@@ -282,7 +283,7 @@ export function SniffSummary({ v }: { v: SniffView }) {
         </StatusTag>
       ) : null}
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        按名字 {byName} · 按地址 {byAddr} · 当前连接 {h.active}
+        按名字 {byName.toLocaleString()} · 按地址 {byAddr.toLocaleString()} · 当前连接 {(h.active ?? 0).toLocaleString()}
         {h.relaying !== undefined ? `（转发中 ${h.relaying}）` : ""}
       </Typography.Text>
     </Space>
@@ -302,18 +303,35 @@ function SettingForm({ v, onSaved }: { v: SniffView; onSaved: () => void }) {
     setPorts(cur.ports.join(", "));
     setEch(cur.ech_public_names.join(", "));
     setRecord(cur.record_names);
-  }, [cur.enabled, cur.ports, cur.ech_public_names, cur.record_names]);
+    // By value: a re-read (立即自检) returns new arrays with the same content, which must not reset typed input.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cur.enabled, cur.ports.join(","), cur.ech_public_names.join(","), cur.record_names]);
   const confirm = useConfirmDanger();
+  const { message } = AntApp.useApp();
+  const sniffStatus = useOptionalStatus();
+  const [portError, setPortError] = useState<string | null>(null);
+  // Changed but not saved: leaving the page asks first.
+  const dirty = enabled !== cur.enabled || ports !== cur.ports.join(", ") || ech !== cur.ech_public_names.join(", ") || record !== cur.record_names;
+  useUnsavedGuard(dirty, "按域名嗅探的设置还没保存，离开后会丢失。");
   const save = async () => {
     setError(null);
+    setPortError(null);
     const list = (s: string) =>
       s
         .split(/[,，\s]+/)
         .map((x) => x.trim())
         .filter(Boolean);
+    // Ports are checked here, next to the field, not after a round trip.
+    // Only when sniffing is on (the server checks the ports only then; an old value must not block an unrelated save).
+    const bad = enabled ? list(ports).filter((p) => !/^\d+$/.test(p) || Number(p) < 1 || Number(p) > 65535) : [];
+    if (bad.length) {
+      setPortError(`端口要是 1–65535 的整数：${bad.join("、")}`);
+      return;
+    }
     const body: SniffSettings = {
       enabled,
-      ports: list(ports).map(Number),
+      // Sniffing off: send the valid ports only (the server does not check them then, but must decode them).
+      ports: list(ports).filter((p) => /^\d+$/.test(p) && Number(p) >= 1 && Number(p) <= 65535).map(Number),
       ech_public_names: list(ech),
       record_names: record,
     };
@@ -321,6 +339,8 @@ function SettingForm({ v, onSaved }: { v: SniffView; onSaved: () => void }) {
       setBusy(true);
       try {
         await api.putSniff(body);
+        message.success("已保存，安装到网关后生效");
+        sniffStatus?.refresh();
         onSaved();
       } catch (e) {
         setError(e instanceof api.ApiError ? e : new api.ApiError(0, {}));
@@ -346,7 +366,8 @@ function SettingForm({ v, onSaved }: { v: SniffView; onSaved: () => void }) {
       </Space>
       <Space wrap>
         <Typography.Text>接管的 TCP 端口</Typography.Text>
-        <Input value={ports} onChange={(e) => setPorts(e.target.value)} aria-label="嗅探端口" className="input-w200" />
+        <Input value={ports} onChange={(e) => { setPorts(e.target.value); setPortError(null); }} aria-label="嗅探端口" className="input-w200" status={portError ? "error" : undefined} />
+        {portError ? <Typography.Text type="danger" style={{ fontSize: 12 }} data-testid="sniff-port-error">{portError}</Typography.Text> : null}
         <Typography.Text>ECH 公共名（按地址判断）</Typography.Text>
         <Input value={ech} onChange={(e) => setEch(e.target.value)} aria-label="ECH 公共名" className="input-w240" />
       </Space>
@@ -354,7 +375,7 @@ function SettingForm({ v, onSaved }: { v: SniffView; onSaved: () => void }) {
         记录嗅探读到的名字
       </Checkbox>
       <Note inline>只存在网关本机、保留 24 小时、可随时清空；名字属于敏感信息，默认不记录。保存后经预检、确认、安装生效。</Note>
-      <Button type="primary" onClick={() => void save()} loading={busy}>
+      <Button onClick={() => void save()} loading={busy}>
         保存设置
       </Button>
       {error ? <ApiErrorAlert error={error} /> : null}
@@ -393,6 +414,9 @@ function primaryAlert(v: SniffView): { type: "error" | "warning" | "info"; text:
 
 /** The forwarder's paths: last self-check, counters, per-target failures. */
 export function SniffPaths({ d, onCheck, busy }: { d: SniffDiagnosis; onCheck?: () => void; busy?: boolean }) {
+  const pathsTopo = useTopologyDocIfLoaded()?.topo;
+  const targetName = (t: string) =>
+    targetText(t, (kind, id) => (kind === "group" ? pathsTopo?.region_groups?.find((g) => g.id === id)?.name : pathsTopo?.nodes.find((n) => n.id === id)?.name));
   const sc = d.self_check;
   const p = SNIFF_PATHS[d.paths] ?? SNIFF_PATHS.unchecked;
   const minutes = Math.round((d.window_s || 900) / 60);
@@ -428,7 +452,7 @@ export function SniffPaths({ d, onCheck, busy }: { d: SniffDiagnosis; onCheck?: 
           {d.verdict ? (
             <StatusReason
               kind={d.verdict.code === "ok" ? "ok" : d.verdict.code === "default_failed" ? "failed" : "unverified"}
-              label={d.verdict.default || sc?.default || "—"}
+              label={d.verdict.default || sc?.default ? targetName((d.verdict.default || sc?.default)!) : "—"}
               reason={d.verdict.code === "ok" ? null : d.verdict.reason}
             />
           ) : (
@@ -454,7 +478,7 @@ export function SniffPaths({ d, onCheck, busy }: { d: SniffDiagnosis; onCheck?: 
           )}
         </KV>
         <KV label="WireGuard 外层包 sniff_wg_outer">
-          {d.wg_outer?.present ? `${d.wg_outer.packets} 个包已放行` : <StatusTag kind="failed">计数器不存在：规则缺少外层包放行</StatusTag>}
+          {d.wg_outer?.present ? `${d.wg_outer.packets.toLocaleString()} 个包已放行` : <StatusTag kind="failed">计数器不存在：规则缺少外层包放行</StatusTag>}
         </KV>
       </div>
       {(d.targets ?? []).length > 0 ? (
@@ -480,7 +504,7 @@ export function SniffPaths({ d, onCheck, busy }: { d: SniffDiagnosis; onCheck?: 
               width: 150,
               render: (_, r) => (
                 <span className="inline-status">
-                  <EllipsisText mono text={r.target} />
+                  <EllipsisText text={targetName(r.target)} />
                   {r.default ? <span className="muted">默认</span> : null}
                 </span>
               ),
@@ -494,26 +518,30 @@ export function SniffPaths({ d, onCheck, busy }: { d: SniffDiagnosis; onCheck?: 
             {
               title: `${minutes} 分钟内解析失败`,
               kind: "fixed",
+              align: "right",
               width: 110,
-              render: (_, r) => r.recent_resolve_failed,
+              render: (_, r) => r.recent_resolve_failed.toLocaleString(),
             },
             {
               title: "连接失败",
               kind: "fixed",
+              align: "right",
               width: 80,
-              render: (_, r) => r.recent_dial_failed,
+              render: (_, r) => r.recent_dial_failed.toLocaleString(),
             },
             {
               title: "连上后失败",
               kind: "fixed",
+              align: "right",
               width: 90,
-              render: (_, r) => r.recent_relay_failed ?? 0,
+              render: (_, r) => (r.recent_relay_failed ?? 0).toLocaleString(),
             },
             {
               title: "成功",
               kind: "fixed",
+              align: "right",
               width: 70,
-              render: (_, r) => r.recent_ok,
+              render: (_, r) => r.recent_ok.toLocaleString(),
             },
           ]}
         />
@@ -524,6 +552,10 @@ export function SniffPaths({ d, onCheck, busy }: { d: SniffDiagnosis; onCheck?: 
 
 /** Rules page section: setting, coverage, health and recent decisions. */
 export function SniffSection() {
+  // Readable names for rule ids and targets (the topology is loaded on the rules page).
+  const loadedTopo = useTopologyDocIfLoaded()?.topo;
+  const nameOf = (kind: "group" | "exit", id: string) => (kind === "group" ? loadedTopo?.region_groups?.find((g) => g.id === id)?.name : loadedTopo?.nodes.find((n) => n.id === id)?.name);
+  const ruleName = (id: string) => loadedTopo?.rules.find((r) => r.id === id)?.name || id;
   const st = useApi(() => api.getSniff(), []);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<api.ApiError | null>(null);
@@ -565,6 +597,9 @@ export function SniffSection() {
           </Note>
           <SafetyNotice kind="failclosed">转发服务停止或崩溃时，被接管的连接直接失败，不会绕过。</SafetyNotice>
           <SettingForm v={v} onSaved={() => void st.reload()} />
+          {/* Folded: the reference for how far sniffing reaches, not something to read every visit. */}
+          <details className="sniff-coverage-fold">
+          <summary>判断范围与代价</summary>
           <div data-testid="sniff-coverage" className="sniff-coverage">
             {(
               [
@@ -583,6 +618,7 @@ export function SniffSection() {
               </div>
             ))}
           </div>
+          </details>
           <Space wrap data-testid="sniff-runtime">
             <Typography.Text strong>网关上的状态</Typography.Text>
             <SniffSummary v={v} />
@@ -676,13 +712,13 @@ export function SniffSection() {
                   title: "规则",
                   kind: "ellipsis",
                   width: 130,
-                  render: (_, r) => (r.rule_id ? r.rule_id : r.rule_index < 0 ? "名单 / 默认组" : ""),
+                  render: (_, r) => (r.rule_id ? ruleName(r.rule_id) : r.rule_index < 0 ? "名单 / 默认组" : ""),
                 },
                 {
                   title: "目标",
                   kind: "ellipsis",
                   width: 130,
-                  dataIndex: "target",
+                  render: (_, r) => targetText(r.target, nameOf),
                 },
                 {
                   title: "结果",

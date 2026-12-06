@@ -1,3 +1,5 @@
+import { RULES_PAGE_SIZE } from "../RulesPage";
+import { PHONE_CARDS } from "../ui";
 // The row-oriented tables at phone width (390 px class; STACK_QUERY matches):
 // rules, servers, SSH and SOCKS keys, remote-access devices, deploy remote
 // nodes and deployment records render as stacked cards in the demo's
@@ -41,7 +43,7 @@ describe("demo at phone width: stacked cards", () => {
     expect(wrap.querySelector("table")).toBeNull();
     expect(document.querySelector(".page .ant-table-cell-fix-right")).toBeNull();
     const list = cards("rule-row-");
-    expect(list).toHaveLength(50);
+    expect(list).toHaveLength(RULES_PAGE_SIZE);
     for (const c of list.slice(0, 5)) {
       const name = c.dataset.testid!.slice("rule-row-".length);
       expect(within(c).getByRole("button", { name: /编\s*辑/ })).toBeInTheDocument();
@@ -51,16 +53,22 @@ describe("demo at phone width: stacked cards", () => {
     const second = list[1].dataset.testid!.slice("rule-row-".length);
     fireEvent.click(within(list[1]).getAllByRole("button").find((b) => /^提前 /.test(b.getAttribute("aria-label") ?? ""))!);
     await waitFor(() => expect(screen.getByTestId(`rule-pos-${second}`)).toHaveTextContent(/^1$/));
-    // Page 2 starts at 51.
+    // Page 2 starts right after the first page.
     fireEvent.click(within(wrap as HTMLElement).getByTitle("2"));
-    await waitFor(() => expect(cards("rule-row-")[0].querySelector(".rule-pos")).toHaveTextContent(/^51$/));
+    await waitFor(() => expect(cards("rule-row-")[0].querySelector(".rule-pos")).toHaveTextContent(new RegExp(`^${RULES_PAGE_SIZE + 1}$`)));
   });
 
   it("servers and keys: one card per row with every action", async () => {
     phoneWidth();
     await renderDemoPage("healthy", "servers");
     layoutChecks("phone #/servers");
-    expect(cards("server-row-")).toHaveLength(await count("/api/servers", "servers"));
+    const total = await count("/api/servers", "servers");
+    // A phone shows the first PHONE_CARDS cards; 再显示 brings the rest.
+    expect(cards("server-row-")).toHaveLength(Math.min(total, PHONE_CARDS));
+    if (total > PHONE_CARDS) {
+      fireEvent.click(screen.getByRole("button", { name: /再显示/ }));
+      expect(cards("server-row-")).toHaveLength(Math.min(total, 2 * PHONE_CARDS));
+    }
   });
 
   it("keys: SSH and SOCKS credentials", async () => {
@@ -121,6 +129,8 @@ describe("demo at phone width: stacked cards", () => {
     expect(root.querySelector("[data-overflow='true']")).toBeNull();
     for (const w of root.querySelectorAll(".data-table-wrap")) expect(w).toHaveAttribute("data-stacked", "true");
     expect(within(screen.getByTestId("link-log-abnormal")).getAllByRole("listitem").length).toBeGreaterThan(4);
+    // A long list grows in steps on a phone: show it all first.
+    for (let more = screen.queryAllByRole("button", { name: /再显示/ }); more.length; more = screen.queryAllByRole("button", { name: /再显示/ })) for (const b of more) fireEvent.click(b);
     const shapes = screen.getAllByTestId("link-event").map((e) => e.getAttribute("data-shape"));
     expect(shapes).toContain("gap");
     expect(shapes).toContain("merged");

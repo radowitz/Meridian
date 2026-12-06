@@ -398,7 +398,7 @@ func TestShareApplyOneBatchAndRefusals(t *testing.T) {
 func TestShareFailoverDecisionAndFallback(t *testing.T) {
 	l := newShellLab(t)
 	// 1. The controller decides; the same decision twice is applied once.
-	l.write("decision", "meridian-pathq 1\nupstream main\ndesignated access2\nrelay access m02 300 0\nrelay access2 m03 700 0\nbackup 0\nend\n")
+	l.write("decision", "meridian-pathq 1\nupstream main\ndesignated access2\nrelay access m02 300 0 -\nrelay access2 m03 700 0 -\nbackup 0\nend\n")
 	if out, err := l.bash("share_step\nshare_step\n"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -409,7 +409,7 @@ func TestShareFailoverDecisionAndFallback(t *testing.T) {
 		t.Fatal("designated relay not applied to table 102")
 	}
 	// 2. A decision naming a foreign interface is refused: fallback.
-	l.write("decision", "meridian-pathq 1\nupstream main\ndesignated access\nrelay access eth0 500 0\nrelay access2 m03 500 0\nbackup 0\nend\n")
+	l.write("decision", "meridian-pathq 1\nupstream main\ndesignated access\nrelay access eth0 500 0 -\nrelay access2 m03 500 0 -\nbackup 0\nend\n")
 	l.write("up-m02", "")
 	l.write("up-m03", "")
 	out, err := l.bash("share_step\ncat " + l.run + "/upstream\n")

@@ -345,7 +345,7 @@ func compile(t model.Topology, decisions map[string]string) (*Bundle, error) {
 			add(prefix+strings.TrimPrefix(ExtHealthScript, "/"), renderExtHealthScript(exits, n.ID))
 			add(prefix+"etc/systemd/system/"+ExtHealthUnit, renderExtHealthUnit())
 		}
-		if len(refreshTunnels(n, nodeTunnels)) > 0 {
+		if endpointRefresh(n, nodeTunnels) {
 			add(prefix+strings.TrimPrefix(EndpointRefreshScript, "/"), renderEndpointRefresh(n, nodeTunnels))
 			add(prefix+"etc/systemd/system/"+EndpointRefreshUnit, renderEndpointRefreshUnit())
 			add(prefix+"etc/systemd/system/"+EndpointRefreshTimer, renderEndpointRefreshTimer())

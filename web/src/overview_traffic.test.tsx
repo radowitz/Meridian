@@ -109,15 +109,11 @@ describe("overview", () => {
       "GET /api/leakcheck": () => ({ items: [] }),
     });
     renderAt("#/");
-    const status = await screen.findByTestId("overview-status");
-    await waitFor(() => expect(within(status).getByTestId("ov-path")).toHaveTextContent("主链路"));
+    // The path and 防泄露 are in the island at the top (no repeated status row on the page).
+    await waitFor(() => expect(screen.getByTestId("island")).toHaveTextContent("主链路"));
+    expect(screen.queryByTestId("overview-status")).toBeNull();
     expect(screen.queryByText(/下一步该做什么/)).toBeNull();
-    // 防泄露 is a fact like the others: direct child of the status line, same classes, label + tag only.
-    const leak = await within(status).findByTestId("leak-status-line");
-    expect(leak.parentElement).toBe(status);
-    expect(leak).toHaveClass("ov-fact");
-    expect(Array.from(leak.children).map((c) => c.className.split(" ")[0])).toEqual(["ov-label", "status-text"]);
-    for (const f of Array.from(status.children)) expect(f).toHaveClass("ov-fact");
+    expect(await screen.findByTestId("leak-pill")).toHaveTextContent("防泄露正常");
     expect(await screen.findByTestId("groups-tile-actual-g0")).toHaveTextContent("香港二号");
     expect(await within(screen.getByTestId("groups-tile-row-g0")).findByText(/38\.0 ms/)).toBeInTheDocument();
     expect(await screen.findByTestId("ov-tunnels")).toHaveTextContent("全部正常 · 6 条");
@@ -170,7 +166,7 @@ describe("overview", () => {
     fakeApi({ "GET /api/topology": () => topology(), "GET /api/link-log/current": () => ({ available: false, code: "agent_unavailable" }) });
     renderAt("#/");
     expect(await screen.findByTestId("ov-tunnels")).toHaveTextContent("状态未知 · 宿主通道不可用");
-    expect(within(screen.getByTestId("overview-log-links")).getByRole("link", { name: "链路日志" })).toHaveAttribute("href", "#/link-log");
+    expect(screen.getByRole("link", { name: "隧道" })).toHaveAttribute("href", "#/link-log");
   });
 });
 

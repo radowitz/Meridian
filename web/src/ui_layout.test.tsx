@@ -388,7 +388,7 @@ describe("DataTable at phone width (stacked cards)", () => {
     const { container } = render(<DataTable<Card> rowKey="id" columns={ccols} dataSource={many} pageSize={10} secondary={(r) => <span>{`次要 ${r.id}`}</span>} />);
     expect(container.querySelectorAll(".data-card")).toHaveLength(10);
     const first = container.querySelector<HTMLElement>(".data-card")!;
-    const toggle = within(first).getByRole("button", { name: "详情" });
+    const toggle = within(first).getByRole("button", { name: "更多信息" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -419,7 +419,7 @@ describe("DataTable at phone width (stacked cards)", () => {
     expect(screen.getByText("次要 c21")).toBeInTheDocument();
     expect(container.textContent).toContain("共 25 条");
     // c22 cannot expand, but its detail field still has a toggle.
-    await userEvent.click(within(container.querySelectorAll<HTMLElement>(".data-card")[2]).getByRole("button", { name: "详情" }));
+    await userEvent.click(within(container.querySelectorAll<HTMLElement>(".data-card")[2]).getByRole("button", { name: "更多信息" }));
     expect(screen.queryByText("次要 c22")).toBeNull();
     expect(onExpand).toHaveBeenCalledWith(["c21", "c22"]);
     await userEvent.click(within(container.querySelector<HTMLElement>(".data-cards-pagination")!).getByTitle("1"));

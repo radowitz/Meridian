@@ -16,15 +16,27 @@ const DecisionHeader = "meridian-pathq 1"
 //	meridian-pathq 1
 //	upstream <main|backup>
 //	designated <relay id|backup>
-//	relay <id> <leg iface> <weight 0-1000> <drain 0|1>   (one per relay, config order)
+//	relay <id> <leg iface> <weight 0-1000> <drain 0|1> <outer v4|v6|->   (one per relay, config order;
+//	      outer: the family to apply to a dual leg, "-" without one)
 //	backup <drain 0|1>
 //	end
 func FormatDecision(d Decision) string {
 	var sb strings.Builder
 	sb.WriteString(DecisionHeader + "\n")
 	fmt.Fprintf(&sb, "upstream %s\ndesignated %s\n", d.Upstream, d.Designated)
+	// The outer field only when some relay has a dual leg: a script
+	// installed before it (five fields) keeps reading the decisions of a
+	// topology without one.
+	outer := false
 	for _, r := range d.Relays {
-		fmt.Fprintf(&sb, "relay %s %s %d %d\n", r.ID, r.Leg, r.Weight, b2i(r.Drain))
+		outer = outer || r.Outer != ""
+	}
+	for _, r := range d.Relays {
+		if outer {
+			fmt.Fprintf(&sb, "relay %s %s %d %d %s\n", r.ID, r.Leg, r.Weight, b2i(r.Drain), dash(r.Outer))
+		} else {
+			fmt.Fprintf(&sb, "relay %s %s %d %d\n", r.ID, r.Leg, r.Weight, b2i(r.Drain))
+		}
 	}
 	fmt.Fprintf(&sb, "backup %d\nend\n", b2i(d.BackupDrain))
 	return sb.String()
@@ -53,7 +65,10 @@ func ParseDecision(c Config, out string) (Decision, error) {
 	sum := 0
 	for i, r := range c.Relays {
 		f = strings.Fields(lines[3+i])
-		if len(f) != 5 || f[0] != "relay" || f[1] != r.ID {
+		if len(f) == 5 {
+			f = append(f, "-")
+		}
+		if len(f) != 6 || f[0] != "relay" || f[1] != r.ID {
 			return d, fmt.Errorf("decision: relay %s", r.ID)
 		}
 		ok := false
@@ -61,11 +76,17 @@ func ParseDecision(c Config, out string) (Decision, error) {
 			ok = ok || l.Iface == f[2]
 		}
 		w, err := strconv.Atoi(f[3])
-		if !ok || err != nil || w < 0 || w > Buckets || (f[4] != "0" && f[4] != "1") {
+		// "-": leave the leg as it is; a family only for a dual leg.
+		outerOK := f[5] == "-" || (f[5] == "v4" || f[5] == "v6") && r.Dual != nil
+		if !ok || err != nil || w < 0 || w > Buckets || (f[4] != "0" && f[4] != "1") || !outerOK {
 			return d, fmt.Errorf("decision: relay %s values", r.ID)
 		}
 		sum += w
-		d.Relays = append(d.Relays, RelayDecision{ID: r.ID, Leg: f[2], Weight: w, Drain: f[4] == "1"})
+		outer := f[5]
+		if outer == "-" {
+			outer = ""
+		}
+		d.Relays = append(d.Relays, RelayDecision{ID: r.ID, Leg: f[2], Weight: w, Drain: f[4] == "1", Outer: outer})
 	}
 	f = strings.Fields(lines[3+len(c.Relays)])
 	if len(f) != 2 || f[0] != "backup" || (f[1] != "0" && f[1] != "1") {
@@ -130,6 +151,7 @@ const StatusHeader2 = "meridian-upstream 2"
 //	      <rx bytes> <tx bytes> <rx B/s> <tx B/s> <new conns> <suspicious|->
 //	      <probe at> <probe kbps|-> <probe loss‰|-> <probe ok 0|1|-> <probe bytes today>
 //	      <qos ok|throttled|unknown|off> <speed kbps|-> <speed at> <baseline kbps> <baseline src nominal|p90|->
+//	      <outer v4|v6> <outer since> <outer reason|->   (the leg in use: its address family; a dual leg's last change)
 //	backup <hub> <iface> <grade> <rtt_us|-> <loss‰|-> <last rtt_us|-> <last loss‰|->
 //	       <measured at> <rx bytes> <tx bytes> <drain>
 //	backup_group <backup hub> <relay id>…   (backup group only, instead of backup)
@@ -179,13 +201,15 @@ func FormatStatus(c Config, st *State, beat int64, controller string) string {
 		if qos == "" {
 			qos = QoSUnknown
 		}
-		fmt.Fprintf(&sb, "relay %s %s %s %d %d %s %d %s %s %s %s %s %d %d %d %d %d %d %s %d %s %s %s %d %s %s %d %d %s\n",
+		outerSince, outerReason := outerChange(r, rs)
+		fmt.Fprintf(&sb, "relay %s %s %s %d %d %s %d %s %s %s %s %s %d %d %d %d %d %d %s %d %s %s %s %d %s %s %d %d %s %s %d %s\n",
 			r.ID, rs.Leg, rs.Status, w, b2i(rs.Drain), dash(rs.Reason), rs.StatusSince,
 			gradeOr(rs.Grade), usOr(rs.Have && rs.RTTEWMA > 0, rs.RTTEWMA), intOr(rs.Have, int(rs.LossEWMA+0.5)),
 			usOr(rs.LastRTT > 0, rs.LastRTT), intOr(rs.Have, rs.LastLoss), rs.MeasuredAt,
 			rs.RxBytes, rs.TxBytes, rs.RxBps, rs.TxBps, rs.NewConns, dash(rs.Suspicious),
 			rs.ProbeAt, intOr(rs.ProbeAt > 0, rs.ProbeKbps), intOr(rs.ProbeAt > 0, rs.ProbeLoss), probeOK, rs.ProbeBytesToday,
-			qos, intOr(rs.SpeedKbps > 0, rs.SpeedKbps), rs.SpeedAt, rs.BaselineKbps, dash(rs.BaselineSrc))
+			qos, intOr(rs.SpeedKbps > 0, rs.SpeedKbps), rs.SpeedAt, rs.BaselineKbps, dash(rs.BaselineSrc),
+			outerOf(r, rs), outerSince, dash(outerReason))
 	}
 	if b := st.Backup; b != nil && c.Backup != nil {
 		fmt.Fprintf(&sb, "backup %s %s %s %s %s %s %s %d %d %d %d\n",

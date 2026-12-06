@@ -4,11 +4,11 @@
 // configuration: shown once in a dialog (text, copy, download, a QR code
 // drawn in the browser), held only in component state, gone on close.
 
+import { useIslandFact } from "./island";
 import {
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
-  MobileOutlined,
   PlusOutlined,
   ReloadOutlined,
   SyncOutlined,
@@ -26,15 +26,14 @@ import {
   Modal,
   QRCode,
   Space,
-  Switch,
   Tag,
-  Tooltip,
   Typography,
 } from "antd";
-import { useEffect, useMemo, useState } from "react";
+import { LiquidSwitch as Switch } from "./glass/LiquidSwitch";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api";
 import type { ApiError } from "./api";
-import { href, useRouter, useStatus } from "./state";
+import { href, useRouter, useStatus, useUnsavedGuard } from "./state";
 import type { RemoteAccessView, RemoteDeviceConfigResult, RemoteDevicePatch, RemoteDeviceView, RemoteFastApply, RemoteMode, RemoteRuntimeView, RemoteSettingsPatch, RouterForward } from "./types";
 import {
   RowActions,
@@ -62,7 +61,7 @@ import {
   useApi,
   useConfirmDanger,
   type StatusKind,
-  Note,
+  Note, useGuardedClose, Tip,
 } from "./ui";
 
 const MODE_TITLE: Record<RemoteMode, string> = { full: "全隧道", home: "仅家网" };
@@ -104,8 +103,27 @@ function deviceStatus(d: RemoteDeviceView, rt: RemoteRuntimeView | undefined): {
  * The one-time configuration. `result` lives only in the parent's state and
  * is dropped by onClose; nothing here writes it anywhere else.
  */
+/** The system share sheet (a phone: send the file to the family member's chat or AirDrop); hidden where files cannot be shared. */
+function ShareConfigButton({ filename, text }: { filename: string; text: string }) {
+  const file = useMemo(() => (typeof File === "undefined" ? null : new File([text], filename, { type: "text/plain" })), [filename, text]);
+  const nav = typeof navigator === "undefined" ? undefined : (navigator as Navigator & { canShare?: (d: ShareData) => boolean });
+  if (!file || !nav?.share || !nav.canShare?.({ files: [file] })) return null;
+  return (
+    <Button size="small" onClick={() => void nav.share({ files: [file], title: filename }).catch(() => undefined)}>
+      分享
+    </Button>
+  );
+}
+
 export function ConfigOnceDialog({ result, title, onClose }: { result: RemoteDeviceConfigResult | null; title: string; onClose: () => void }) {
   const [ack, setAck] = useState(false);
+  const { navigate } = useRouter();
+  // The private key is shown once: leaving the page (back, the dock, a reload) while it is open asks first.
+  const leaving = useRef(false);
+  if (!result) leaving.current = false;
+  useUnsavedGuard(!!result && !leaving.current, "这份配置里的私钥关闭后无法再次显示：确定离开吗？");
+  // The device works only after an install (not applied at once): offer the way there.
+  const needsInstall = !!result?.apply_required && result.fast_apply?.status !== "applied";
   const [big, setBig] = useState(false);
   useEffect(() => {
     setAck(false);
@@ -129,9 +147,24 @@ export function ConfigOnceDialog({ result, title, onClose }: { result: RemoteDev
           <Checkbox checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="config-ack">
             我已导入设备或保存好配置，知道关闭后无法再次显示
           </Checkbox>
-          <Button type="primary" disabled={!ack} onClick={onClose}>
-            关闭
-          </Button>
+          <Space>
+            {needsInstall ? (
+              <Button
+                disabled={!ack}
+                onClick={() => {
+                  leaving.current = true;
+                  onClose();
+                  // After the dialog's close has rendered (its leave guard is off by then): no "leave?" for this.
+                  window.setTimeout(() => navigate(href("deploy")), 0);
+                }}
+              >
+                关闭并去部署
+              </Button>
+            ) : null}
+            <Button type="primary" disabled={!ack} onClick={onClose}>
+              关闭
+            </Button>
+          </Space>
         </Space>
       }
     >
@@ -165,6 +198,7 @@ export function ConfigOnceDialog({ result, title, onClose }: { result: RemoteDev
                 <Button size="small" icon={<DownloadOutlined />} onClick={() => downloadText(result.config.filename || "meridian.conf", text)}>
                   下载 {result.config.filename}
                 </Button>
+                <ShareConfigButton filename={result.config.filename || "meridian.conf"} text={text} />
                 <span className="muted">{MODE_TITLE[result.config.mode]}</span>
               </Space>
               <pre className="config-pre" data-testid="config-text" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", overflowX: "hidden" }}>
@@ -263,7 +297,12 @@ interface SettingsValues {
 
 function SettingsSection({ view, onSaved }: { view: RemoteAccessView; onSaved: (v: RemoteAccessView, what: string) => void }) {
   const [form] = Form.useForm<SettingsValues>();
+  // Typed but not saved: leaving the page asks first.
+  const [dirty, setDirty] = useState(false);
+  useUnsavedGuard(dirty, "远程接入的入口设置还没保存，离开后会丢失。");
+  const { message } = AntApp.useApp();
   const act = useAction();
+  const confirm = useConfirmDanger();
   const [refused, setRefused] = useState<ApiError | null>(null);
   const [handled, setHandled] = useState(false);
   const s = view.settings;
@@ -302,11 +341,29 @@ function SettingsSection({ view, onSaved }: { view: RemoteAccessView; onSaved: (
     if (v.ipv6_prefix.trim() !== s.ipv6_prefix) body.ipv6_prefix = v.ipv6_prefix.trim();
     if (v.mtu !== s.mtu) body.mtu = v.mtu;
     if (v.keepalive !== s.keepalive) body.keepalive = v.keepalive;
-    if (Object.keys(body).length === 0) return;
+    if (Object.keys(body).length === 0) {
+      message.info("没有改动");
+      setDirty(false);
+      return;
+    }
     const r = await act.run(() => api.putRemoteAccess(body), "save", onError);
-    if (r) onSaved(r, "远程接入设置已保存");
+    if (r) {
+      setDirty(false);
+      onSaved(r, "远程接入设置已保存");
+    }
   };
+  // Turning it off cuts every device's access: ask first when devices exist.
   const toggle = (enabled: boolean) =>
+    // Any device counts: one disabled here may still be on the gateway until the next install.
+    !enabled && view.devices.length > 0
+      ? confirm({
+          title: "停用远程接入？",
+          consequence: "所有远程设备都将无法再连回家里；之后可以重新打开，设备和它们的配置都保留。",
+          okText: "停用",
+          onOk: () => doToggle(false),
+        })
+      : doToggle(enabled);
+  const doToggle = (enabled: boolean) =>
     act.run(
       async () => {
         const r = await api.putRemoteAccess({ enabled });
@@ -338,7 +395,7 @@ function SettingsSection({ view, onSaved }: { view: RemoteAccessView; onSaved: (
       }
     >
       {act.error && !handled ? <ApiErrorAlert error={act.error} onClose={act.clear} /> : null}
-      <Form form={form} layout="vertical" initialValues={initial} requiredMark="optional" autoComplete="off" className="remote-settings">
+      <Form form={form} layout="vertical" initialValues={initial} requiredMark="optional" autoComplete="off" className="remote-settings" onValuesChange={() => setDirty(true)}>
         <div className="form-grid">
           <Form.Item
             name="endpoint"
@@ -374,7 +431,7 @@ function SettingsSection({ view, onSaved }: { view: RemoteAccessView; onSaved: (
           </Space>
         </div>
         <Space wrap>
-          <Button type="primary" loading={act.busy === "save"} onClick={() => void save()}>
+          <Button loading={act.busy === "save"} onClick={() => void save()}>
             保存设置
           </Button>
           {outdated > 0 ? <Typography.Text type="warning">改动会让已经下发的配置过期（{outdated} 台已过期），需要给这些设备重新生成配置。</Typography.Text> : (
@@ -386,7 +443,7 @@ function SettingsSection({ view, onSaved }: { view: RemoteAccessView; onSaved: (
         <div style={{ marginTop: 16 }}>
           <Facts
             items={[
-              ["网关公钥", <Mono key="pk" copy>{s.public_key}</Mono>],
+              ["网关公钥", <Mono key="pk" copy ellipsis>{s.public_key}</Mono>],
               ["网关隧道地址", <span key="a" className="mono">{[s.gateway_ipv4, s.gateway_ipv6].filter(Boolean).join("  ") || "—"}</span>],
               ["设备", `${view.devices.length} / ${s.max_devices}`],
             ]}
@@ -497,16 +554,17 @@ function DeviceDrawer({
     if (r) onSaved(r.device, r.fast_apply);
   };
 
+  const guardedClose = useGuardedClose(form, onClose, open);
   return (
     <Drawer
       title={device ? `编辑设备「${device.name}」` : "添加设备"}
       open={open}
-      onClose={onClose}
+      onClose={guardedClose}
       width={600}
       destroyOnHidden
       footer={
         <Space>
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={guardedClose}>取消</Button>
           <Button type="primary" loading={act.busy === "save"} onClick={() => void save()}>
             {device ? "保存" : "添加并生成配置"}
           </Button>
@@ -550,6 +608,10 @@ function DeviceDrawer({
 
 export default function RemotePage() {
   const view = useApi(() => api.getRemoteAccess(), []);
+  // Enabled devices only (a disabled one is off the gateway, whatever its last reading),
+  // and only when the gateway's live state was read for each of them.
+  const devs = (view.data?.devices ?? []).filter((x) => x.enabled);
+  useIslandFact(view.data?.runtime?.available && devs.length && devs.every((x) => x.runtime) ? `${devs.filter((x) => x.runtime?.online).length} / ${devs.length} 台在线` : null);
   const { markApplyRequired, install, refresh } = useStatus();
   const { route, navigate } = useRouter();
   const { message } = AntApp.useApp();
@@ -637,19 +699,18 @@ export default function RemotePage() {
         width: 180,
         render: (_: unknown, d: RemoteDeviceView) => (
           <div>
-            <Space size={4} wrap>
-              <MobileOutlined />
-              <Tooltip title={<>密钥生成于 <TimeText value={d.key_created_at} />{d.preshared_key ? "，带预共享密钥" : ""}</>}>
+            <span className="remote-device-name">
+              <Tip title={<>密钥生成于 <TimeText value={d.key_created_at} />{d.preshared_key ? "，带预共享密钥" : ""}</>}>
                 <Typography.Text strong>{d.name}</Typography.Text>
-              </Tooltip>
+              </Tip>
               {d.config_outdated ? (
-                <Tooltip title="网关这边和配置有关的设置（Endpoint、端口、密钥、地址池、模式、MTU、Keepalive）改过了，设备上的配置可能连不上。重新生成并重新导入。">
+                <Tip title="网关这边和配置有关的设置（Endpoint、端口、密钥、地址池、模式、MTU、Keepalive）改过了，设备上的配置可能连不上。重新生成并重新导入。">
                   <StatusTag kind="attention">
                     配置已过期
                   </StatusTag>
-                </Tooltip>
+                </Tip>
               ) : null}
-            </Space>
+            </span>
             {d.notes ? <EllipsisText className="muted cell-small" text={d.notes} /> : null}
           </div>
         ),
@@ -659,9 +720,9 @@ export default function RemotePage() {
         kind: "fixed",
         width: 96,
         render: (_: unknown, d: RemoteDeviceView) => (
-          <Tooltip title={MODE_SHORT[d.mode]}>
+          <Tip title={MODE_SHORT[d.mode]}>
             <Tag color={d.mode === "full" ? "blue" : "default"}>{MODE_TITLE[d.mode]}</Tag>
-          </Tooltip>
+          </Tip>
         ),
       },
       {
@@ -688,7 +749,7 @@ export default function RemotePage() {
               </StatusTag>
               {d.runtime ? (
                 <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                  握手 <TimeText value={d.runtime.last_handshake_at} empty="从未" /> · ↓{bytes(d.runtime.rx_bytes)} ↑{bytes(d.runtime.tx_bytes)}
+                  握手 <TimeText value={d.runtime.last_handshake_at} empty="从未" /> · ↓ {bytes(d.runtime.rx_bytes)} ↑ {bytes(d.runtime.tx_bytes)}
                 </div>
               ) : null}
             </div>
@@ -744,19 +805,27 @@ export default function RemotePage() {
       {changed || (pendingInstall && v && v.devices.length > 0) ? <ApplyRequiredNotice what={changed ? "远程接入已修改" : "有远程接入改动或其他改动"} /> : null}
       <ApiErrorAlert error={act.error} onClose={act.clear} />
       <DataView state={view} rows={8}>
-        {(v) => (
+        {(v) => {
+          // Not on the device count: deleting the last device must not move (and remount) the settings form.
+          const configured = !!v.settings.endpoint && !!v.settings.listen_port;
+          const setup = (
+            <>
+              <SettingsSection
+                view={v}
+                onSaved={(r, what) => {
+                  view.setData((old) => (old ? { ...r, runtime: old.runtime } : r));
+                  changedDoc(what);
+                }}
+              />
+              <RouterForwardBlock f={v.router_forward} enabled={v.settings.enabled} />
+            </>
+          );
+          return (
           <>
             <div className="page-notes" data-testid="remote-independent">
               <Note>远程接入独立于拓扑和部署引导，只在这一页改；安装到网关后生效。</Note>
             </div>
-            <SettingsSection
-              view={v}
-              onSaved={(r, what) => {
-                view.setData((old) => (old ? { ...r, runtime: old.runtime } : r));
-                changedDoc(what);
-              }}
-            />
-            <RouterForwardBlock f={v.router_forward} enabled={v.settings.enabled} />
+            {configured ? null : setup}
             <IssueList issues={v.issues ?? []} />
             <Section
               title={`设备（${v.devices.length}）`}
@@ -802,6 +871,8 @@ export default function RemotePage() {
                 />
               )}
             </Section>
+            {/* Set up once: below the devices (who is online, add a device) when it is done. */}
+            {configured ? setup : null}
             <DeviceDrawer
               open={editing !== null}
               device={editing === "new" ? null : editing}
@@ -823,7 +894,8 @@ export default function RemotePage() {
               }}
             />
           </>
-        )}
+          );
+        }}
       </DataView>
       <ConfigOnceDialog result={once?.result ?? null} title={once?.title ?? ""} onClose={() => setOnce(null)} />
     </Page>
