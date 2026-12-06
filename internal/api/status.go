@@ -93,10 +93,10 @@ type statusView struct {
 	Install    statusInstall `json:"install"`
 	// PreviousAvailable: a previous snapshot exists, so a rollback has
 	// something to go back to.
-	PreviousAvailable bool               `json:"previous_available"`
+	PreviousAvailable bool `json:"previous_available"`
 	// Previous: what a rollback goes back to (absent when unknown).
-	Previous *statusPrevious `json:"previous,omitempty"`
-	Pending           *apply.PendingView `json:"pending"`
+	Previous *statusPrevious    `json:"previous,omitempty"`
+	Pending  *apply.PendingView `json:"pending"`
 	// Nodes is every managed node's install state; PendingNodes counts the
 	// rows with pending true.
 	Nodes        []nodeInstallState `json:"nodes"`

@@ -771,10 +771,10 @@ type ConnectionTest struct {
 	Channel string `json:"channel,omitempty"`
 	// Fallback: the test went over the fallback channel (the first one
 	// could not be reached).
-	Fallback bool `json:"fallback,omitempty"`
-	OS      string `json:"os,omitempty"`
-	Kernel  string `json:"kernel,omitempty"`
-	Arch    string `json:"arch,omitempty"`
+	Fallback bool   `json:"fallback,omitempty"`
+	OS       string `json:"os,omitempty"`
+	Kernel   string `json:"kernel,omitempty"`
+	Arch     string `json:"arch,omitempty"`
 	// WANInterface is the interface of the server's default route (IPv4,
 	// else IPv6) as the test read it; empty when there is none.
 	WANInterface string `json:"wan_interface,omitempty"`
