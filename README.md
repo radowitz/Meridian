@@ -24,6 +24,31 @@ flowchart LR
   ex --> net["境外互联网"]
 ```
 
+## 界面一览
+
+面板是一个网页，电脑和手机都能用，深色、浅色跟随系统，也可以手动切换。截图来自面板自带的演示数据（合成的拓扑和设备），不是真实网关。
+
+- **顶部灵动岛**：一眼看到现在走哪条线路、网关有没有同步、防泄露是否正常；有待部署的改动、部署进行中或出现告警时，会在旁边多出一颗胶囊，点一下就到对应页面。进入不同页面，灵动岛会换成这一页的关键数字，比如「14 个节点 · 21 条链路」「7/7 地区组连通」。
+- **底部导航**：玻璃质感的导航栏放最常用的概览、拓扑、出口、日志；其余页面在「全部」里，电脑上按 ⌘K（Ctrl+K）随时搜索打开。
+- **为排查而设计**：日志里点开一条连接，就能看到它命中的规则和去向，一键测命中或为这个域名新建规则；危险操作默认停在「取消」，编辑到一半离开会先问你。
+- **手机也好用**：表格自动变成卡片，拓扑有节点和链路列表可直接点选，告警永远排在顶栏最前。
+
+<p align="center"><img src="docs/assets/ui/overview-dark.png" width="100%" alt="概览（深色）：灵动岛、网速、出口、国内中继和连接状态"></p>
+
+| 浅色概览 | 拓扑 |
+|---|---|
+| <img src="docs/assets/ui/overview-light.png" alt="概览（浅色）"> | <img src="docs/assets/ui/topology-dark.png" alt="拓扑：网关、中继、枢纽组和各出口，圆点表示到各枢纽的链路状态"> |
+| **出口与地区组** | **连接日志** |
+| <img src="docs/assets/ui/exits-light.png" alt="出口：枢纽运行状态、国内中继分担和各地区组"> | <img src="docs/assets/ui/conn-log-dark.png" alt="连接日志：正在转发的连接和历史记录，可按去向、结果、名字筛选"> |
+| **部署** | **⌘K 命令面板** |
+| <img src="docs/assets/ui/deploy-light.png" alt="部署：网关、远端节点、待安装的改动和自动部署"> | <img src="docs/assets/ui/palette-dark.png" alt="命令面板：搜索并打开任意页面"> |
+
+<p align="center">
+  <img src="docs/assets/ui/phone-overview.png" width="30%" alt="手机：概览">
+  <img src="docs/assets/ui/phone-topology.png" width="30%" alt="手机：拓扑">
+  <img src="docs/assets/ui/phone-exits.png" width="30%" alt="手机：出口">
+</p>
+
 ## 支持哪些形态
 
 首次配置向导有四种模板，每种一张图见 [docs/user/topologies.md](docs/user/topologies.md)：
