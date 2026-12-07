@@ -671,7 +671,7 @@ function IslandHeader({ page, label, fact }: { page: string; label?: string; fac
       );
   }
   return (
-    <header className="island-bar" data-glass-skip="">
+    <header className="island-bar">
       <div className="island-group" data-testid="global-status">
         <div className={`dynamic-island${page ? " is-paged" : ""}${page && fact ? " has-fact" : ""}`} data-testid="island">
           <a className="island-brand" href={href("")} aria-label="Meridian 首页" onClick={go(href(""))}>
@@ -964,8 +964,8 @@ function Shell({ themePref, setThemePref }: { themePref: ThemePref; setThemePref
       </main>
       <div ref={store} hidden data-testid="page-help-store" />
       {helpOpen ? <HelpGuide groups={guideGroups} page={helpFor} slot={slot} onClose={closeHelp} /> : null}
-      {sheet ? <div className="nav-sheet-scrim" data-glass-skip="" onClick={closeSheet} aria-hidden="true" /> : null}
-      <div id="nav-sheet" data-glass-skip="" className={`nav-sheet${sheet ? " is-open" : ""}`} inert={!sheet}>
+      {sheet ? <div className="nav-sheet-scrim" onClick={closeSheet} aria-hidden="true" /> : null}
+      <div id="nav-sheet" className={`nav-sheet${sheet ? " is-open" : ""}`} inert={!sheet}>
         <div className="cmd-input-row">
           <SearchOutlined aria-hidden="true" />
           <input
@@ -1055,8 +1055,7 @@ function Shell({ themePref, setThemePref }: { themePref: ThemePref; setThemePref
           </button>
         </div>
       </div>
-      {/* Floating layers (island, sheet, dock) carry data-glass-skip: a glass card never pictures them as part of the page behind it. */}
-      <div className="dock-bar" data-glass-skip="">
+      <div className="dock-bar">
         <nav aria-label="常用页面">
           <GlassDock
             items={DOCK}
