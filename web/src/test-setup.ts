@@ -1,17 +1,9 @@
 // Vitest setup (jsdom). Not imported by the app, so none of this is bundled.
-import "./react19_antd";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 // The selector engine jsdom uses, as text (see installSelectorEngineCache).
 import nwsapiSource from "nwsapi/src/nwsapi.js?raw";
-import { unmountConfirm, unmountToaster } from "./glass_ui";
-
-// UI SDK (the glass kit's behaviour) asks CSS.supports, which jsdom lacks.
-if (typeof CSS === "undefined") (globalThis as { CSS?: unknown }).CSS = {};
-if (typeof CSS.supports !== "function") Object.defineProperty(CSS, "supports", { value: () => false, configurable: true });
-
-if (typeof Element.prototype.getAnimations !== "function") Element.prototype.getAnimations = () => [];
 
 // antd renders slowly in jsdom; give async queries room.
 configure({ asyncUtilTimeout: 5000 });
@@ -121,8 +113,6 @@ Element.prototype.scrollIntoView ??= function () {};
 
 afterEach(() => {
   cleanup();
-  unmountConfirm();
-  unmountToaster();
   vi.restoreAllMocks();
   sessionStorage.clear();
   localStorage.clear();

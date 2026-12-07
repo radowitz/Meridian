@@ -254,8 +254,11 @@ export function onGlassLost(fn: () => void): () => void {
 
 const supported = () => typeof document !== "undefined" && !/jsdom/i.test(navigator.userAgent);
 
-/** The shared renderer on its offscreen canvas. Null where WebGL2 is not available. */
-function createEngine(canvas: HTMLCanvasElement, onLost?: () => void): Engine | null {
+/**
+ * A renderer on `canvas`: an offscreen one (shared) or a control's own
+ * visible canvas (drawn into directly). Null where WebGL2 is not available.
+ */
+export function createEngine(canvas: HTMLCanvasElement, onLost?: () => void): Engine | null {
   if (!supported()) return null;
   try {
     const own = canvas.isConnected;
@@ -304,7 +307,7 @@ function build() {
 }
 
 /** Runs `fn` once the browser is idle after the first paint. */
-function whenIdle(fn: () => void) {
+export function whenIdle(fn: () => void) {
   const later = () => ("requestIdleCallback" in window ? window.requestIdleCallback(fn, { timeout: 1200 }) : setTimeout(fn, 300));
   requestAnimationFrame(later);
 }
@@ -371,6 +374,10 @@ export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 export const smootherstep = (t: number) => {
   t = clamp(t, 0, 1);
   return t * t * t * (t * (t * 6 - 15) + 10);
+};
+export const smootherstepDeriv = (t: number) => {
+  t = clamp(t, 0, 1);
+  return 30 * t * t * (t - 1) * (t - 1);
 };
 /** Quintic ease with a small controlled overshoot (dinggao springQuint). */
 export const springQuint = (t: number, overshoot = 0.065) => {

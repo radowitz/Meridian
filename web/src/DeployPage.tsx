@@ -16,8 +16,7 @@ import {
   RollbackOutlined,
   SendOutlined,
 } from "@ant-design/icons";
-import { Alert, Collapse, Empty, Modal, Space, Tag, Typography } from "antd";
-import { Button, message, Dropdown } from "./glass_ui";
+import { Alert, App as AntApp, Button, Collapse, Dropdown, Empty, Modal, Space, Tag, Typography } from "antd";
 import { DeployCapsule } from "./glass/DeployCapsule";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import * as api from "./api";
@@ -636,6 +635,7 @@ function InstallSection({ host, reloadHost, nodes }: { host: HostStatus | undefi
   const { install, status, refresh } = useStatus();
   const confirm = useConfirmDanger();
   const act = useAction();
+  const { message } = AntApp.useApp();
   const [result, setResult] = useState<{ kind: "install" | "apply" | "rollback" | "recover"; res: ApplyResult | { host?: HostReport | null; mode?: string } } | null>(null);
   // A withdrawn gateway keeps only the LAN guard: a reinstall is a first
   // install again (pre-check required) and there is nothing to roll back.

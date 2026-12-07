@@ -1,6 +1,5 @@
 import { LatencyBadge } from "./LatencyBadge";
-import { Tag, Typography } from "antd";
-import { Button } from "./glass_ui";
+import { Button, Tag, Typography } from "antd";
 import { useState } from "react";
 import * as api from "./api";
 import type { GroupHubState, Link, MeshLegReport, Topology } from "./types";

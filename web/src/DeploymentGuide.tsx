@@ -10,8 +10,7 @@ import { deployPendingNodes } from "./automatic_deploy";
 // Kept in its own component on purpose (a later layout rework of every
 // page); it uses the shared helpers of ui.tsx as they are.
 
-import { Alert, Collapse, Space, Tag, Typography } from "antd";
-import { Button } from "./glass_ui";
+import { Alert, Button, Collapse, Space, Tag, Typography } from "antd";
 import { DeployCapsule } from "./glass/DeployCapsule";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "./api";
@@ -882,6 +881,7 @@ export function DeploymentGuide({ onChanged, header, onLinkChanged, onAuto }: {
             </div>
           ),
           okText: "开始自动部署",
+          mobileFull: true,
           onOk: () => {
             const start = () => act.run(async () => {
               if (progress) {

@@ -32,8 +32,24 @@ import {
   RightOutlined,
   StarOutlined,
 } from "@ant-design/icons";
-import { Alert, AutoComplete, Checkbox, Drawer, Form, Input, InputNumber, Radio, Select, Space, Tooltip, Typography } from "antd";
-import { Button, message, Dropdown, Segmented, Popover, Card } from "./glass_ui";
+import {
+  Alert,
+  App as AntApp,
+  AutoComplete,
+  Button,
+  Checkbox,
+  Drawer,
+  Dropdown,
+  Form,
+  Input,
+  InputNumber,
+  Popover,
+  Radio,
+  Select,
+  Space,
+  Tooltip,
+  Typography,
+} from "antd";
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as api from "./api";
 import { applyDeployLinkChanges, deployTopology } from "./automatic_deploy";
@@ -372,7 +388,7 @@ function GroupCard({
     : "";
 
   return (
-    <Card ref={ref} className={`group-card${highlighted ? " highlighted" : ""}${open ? " open" : ""}`} data-testid={`group-${g.id}`}>
+    <div ref={ref} className={`group-card${highlighted ? " highlighted" : ""}${open ? " open" : ""}`} data-testid={`group-${g.id}`}>
       <div className="group-card-head">
         <Button
           type="text"
@@ -434,11 +450,13 @@ function GroupCard({
               );
             })}
         </div>
-        <Segmented
+        <Radio.Group
           size="small"
+          optionType="button"
+          className="mode-seg"
           value={g.mode}
           disabled={!!act.busy || (g.mode === "auto" && eligible.length === 0)}
-          onChange={(v) => setMode(v as typeof g.mode)}
+          onChange={(e) => setMode(e.target.value)}
           options={[
             { value: "auto", label: "自动" },
             { value: "manual", label: "手动" },
@@ -777,11 +795,19 @@ function GroupCard({
       ) : null}
 
       <div className="group-card-foot">
-        <Popover title="引用这个组的地方" label={g.in_use_by.length > 0 ? `被 ${g.in_use_by.length} 处引用` : "未被引用"} content={<RefList refs={g.in_use_by} empty="没有规则引用这个组" />} />
+        <Popover
+          trigger="click"
+          title="引用这个组的地方"
+          content={<RefList refs={g.in_use_by} empty="没有规则引用这个组" />}
+        >
+          <Button size="small" type="link" style={{ paddingInline: 0 }}>
+            {g.in_use_by.length > 0 ? `被 ${g.in_use_by.length} 处引用` : "未被引用"}
+          </Button>
+        </Popover>
       </div>
       </div>
       <RefusedDialog error={refused} title={`地区组「${label}」仍被引用，未删除`} onClose={() => setRefused(null)} />
-    </Card>
+    </div>
   );
 }
 
@@ -1202,7 +1228,7 @@ function GroupDrawer({
           <Checkbox>要求 IPv6</Checkbox>
         </Form.Item>
         <Form.Item name="mode" label="模式">
-          <Segmented aria-label="模式" options={[{ value: "auto", label: "自动" }, { value: "manual", label: "手动" }]} />
+          <Radio.Group optionType="button" buttonStyle="solid" options={[{ value: "auto", label: "自动" }, { value: "manual", label: "手动" }]} />
         </Form.Item>
         {mode === "manual" ? (
           <>
@@ -1517,6 +1543,7 @@ function ExitDrawer({
       title: "保存出口并自动部署？",
       consequence: "将预检并下发当前待安装的节点和链路。遇到上联 MTU 过大时会采用可验证的较低值。部署可能短暂中断相关路径；可以切到别的页面看，部署会继续，但不要关闭浏览器标签页。",
       okText: "保存并部署",
+      mobileFull: true,
       onOk: submit,
     });
   }
@@ -1902,6 +1929,7 @@ export default function ExitsPage() {
   const { route, navigate } = useRouter();
   // A phone: the relays fold away while they share normally (the region groups come first).
   const phonePage = useMediaQuery(STACK_QUERY);
+  const { message } = AntApp.useApp();
   const [editing, setEditing] = useState<RegionGroupView | null | "new">(null);
   const [changed, setChanged] = useState(false);
   const act = useAction();

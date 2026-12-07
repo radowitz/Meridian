@@ -1,6 +1,5 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
 import { randomBytes } from "node:crypto";
 import type { Plugin } from "vite";
 import { vendorChunk } from "./chunks";
@@ -31,7 +30,7 @@ function buildVersion(): Plugin {
 // neighbour, because the gateway serves every file over one connection.
 
 export default defineConfig(({ command }) => ({
-  plugins: [react(), tailwindcss(), buildVersion()],
+  plugins: [react(), buildVersion()],
   define: command === "build" ? { __MERIDIAN_BUILD__: JSON.stringify(BUILD_ID) } : {},
   server: {
     port: 5173,

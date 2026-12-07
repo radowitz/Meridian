@@ -1,13 +1,13 @@
 import { IslandFactContext, islandFactFor, nextIslandFact, type IslandFact } from "./island";
 import { AutoDeployProvider, useOptionalAutoDeployProgress } from "./AutoDeployProgress";
-import { DOCK_ICONS, GlassDock, LineIcon, type DockItem } from "./glass/GlassDock";
-import { GlassButton } from "./components/liquid-glass/glass-button";
+import { DOCK_ICONS, LineIcon, LiquidDock, type DockItem } from "./glass/LiquidDock";
 // Application shell: theme, panel token gate, sidebar + top bar, hash routes.
 
 import {
   BranchesOutlined,
   CloudOutlined,
   CloudServerOutlined,
+  CompassOutlined,
   CloudUploadOutlined,
   FileSearchOutlined,
   HistoryOutlined,
@@ -23,8 +23,22 @@ import {
   PlayCircleOutlined,
   SearchOutlined,
 } from "@ant-design/icons";
-import { App as AntApp, ConfigProvider, Form, Input, Menu, Modal, Result, Skeleton, Space, Tooltip, Typography, type MenuProps } from "antd";
-import { Button, message, Dropdown } from "./glass_ui";
+import {
+  App as AntApp,
+  Button,
+  ConfigProvider,
+  Dropdown,
+  Form,
+  Input,
+  Menu,
+  Modal,
+  Result,
+  Skeleton,
+  Space,
+  Tooltip,
+  Typography,
+  type MenuProps,
+} from "antd";
 import zhCN from "antd/locale/zh_CN";
 import {
   Component,
@@ -141,7 +155,7 @@ export const NAV: RouteGroup[] = [
       route("exits", "出口", <LineIcon d={DOCK_ICONS.exits} />, () => import("./ExitsPage")),
       route("rules", "分流规则", <BranchesOutlined />, () => import("./RulesPage")),
       // A bare `#dns` (the old anchor of the resolution section on the lists page) parses to the page "dns".
-      route("dns", "解析设置", <LineIcon d={DOCK_ICONS.dns} />, () => import("./DNSView")),
+      route("dns", "解析设置", <CompassOutlined />, () => import("./DNSView")),
       route("lists", "名单", <UnorderedListOutlined />, () => import("./ListsPage")),
     ],
   },
@@ -745,6 +759,7 @@ function ThemeMenu({ pref, setPref }: { pref: ThemePref; setPref: (p: ThemePref)
 
 /** Changes the administrator's password (PUT /api/auth/admin). */
 function AccountButton() {
+  const { message } = AntApp.useApp();
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm<{ current_password: string; username: string; password: string; confirm: string }>();
   const [busy, setBusy] = useState(false);
@@ -944,7 +959,7 @@ function Shell({ themePref, setThemePref }: { themePref: ThemePref; setThemePref
     <div className="shell">
       <div className="stage-aura" aria-hidden="true" />
       <IslandHeader page={route.page} label={current?.label} fact={islandFact} />
-      <main className="content" ref={mainRef} tabIndex={-1} inert={sheet || helpOpen}>
+      <main className="content" ref={mainRef} tabIndex={-1} {...{ inert: sheet || helpOpen ? "" : undefined }}>
           {redirect !== undefined ? null : Component ? (
             <HelpSlotContext.Provider value={slot}>
               <IslandFactContext.Provider value={setIslandFact}>
@@ -965,7 +980,7 @@ function Shell({ themePref, setThemePref }: { themePref: ThemePref; setThemePref
       <div ref={store} hidden data-testid="page-help-store" />
       {helpOpen ? <HelpGuide groups={guideGroups} page={helpFor} slot={slot} onClose={closeHelp} /> : null}
       {sheet ? <div className="nav-sheet-scrim" onClick={closeSheet} aria-hidden="true" /> : null}
-      <div id="nav-sheet" className={`nav-sheet${sheet ? " is-open" : ""}`} inert={!sheet}>
+      <div id="nav-sheet" className={`nav-sheet${sheet ? " is-open" : ""}`} {...{ inert: sheet ? undefined : "" }}>
         <div className="cmd-input-row">
           <SearchOutlined aria-hidden="true" />
           <input
@@ -1057,35 +1072,31 @@ function Shell({ themePref, setThemePref }: { themePref: ThemePref; setThemePref
       </div>
       <div className="dock-bar">
         <nav aria-label="常用页面">
-          <GlassDock
+          <LiquidDock
             items={DOCK}
-            compact={narrow}
+            slot={narrow ? 54 : 62}
             active={dockActive}
             onSelect={(key, e) => {
-              e.preventDefault();
-              // The page already open is not opened again (a drag of the lens that ends where it began).
-              if (key === dockActive) return;
+              e?.preventDefault();
               navigate(href(key === "overview" ? "" : key));
             }}
           />
         </nav>
-        {/* The dot sits over the button, not in it: the glass button's labels animate (and would carry it along). */}
-        <span className="dock-all-wrap">
-          <GlassButton
-            ref={trigger}
-            className={`dock-all${sheet ? " is-open" : ""}`}
-            aria-label="全部页面"
-            aria-expanded={sheet}
-            aria-controls="nav-sheet"
-            title="全部页面（⌘K）"
-            onClick={() => (sheet ? closeSheet() : openSheet())}
-          >
-            <AppstoreOutlined />
-            <span className="dock-all-label">全部</span>
-            <kbd className="dock-kbd hide-sm">⌘K</kbd>
-          </GlassButton>
-          {pendingAny ? <span className="dock-all-dot" role="img" aria-label="有改动待部署" /> : null}
-        </span>
+        <button
+          ref={trigger}
+          type="button"
+          className={`dock-all${sheet ? " is-open" : ""}`}
+          aria-label="全部页面"
+          aria-expanded={sheet}
+          aria-controls="nav-sheet"
+          title="全部页面（⌘K）"
+          onClick={() => (sheet ? closeSheet() : openSheet())}
+        >
+          <AppstoreOutlined />
+          <span className="dock-all-label">全部</span>
+          {pendingAny ? <span className="dock-all-dot" aria-label="有改动待部署" /> : null}
+          <kbd className="dock-kbd hide-sm">⌘K</kbd>
+        </button>
       </div>
     </div>
   );
@@ -1102,13 +1113,12 @@ function useNarrow(px: number): boolean {
   return narrow;
 }
 
-/** The pages in the dock; every page is in the full menu. */
+/** The four pages in the dock; every page is in the full menu. */
 const DOCK: DockItem[] = [
   { key: "overview", label: "概览", href: href(""), icon: DOCK_ICONS.overview },
   { key: "topology", label: "拓扑", href: href("topology"), icon: DOCK_ICONS.topology },
   { key: "exits", label: "出口", href: href("exits"), icon: DOCK_ICONS.exits },
-  // Tab groups (page_tabs.ts) are one entry each, lit on every tab of the group.
-  { key: "dns", label: "解析", title: "解析与名单", href: href("dns"), icon: DOCK_ICONS.dns },
+  // The log pages are tabs of one entry (page_tabs.ts): lit on all three.
   { key: "conn-log", label: "日志", href: href("conn-log"), icon: DOCK_ICONS.logs },
 ];
 

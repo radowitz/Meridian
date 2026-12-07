@@ -118,21 +118,3 @@ describe("navigation", () => {
     expect(await screen.findByText("没有这个页面")).toBeInTheDocument();
   });
 });
-
-describe("dock", () => {
-  it("holds 解析与名单, lit on both of its tabs, and goes there", async () => {
-    fakeApi();
-    renderAt("#/lists");
-    await screen.findByRole("heading", { level: 1, name: "名单" });
-    const dock = screen.getByRole("navigation", { name: "常用页面" });
-    const entry = within(dock).getByRole("link", { name: "解析与名单" });
-    expect(entry).toHaveAttribute("href", "#/dns");
-    expect(entry).toHaveAttribute("aria-current", "page");
-    await userEvent.click(within(dock).getByRole("link", { name: "出口" }));
-    await screen.findByRole("heading", { level: 1, name: "出口" });
-    expect(within(dock).getByRole("link", { name: "解析与名单" })).not.toHaveAttribute("aria-current");
-    await userEvent.click(within(dock).getByRole("link", { name: "解析与名单" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "解析设置" })).toBeInTheDocument();
-    expect(within(dock).getByRole("link", { name: "解析与名单" })).toHaveAttribute("aria-current", "page");
-  });
-});

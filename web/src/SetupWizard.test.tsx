@@ -168,7 +168,7 @@ describe("setup wizard", () => {
     const bh = await screen.findByTestId("wizard-backup-hub", {}, { timeout: 4000 });
     // Restored from the stored record, the confirmed NIC kept over the detected one.
     expect((within(bh).getByLabelText("备用枢纽名称") as HTMLInputElement).value).toBe("备用枢纽");
-    expect(((await within(bh).findByLabelText("备用枢纽WAN 网卡")) as HTMLInputElement).value).toBe("ens4");
+    expect((within(bh).getByLabelText("备用枢纽WAN 网卡") as HTMLInputElement).value).toBe("ens4");
     const br = screen.getByTestId("wizard-backup-relay-0");
     expect((within(br).getByLabelText("备用中继 1名称") as HTMLInputElement).value).toBe("备用中继 A");
     // Another backup relay: incomplete until it has a server.

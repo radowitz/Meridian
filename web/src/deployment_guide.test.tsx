@@ -128,7 +128,7 @@ describe("deployment guide", () => {
     expect(await screen.findByTestId("deploy-review")).toBeInTheDocument();
     await userEvent.click(screen.getByTestId("deploy-install"));
     const dialog = await waitFor(() => {
-      const el = document.querySelector<HTMLElement>('[data-testid="glass-confirm"]');
+      const el = document.querySelector<HTMLElement>(".ant-modal-confirm");
       if (!el) throw new Error("no confirm dialog");
       return el;
     });
@@ -253,7 +253,7 @@ describe("deployment guide", () => {
     const dialog = await screen.findByTestId("deploy-skip-confirm");
     expect(dialog).toHaveTextContent("保持「待处理」");
     expect(dialog).toHaveTextContent("会继续等待的节点：hkb、gw");
-    const modal = dialog.closest<HTMLElement>('[data-testid="glass-confirm"]')!;
+    const modal = dialog.closest<HTMLElement>(".ant-modal-confirm")!;
     await userEvent.click(within(modal).getByRole("button", { name: /跳过这一台/ }));
     await waitFor(() => expect(api.find("POST /api/deploy/runs/deploy-1/skip")).toHaveLength(1));
     expect(api.find("POST /api/deploy/runs/deploy-1/skip")[0].body).toEqual({ node_id: "dc2" });

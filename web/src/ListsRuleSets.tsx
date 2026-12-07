@@ -2,8 +2,7 @@
 // per-set update and an "update all" job (POST /api/rule-sets/update-all,
 // polled until done). Editing stays on the rules page.
 
-import { Space, Typography } from "antd";
-import { Button } from "./glass_ui";
+import { Button, Space, Typography } from "antd";
 import { useEffect, useState } from "react";
 import * as api from "./api";
 import type { ApiError } from "./api";

@@ -3,8 +3,7 @@
 // domestic relays, tunnels (only abnormal ones), remote access. Every fact
 // is real data or an explicit unknown; unknown never reads as normal.
 
-import { Space, Typography } from "antd";
-import { Button } from "./glass_ui";
+import { Button, Space, Typography } from "antd";
 import { useEffect, type ReactNode } from "react";
 import type { LinkLogAnswer, RegionGroupView, RegionGroupsView, Sharing, SharingRelay } from "./types";
 import { ExitLatencyValue, useExitLatency } from "./ExitLatency";

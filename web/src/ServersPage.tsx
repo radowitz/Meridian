@@ -6,8 +6,22 @@ import { useIslandFact } from "./island";
 import { HostMeshTag } from "./host_mesh";
 import {
   CloseOutlined, PlusOutlined, SafetyCertificateOutlined, WarningFilled } from "@ant-design/icons";
-import { Alert, Descriptions, Divider, Drawer, Form, Input, InputNumber, Select, Space, Steps, Typography } from "antd";
-import { Button, message, Segmented } from "./glass_ui";
+import {
+  Alert,
+  App as AntApp,
+  Button,
+  Descriptions,
+  Divider,
+  Drawer,
+  Form,
+  Input,
+  InputNumber,
+  Radio,
+  Select,
+  Space,
+  Steps,
+  Typography,
+} from "antd";
 import { useEffect, useMemo, useState, type HTMLAttributes, type ReactNode } from "react";
 import * as api from "./api";
 import type { ApiError } from "./api";
@@ -306,8 +320,8 @@ function ServerFormDrawer({
           <Input className="mono" />
         </Form.Item>
         <Form.Item name="auth" label="认证方式">
-          <Segmented
-            aria-label="认证方式"
+          <Radio.Group
+            optionType="button"
             options={[
               { value: "key", label: "密钥" },
               { value: "password", label: "密码" },
@@ -334,8 +348,8 @@ function ServerFormDrawer({
           label="管理通道"
           extra={<Note>{"面板怎样连到这台服务器的 SSH。它连不上时只改走下面设定的备用通道，不会自动改走直连或别的通道。每一跳都用面板保存的凭据和已固定的主机指纹，不转发密钥或 agent。"}</Note>}
         >
-          <Segmented
-            aria-label="管理通道"
+          <Radio.Group
+            optionType="button"
             options={[
               { value: "direct", label: "直连" },
               { value: "tunnel", label: "经隧道地址" },
@@ -395,8 +409,8 @@ function ServerFormDrawer({
           label="备用管理通道"
           extra={<Note>{"上面的通道连不上（拨不通或超时）时改走这一条，连到的仍须是同一把已确认的主机指纹。登录被拒等其它失败不会改走备用通道。"}</Note>}
         >
-          <Segmented
-            aria-label="备用管理通道"
+          <Radio.Group
+            optionType="button"
             options={[
               { value: "none", label: "不设" },
               { value: "direct", label: "直连" },
@@ -491,6 +505,7 @@ function ServerFlow({
   const [loginHelp, setLoginHelp] = useState<LoginHelp | null>(null);
   const [pathNote, setPathNote] = useState<string | null>(null);
   const confirm = useConfirmDanger();
+  const { message } = AntApp.useApp();
   const [pick, setPick] = useState<string | undefined>(undefined);
   const [newCred, setNewCred] = useState(false);
   const [matched, setMatched] = useState<boolean | null>(null);
@@ -957,6 +972,7 @@ function useWide(px: number): boolean {
 
 export default function ServersPage() {
   const { route, navigate } = useRouter();
+  const { message } = AntApp.useApp();
   const confirm = useConfirmDanger();
   const servers = useApi(() => api.listServers(), []);
   const creds = useApi(() => api.listCredentials(), []);

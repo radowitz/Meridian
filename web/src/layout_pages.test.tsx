@@ -123,7 +123,7 @@ describe("rules page with 165 rules", () => {
     const actions = screen.getByTestId("page-header-actions");
     expect(within(actions).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent?.replace(/\s/g, ""))).toEqual(["添加规则", "更多操作"]);
     await userEvent.click(within(actions).getByRole("button", { name: "更多操作" }));
-    await waitFor(() => expect(document.querySelector('[data-glass-popup]')).toHaveTextContent("从 mihomo 导入"));
+    await waitFor(() => expect(document.querySelector(".ant-dropdown:not(.ant-dropdown-hidden)")).toHaveTextContent("从 mihomo 导入"));
 
     // The fail-closed DNS statement is a visible safety notice; long explanations are collapsed.
     const dns = screen.getByTestId("rules-dns-note");

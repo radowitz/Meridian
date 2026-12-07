@@ -1,6 +1,6 @@
 # Meridian 控制面板（web/）
 
-React 19 + Vite + TypeScript + antd 5，按钮、卡片、确认框、提示、菜单、分段切换、小浮层和底部 Dock 用液态玻璃组件库（`src/components/liquid-glass/`，见下面「液态玻璃组件」）。界面文字全部中文，用语跟 `docs/` 一致。
+React 18 + Vite + TypeScript + antd 5。界面文字全部中文，用语跟 `docs/` 一致。
 
 ```sh
 npm ci
@@ -14,7 +14,7 @@ npm run demo:build && npm run demo:serve   # 演示预览（合成数据，见�
 
 ### 外壳与路由（`App.tsx`、`state.tsx`）
 
-- 「全部页面」菜单分组（底部 Dock 右边的按钮；Dock 本身是概览、拓扑、出口、解析与名单、日志）：概览 `#/` · 网络（拓扑 `#/topology`、出口 `#/exits`、分流规则 `#/rules`、名单 `#/lists`）· 解析与日志（解析设置 `#/dns`、解析日志 `#/dns-log`、连接日志 `#/conn-log`、链路日志 `#/link-log`）· 资源（服务器 `#/servers`、密钥 `#/keys`、Cloudflare `#/cloudflare`）· 接入（远程接入 `#/remote`）· 运维（部署 `#/deploy`、解锁 `#/unlock`、防泄露 `#/leak`、验收 `#/acceptance`）。路由表是 `App.tsx` 里的 `NAV`：每条路由有自己的 `load: () => import("./XxxPage")`，页面按路由懒加载（`lazyPage`），在 `PageSlot` 里渲染：下载中显示加载骨架（`role="status"`「页面加载中」），页面文件下载失败（断网，或面板升级后旧标签页要的文件已经不在）显示「面板已更新，请刷新」和「刷新」按钮（不自动刷新），页面渲染时抛错仍是「这个页面出错了」和「重试」。拆包规则见下面「首屏与拆包」。窄于 `lg` 时侧栏变成抽屉。
+- 「全部页面」菜单分组（底部 Dock 右边的按钮；Dock 本身是概览、拓扑、出口、日志）：概览 `#/` · 网络（拓扑 `#/topology`、出口 `#/exits`、分流规则 `#/rules`、名单 `#/lists`）· 解析与日志（解析设置 `#/dns`、解析日志 `#/dns-log`、连接日志 `#/conn-log`、链路日志 `#/link-log`）· 资源（服务器 `#/servers`、密钥 `#/keys`、Cloudflare `#/cloudflare`）· 接入（远程接入 `#/remote`）· 运维（部署 `#/deploy`、解锁 `#/unlock`、防泄露 `#/leak`、验收 `#/acceptance`）。路由表是 `App.tsx` 里的 `NAV`：每条路由有自己的 `load: () => import("./XxxPage")`，页面按路由懒加载（`lazyPage`），在 `PageSlot` 里渲染：下载中显示加载骨架（`role="status"`「页面加载中」），页面文件下载失败（断网，或面板升级后旧标签页要的文件已经不在）显示「面板已更新，请刷新」和「刷新」按钮（不自动刷新），页面渲染时抛错仍是「这个页面出错了」和「重试」。拆包规则见下面「首屏与拆包」。窄于 `lg` 时侧栏变成抽屉。
 - 哈希路由，自己实现，没有路由库：`useRouter()` 给出 `route.page`、`route.params`（`#/servers/srv-1` → `["srv-1"]`）、`route.query`，`navigate(href("servers", id))` 跳转。对象链接一律 `href(page, id)`：节点 `#/topology/<node>`、服务器 `#/servers/<id>`、密钥 `#/keys/<id>`、地区组 `#/exits/<id>`、规则 `#/rules/<id>`、设备 `#/remote/<id>`、Mesh 部署 `#/cloudflare?section=mesh`。页面用 `route.params[0]` 打开对应对象的详情抽屉。
 - 顶部状态胶囊：宿主执行通道是否可用、数据面安装版本或「数据面未安装」、未完成的安装事务、进行中的任务（名单更新、解锁探测、Mesh 部署/撤回），以及常驻的「有改动尚未安装 / 已应用，尚未安装 / 尚未安装到网关 / 拓扑无法编译」。这些都来自一个只读接口 `GET /api/status`（`useStatus()`：`status`、`install`、`jobs`；平时 20 秒、有任务运行时 5 秒轮询一次）。它和**已安装清单**比较，不是和上一次「应用」的快照比较，所以「应用但没安装」也会显示待安装。**只改文档的修改（API 返回 `apply_required: true`）之后调用 `useStatus().markApplyRequired()`**，顶栏立即显示待安装。
 - 拓扑文档：`useTopologyDoc()` 持有整份拓扑的工作副本（`topo`、`setTopo`、`dirty`、`save(draft)`、`validate()`、`reload()`、`issues`、`paths`）。编辑整份文档的页面放 `<TopologyDocBar/>`（校验 / 放弃 / 保存草稿 / 保存，并自动注册离开提示）。**用其他 API 改了存储里的文档（名单策略、地区组、远程接入……）之后调用 `applyServerChange(t => …)`，把同样的改动应用到工作副本**，否则之后整份保存会把旧值写回去。
@@ -38,7 +38,7 @@ npm run demo:build && npm run demo:serve   # 演示预览（合成数据，见�
 | `RefList refs` / `refLink(ref)` | `in_use_by` 引用者列表（按 `kind` 生成链接） |
 | `showFieldError(form, err, fields)` | 把带 `field` 的 API 错误放到表单字段上 |
 | `SecretField` | 只写的秘密输入（见下） |
-| `useConfirmDanger()` | 危险操作确认：`confirm({title, consequence, okText, onOk})`，`consequence` 用一句话说后果；画成玻璃确认框（`glass_ui.tsx` 的 `confirmAction`） |
+| `useConfirmDanger()` | 危险操作确认：`confirm({title, consequence, okText, onOk})`，`consequence` 用一句话说后果 |
 | `Mono copy block ellipsis` / `CopyButton` | ID、地址、指纹、公钥用等宽字体，可复制 |
 | `TimeText value` | 相对时间，悬停显示绝对时间；空值和零时间显示「—」 |
 | `Facts items` | 详情抽屉里的键值行 |
@@ -175,24 +175,6 @@ grep -rn "dist-demo" --include=*.go cmd internal                                
 - `src/demo/demo_pages_{healthy,degraded,unavailable,states}.test.tsx`：每个页面在三个主场景里各渲染一次、部分场景改变的页面在该场景里渲染一次，不出现页面错误边界、没有演示答不了的请求（`testkit.tsx`）；三个日志页在五个场景里各核对显示的是哪种状态（正常、观测缺口、读不到、关闭 / 没有安装、没有数据）。四个文件并行，单条最慢的是解锁页（约 3–5 秒，41 个适配器 × 9 个出口的矩阵；修复样式计算的选择器缓存之前是 11–13 秒），其余 0.5–2 秒。
 - 布局检测脚本 `tools/ui-audit.js` 可以直接对演示运行，见 `docs/ui-layout.md`「Demo preview」。
 
-## 液态玻璃组件
-
-`src/components/liquid-glass/` 是 [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass)（MIT）的原样拷贝（版本记在同目录的 `UPSTREAM`），不改其中任何文件；它要 React 19、Tailwind CSS v4 和 `@ui-sdk/core`、`@ui-sdk/react`（beta，两个包锁在同一个精确版本）。Tailwind 只为这套组件服务：`src/glass.css` 不带 preflight，只扫描组件目录、`glass_ui.tsx` 和 `ui.tsx`，面板其余样式仍是 antd 和 `styles.css`。
-
-页面不直接用组件库，统一经 `src/glass_ui.tsx`：
-
-| 导出 | 用法 |
-| --- | --- |
-| `Button` | 与 antd Button 同样的属性。普通和大号的默认、主要按钮画成玻璃（主要按钮染强调色，危险按钮红字或红底）；小号、文字、链接按钮仍是 antd 的（表格行内太密，玻璃间距小于 6px 会粘在一起） |
-| `confirmAction` | 确认框：取消在前并默认获得焦点；`onOk` 返回 Promise 时按钮显示进行中，完成后才关闭 |
-| `message` | 提示：`message.success/error/info/warning(内容, 秒)`；电脑右下角，手机顶部 |
-| `Dropdown` | 与 antd Dropdown 同样的 `menu`。页面级按钮打开时菜单从按钮里长出来；小按钮和文字按钮保持原样，菜单在下面展开 |
-| `Segmented` | 二到四个选项的切换，选中项是会移动的玻璃透镜；可放在 `Form.Item` 里 |
-| `Popover` | 一个小玻璃按钮展开成说明浮层 |
-| `Card` | 卡片外框（`Section`、`Fold`、`Tile`、网速卡片、出口组用它）：组件库的 `GlassCard`；卡片里的卡片是普通分组。深色下卡片里的 `--m-surface` / `--m-surface-2` 换成跟玻璃一致的颜色（`glass.css`） |
-
-页签（`ui.tsx` 的 `page-tabs`）和底部 Dock（`glass/GlassDock.tsx`：组件库的玻璃卡片做托盘、透镜标当前页）也用组件库。开关仍是 `glass/LiquidSwitch.tsx`，顶部灵动岛和部署胶囊仍是 `glass/` 下面板自己的实现：组件库没有对应的东西，它的开关也没有加载状态和不支持 WebGL2 时的样式。`glass/glass_guard.test.ts` 检查页面不再导入 antd 的 Switch、Button、Dropdown、Segmented、Popconfirm、Popover，也不再用 antd 的确认框和提示。
-
 ## 首屏与拆包
 
 面板由家里的网关在局域网里提供，网关经常没有到外网的路由，所以所有资源都随本地构建交付：没有 CDN、外部字体或脚本，拆出来的块也都在 `dist/assets/` 里。
@@ -282,19 +264,6 @@ grep -rn "dist-demo" --include=*.go cmd internal                                
 | `log_common` | 5,607 | 2,626 | 三个日志页共用：开头两句话、空状态、范围列表、跳转面板 |
 
 与 2026-11-14 相比变化较大的原有块（两次测量之间有多轮改动，没有逐个提交追究原因）：`Sniff` 7,161 → 18,151 B（gzip 3,257 → 7,315；它仍在概览的首屏闭包里），`DeployPage` 60,331 → 71,400 B（gzip 20,259 → 23,262），`ServersPage` 33,711 → 40,688 B，`Preflight` 12,816 → 17,894 B，`index-*.css` 40,080 → 42,819 B（gzip 7,907 → 8,361），`vendor-shell` 602,487 → 606,037 B；`vendor-react`、`vendor-pages`、`TopologyPage`、`RulesPage`、`ExitsPage` 基本不变。
-
-### 液态玻璃组件之后（2026-12-07）
-
-换成液态玻璃组件和 React 19 后，首屏的四个文件（vite 构建输出的字节数 / gzip 字节数，与上面 `gzip -9` 的量法略有不同）：
-
-| | 之前 | 之后 |
-| --- | --- | --- |
-| `vendor-shell` | 878.81 kB / 277.89 kB | 1,073.75 kB / 345.34 kB（多了 `@ui-sdk/core`、`@ui-sdk/react`） |
-| `vendor-react` | 142.31 kB / 45.61 kB | 222.34 kB / 68.95 kB（React 19） |
-| 入口块 `index-*.js` | 123.62 kB / 48.17 kB | 324.07 kB / 119.46 kB（组件库的渲染引擎和组件） |
-| `index-*.css` | 109.58 kB / 20.63 kB | 151.35 kB / 27.38 kB（组件用到的 Tailwind 类） |
-
-合计 gzip 约 392 kB → 561 kB。antd 的 React 19 兼容设置（`src/react19_antd.ts`）从 antd 自己的模块导入，不经 `antd` 入口：经入口会把整个 antd 拉进 `vendor-shell`，并让 `vendor-shell` 和 `vendor-pages` 互相引用。
 
 复测：`npm --prefix web run build` 后对 `dist/assets/` 下每个文件取字节数和 `gzip -9` 后的字节数；首屏是 `dist/index.html` 引用的文件加上它们的静态 `import`，概览再加 `OverviewPage-*.js` 的静态 `import` 闭包。
 

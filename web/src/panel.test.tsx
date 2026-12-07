@@ -70,7 +70,7 @@ function account(over: Partial<CloudflareAccountView> = {}): CloudflareAccountVi
 
 async function confirmModal(okText: string) {
   const box = await waitFor(() => {
-    const el = document.querySelector<HTMLElement>('[data-testid="glass-confirm"]');
+    const el = document.querySelector<HTMLElement>(".ant-modal-confirm");
     if (!el) throw new Error("no confirm dialog");
     return el;
   });
@@ -146,7 +146,7 @@ describe("secrets", () => {
     renderAt("#/cloudflare");
     await userEvent.click(await screen.findByRole("button", { name: /的更多操作/ }));
     await userEvent.click(await waitFor(() => {
-      const el = [...document.querySelectorAll<HTMLElement>('[data-glass-popup] [role="menuitem"]')].find((e) => e.textContent?.includes("编辑"));
+      const el = [...document.querySelectorAll<HTMLElement>(".ant-dropdown-menu-item")].find((e) => e.textContent?.includes("编辑"));
       if (!el) throw new Error("no menu");
       return el;
     }));
@@ -241,7 +241,7 @@ describe("servers", () => {
     expect(within(alert).getByRole("button", { name: /清除固定并重新获取/ })).toBeInTheDocument();
 
     await userEvent.click(within(alert).getByRole("button", { name: /信任新指纹/ }));
-    await waitFor(() => expect(document.querySelector('[data-testid="glass-confirm"]')).toHaveTextContent("旧指纹作废"));
+    await waitFor(() => expect(document.querySelector(".ant-modal-confirm")).toHaveTextContent("旧指纹作废"));
     await confirmModal("确认并固定");
     await waitFor(() => expect(api.find("POST /api/servers/srv-1/host-key/trust")).toHaveLength(1));
     expect(api.find("POST /api/servers/srv-1/host-key/trust")[0].body).toEqual({ fingerprint: FP_NEW });
@@ -266,7 +266,7 @@ describe("servers", () => {
     const row = await screen.findByTestId("server-row-srv-1");
     await userEvent.click(within(row).getByRole("button", { name: /的更多操作/ }));
     await userEvent.click(await waitFor(() => {
-      const el = [...document.querySelectorAll<HTMLElement>('[data-glass-popup] [role="menuitem"]')].find((e) => e.textContent?.includes("删除"));
+      const el = [...document.querySelectorAll<HTMLElement>(".ant-dropdown-menu-item")].find((e) => e.textContent?.includes("删除"));
       if (!el) throw new Error("no menu");
       return el;
     }));

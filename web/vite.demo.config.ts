@@ -7,7 +7,6 @@ import { renameSync } from "node:fs";
 import { join } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
 
 /** dist-demo/demo.html → dist-demo/index.html, so a static server opens it at "/". */
 function demoIndex(): Plugin {
@@ -23,7 +22,7 @@ function demoIndex(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), demoIndex()],
+  plugins: [react(), demoIndex()],
   base: "./",
   server: { port: 5174, strictPort: true },
   preview: { port: 4174, strictPort: true },

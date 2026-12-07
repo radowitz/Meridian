@@ -2,15 +2,35 @@
 // The shell-level part (status tags, errors, links, monospace text, the
 // pending-install indicator) is in ui_base.tsx and re-exported here.
 
-import { GlassLens } from "./components/liquid-glass/glass-lens";
 import {
   ClockCircleOutlined,
   EyeInvisibleOutlined,
   EllipsisOutlined,
   QuestionCircleOutlined,
 } from "@ant-design/icons";
-import { Alert, Empty, Input, Modal, Pagination, Skeleton, Space, Table, Form, Tooltip, type TooltipProps, Typography, type FormInstance, type InputProps, type InputRef, type TableColumnType, type TableProps } from "antd";
-import { Button, confirmAction, message, Dropdown, Popover, Card } from "./glass_ui";
+import {
+  Alert,
+  App as AntApp,
+  Button,
+  Dropdown,
+  Empty,
+  Input,
+  Modal,
+  Pagination,
+  Popover,
+  Skeleton,
+  Space,
+  Table,
+  Form,
+  Tooltip,
+  type TooltipProps,
+  Typography,
+  type FormInstance,
+  type InputProps,
+  type InputRef,
+  type TableColumnType,
+  type TableProps,
+} from "antd";
 import { DeployCapsule } from "./glass/DeployCapsule";
 import {
   isValidElement, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type HTMLAttributes, type Key, type ReactNode } from "react";
@@ -99,7 +119,7 @@ const PageHelpContext = createContext<PageHelpCtx | null>(null);
 export const HelpSlotContext = createContext<HTMLElement | null>(null);
 
 /** Where a Note/Help stays in place instead of moving into the usage guide: dialogs and drawers (their own panel), table rows, and the explanation of a state (alerts, empty states, safety notices) next to that state. */
-const NOTE_LOCAL = ".ant-drawer, .ant-modal, [data-glass-popup], [data-testid='glass-confirm'], .ant-popover, .ant-alert, .empty-state, .safety-notice, .ant-table-wrapper, .data-cards, .page-header, .help-guide, [data-note-local]";
+const NOTE_LOCAL = ".ant-drawer, .ant-modal, .ant-popover, .ant-alert, .empty-state, .safety-notice, .ant-table-wrapper, .data-cards, .page-header, .help-guide, [data-note-local]";
 
 function useHoist(ref: { current: HTMLElement | null }): HTMLElement | null {
   const ctx = useContext(PageHelpContext);
@@ -148,32 +168,21 @@ export function Page({
     <div className="page" data-testid="page">
       <PageHeader title={title} extra={extra} menu={menu} />
       {group && router ? (
-        // The kit's lens travels between the tabs (GlassLens); each tab stays a link, its inner box is the lens's option.
-        <nav className="page-tabs relative isolate mb-4 inline-flex items-center gap-1 rounded-full bg-black/[0.05] p-1 dark:bg-white/[0.08]" data-glass-host="" aria-label={`${group.title}的标签`}>
-          <GlassLens value={router.route.page} />
-          {group.tabs.map((t) => {
-            const current = t.key === router.route.page;
-            return (
-              <a
-                key={t.key}
-                href={href(t.key)}
-                aria-current={current ? "page" : undefined}
-                onClick={(e) => {
-                  e.preventDefault();
-                  // The current tab keeps its address (?section= and the like).
-                  if (!current) router.navigate(href(t.key));
-                }}
-              >
-                <span className={`relative inline-flex h-8 max-md:h-9 items-center rounded-full px-3.5 text-[13px] font-semibold whitespace-nowrap transition-colors duration-200 [[data-glass-moving]_&]:transition-none ${current ? "text-neutral-900 dark:text-white [[data-glass-traveling]_&]:text-neutral-500 dark:[[data-glass-traveling]_&]:text-neutral-400" : "text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white"}`}>
-                  {/* The lens's option (found by role), hidden from screen readers, which read the link. */}
-                  <span role="tab" aria-hidden="true" aria-selected={current} className="absolute inset-0 rounded-full">
-                    {current ? <span data-glass-highlight="" className="absolute inset-0 rounded-full bg-white [[data-glass-moving]_&]:opacity-0 dark:bg-neutral-700" /> : null}
-                  </span>
-                  <span className="pointer-events-none relative z-20">{t.label}</span>
-                </span>
-              </a>
-            );
-          })}
+        <nav className="page-tabs" aria-label={`${group.title}的标签`}>
+          {group.tabs.map((t) => (
+            <a
+              key={t.key}
+              href={href(t.key)}
+              aria-current={t.key === router.route.page ? "page" : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                // The current tab keeps its address (?section= and the like).
+                if (t.key !== router.route.page) router.navigate(href(t.key));
+              }}
+            >
+              {t.label}
+            </a>
+          ))}
         </nav>
       ) : null}
       {shellSlot ? null : <div ref={setOwn} hidden data-testid="page-help" />}
@@ -186,7 +195,7 @@ export function Page({
 export function Section({ title, extra, help, children, id }: { title: ReactNode; extra?: ReactNode; help?: ReactNode; children: ReactNode; id?: string }) {
   const headId = useId();
   return (
-    <Card as="section" className="section" id={id} aria-labelledby={headId}>
+    <section className="section" id={id} aria-labelledby={headId}>
       <div className="section-head">
         <h2 className="section-title" id={headId}>
           {title}
@@ -195,7 +204,7 @@ export function Section({ title, extra, help, children, id }: { title: ReactNode
       </div>
       {help ? <Note title={title}>{help}</Note> : null}
       {children}
-    </Card>
+    </section>
   );
 }
 
@@ -236,7 +245,7 @@ export function Fold({
   const headId = useId();
   const bodyId = useId();
   return (
-    <Card as="section" className="section fold" id={id} aria-labelledby={headId} data-testid={testId} data-open={open ? "true" : "false"}>
+    <section className="section fold" id={id} aria-labelledby={headId} data-testid={testId} data-open={open ? "true" : "false"}>
       <div className="section-head fold-head">
         <h2 className="section-title" id={headId}>
           <button type="button" className="fold-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((o) => !o)}>
@@ -249,7 +258,7 @@ export function Fold({
       <div id={bodyId} className="fold-body" hidden={!open}>
         {children}
       </div>
-    </Card>
+    </section>
   );
 }
 
@@ -612,27 +621,44 @@ export function SecretField({
  * before the typed values are dropped (取消 too).
  */
 export function useGuardedClose(form: FormInstance, onClose: () => void, open = true) {
+  const { modal } = AntApp.useApp();
   // Leaving the page (back, the dock, a link) with a changed field asks too: the drawer's input is not in
   // the working copy yet, so the page's own guard does not see it. useWatch re-renders on every change.
   Form.useWatch([], form);
   useUnsavedGuard(open && form.isFieldsTouched(), "编辑中的内容还没保存，离开后会丢失。");
   return useCallback(() => {
     if (!form.isFieldsTouched()) return onClose();
-    confirmAction({
+    modal.confirm({
       title: "放弃没保存的修改？",
       content: "这里填写的内容还没有保存，关闭后会丢失。",
       okText: "放弃修改",
+      okButtonProps: { danger: true },
       cancelText: "继续编辑",
+      autoFocusButton: "cancel",
       onOk: onClose,
     });
-  }, [form, onClose]);
+  }, [form, onClose, modal]);
 }
 
 export function useConfirmDanger() {
+  const { modal } = AntApp.useApp();
   return useCallback(
-    (o: { title: ReactNode; consequence: ReactNode; okText?: string; danger?: boolean; onOk: () => unknown }) =>
-      confirmAction({ title: o.title, content: o.consequence, okText: o.okText, danger: o.danger, onOk: o.onOk }),
-    [],
+    (o: { title: ReactNode; consequence: ReactNode; okText?: string; danger?: boolean; mobileFull?: boolean; onOk: () => unknown }) => {
+      modal.confirm({
+        title: o.title,
+        rootClassName: o.mobileFull ? "mobile-full-confirm" : undefined,
+        content: o.consequence,
+        okText: o.okText ?? "确定",
+        okButtonProps: { danger: o.danger ?? true },
+        cancelText: "取消",
+        // A habitual Enter must not run a destructive action: focus starts on 取消.
+        autoFocusButton: (o.danger ?? true) ? "cancel" : "ok",
+        onOk: async () => {
+          await o.onOk();
+        },
+      });
+    },
+    [modal],
   );
 }
 
@@ -724,13 +750,13 @@ export function KV({ label, children, stacked }: { label: ReactNode; children: R
 /** Small tile used on the overview and summary rows. */
 export function Tile({ title, extra, children, to }: { title: ReactNode; extra?: ReactNode; children: ReactNode; to?: string }) {
   return (
-    <Card className="tile">
+    <div className="tile">
       <div className="tile-head">
         <span className="tile-title">{to ? <Link to={to}>{title}</Link> : title}</span>
         {extra}
       </div>
       <div className="tile-body">{children}</div>
-    </Card>
+    </div>
   );
 }
 
@@ -784,6 +810,7 @@ export function TopologyDocBar({ onDeploy, deploying }: { onDeploy?: () => void;
   const status = useOptionalStatus();
   const pending = status?.install.kind === "changed" || status?.status?.nodes?.some(node => node.pending);
   const act = useAction();
+  const { message } = AntApp.useApp();
   const confirmDanger = useConfirmDanger();
   useUnsavedGuard(doc.dirty, "拓扑有未保存的修改，离开后会丢失。");
   const errors = doc.issues.filter((i) => i.severity === "error");
@@ -941,7 +968,11 @@ export function Note({
   if (mode === "popover") {
     return (
       <Box ref={probe as never} className="explain explain-popover note" data-testid={testId}>
-        <Popover aria-label={label} label={<><QuestionCircleOutlined aria-hidden="true" /> {label}</>} content={<div className="explain-pop">{children}</div>} />
+        <Popover trigger="click" content={<div className="explain-pop">{children}</div>}>
+          <button type="button" className="explain-toggle" aria-label={label}>
+            <QuestionCircleOutlined aria-hidden="true" /> {label}
+          </button>
+        </Popover>
       </Box>
     );
   }

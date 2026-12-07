@@ -4,7 +4,6 @@ import { formatAbsolute } from "./ui";
 // (a reset sample is a new baseline, never a rate) and shows the current
 // download / upload rates (domestic / foreign) and active connections.
 
-import { Card } from "./glass_ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "./api";
 import type { TrafficConnections, TrafficKey, TrafficView } from "./types";
@@ -381,7 +380,7 @@ export default function TrafficChart() {
   const status =
     f === "live" ? `实时 · ${clock(lastOk!)}` : f === "paused" ? "数据暂停" : f === "stale" ? `数据暂停 · 数据已过期 · 更新于 ${clock(lastOk!)}` : "等待数据";
   return (
-    <Card as="section" className="traffic" data-testid="traffic-chart" data-state={down ? "unavailable" : f} aria-label="网速">
+    <section className="traffic" data-testid="traffic-chart" data-state={down ? "unavailable" : f} aria-label="网速">
       <div className="traffic-head">
         <span className="traffic-title">网速</span>
         <span className="muted" data-testid="traffic-freshness">
@@ -393,6 +392,6 @@ export default function TrafficChart() {
       <TrafficTrend points={trend} now={now} sampling={!down && (f === "live" || f === "waiting")} />
       <TrafficUsage usage={usage} since={since} />
       <TrafficStats rate={cur} conns={f === "live" ? conns : null} />
-    </Card>
+    </section>
   );
 }

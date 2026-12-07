@@ -7,12 +7,10 @@
 //
 // URL: demo.html (or index.html of dist-demo)?scenario=<id>&theme=light|dark#/<page>
 
-import "../react19_antd";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "../App";
 import "../styles.css";
-import "../glass.css";
 import { installDemoFetch, makeDemoApi } from "./api";
 import { DemoChrome } from "./chrome";
 import { loadScenario } from "./fixtures";

@@ -26,10 +26,10 @@ flowchart LR
 
 ## 界面一览
 
-面板是一个网页，电脑和手机都能用，深色、浅色跟随系统，也可以手动切换。按钮、卡片、确认框、菜单和导航用的是液态玻璃（[liquid-glass](https://github.com/bilalgursen/liquid-glass)），会折射后面的页面。截图来自面板自带的演示数据（合成的拓扑和设备），不是真实网关。
+面板是一个网页，电脑和手机都能用，深色、浅色跟随系统，也可以手动切换。截图来自面板自带的演示数据（合成的拓扑和设备），不是真实网关。
 
 - **顶部灵动岛**：一眼看到现在走哪条线路、网关有没有同步、防泄露是否正常；有待部署的改动、部署进行中或出现告警时，会在旁边多出一颗胶囊，点一下就到对应页面。进入不同页面，灵动岛会换成这一页的关键数字，比如「14 个节点 · 21 条链路」「7/7 地区组连通」。
-- **底部导航**：玻璃质感的导航栏放最常用的概览、拓扑、出口、解析与名单、日志，切页时一枚玻璃透镜滑过去；其余页面在「全部」里，电脑上按 ⌘K（Ctrl+K）随时搜索打开。
+- **底部导航**：玻璃质感的导航栏放最常用的概览、拓扑、出口、日志；其余页面在「全部」里，电脑上按 ⌘K（Ctrl+K）随时搜索打开。
 - **为排查而设计**：日志里点开一条连接，就能看到它命中的规则和去向，一键测命中或为这个域名新建规则；危险操作默认停在「取消」，编辑到一半离开会先问你。
 - **手机也好用**：表格自动变成卡片，拓扑有节点和链路列表可直接点选，告警永远排在顶栏最前。
 
@@ -89,13 +89,13 @@ flowchart LR
 
 ```sh
 git clone https://github.com/radowitz/Meridian.git && cd Meridian
-sudo bash deploy/debian/install.sh --lan-addr <网关局域网 IPv4> --version v1.0.13
+sudo bash deploy/debian/install.sh --lan-addr <网关局域网 IPv4> --version v1.0.12
 sudo docker compose -f deploy/docker-compose.yml exec meridian meridian setup-code
 ```
 
 浏览器打开 `http://<网关局域网 IPv4>:8787`，用终端里的一次性初始化码创建管理员，然后按向导：网关 → 模板 → 服务器（确认指纹）→ 拓扑 → 预检 → 部署。完整步骤见 [docs/user/quickstart.md](docs/user/quickstart.md)。
 
-[v1.0.13 发布说明](https://github.com/radowitz/Meridian/releases/tag/v1.0.13) · 镜像 `ghcr.io/radowitz/meridian:v1.0.13`（amd64 / arm64）。网关连不上 ghcr.io 时，用 `--build` 在本机构建，或用 `--image-tar` 载入在别处保存的镜像。
+[v1.0.12 发布说明](https://github.com/radowitz/Meridian/releases/tag/v1.0.12) · 镜像 `ghcr.io/radowitz/meridian:v1.0.12`（amd64 / arm64）。网关连不上 ghcr.io 时，用 `--build` 在本机构建，或用 `--image-tar` 载入在别处保存的镜像。
 
 ## 文档
 

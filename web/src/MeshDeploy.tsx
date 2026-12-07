@@ -2,8 +2,7 @@
 // "路由已发布 · 数据面未验证": the panel has no Linux packet-forwarding
 // evidence, so nothing on this page ever says Mesh works.
 
-import { Alert, Select, Space, Steps, Typography } from "antd";
-import { Button, message } from "./glass_ui";
+import { Alert, App as AntApp, Button, Select, Space, Steps, Typography } from "antd";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import { HostMeshTable, InstallPlans } from "./host_mesh";
@@ -235,6 +234,7 @@ function JournalView({ journal, status }: { journal: MeshJournal; status: MeshSt
 export default function MeshDeploy({ accounts, onAccountsChanged }: { accounts: CloudflareAccountView[]; onAccountsChanged: () => void }) {
   const mesh = useApi(() => api.getMesh(), []);
   const confirm = useConfirmDanger();
+  const { message } = AntApp.useApp();
   const [running, setRunning] = useState<"deploy" | "withdraw" | null>(null);
   const [detecting, setDetecting] = useState(false);
 

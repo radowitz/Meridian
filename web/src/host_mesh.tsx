@@ -2,8 +2,7 @@
 // servers and topology pages and the detail table of the Mesh page. Long
 // explanations stay behind the help button; conflicts and failures show.
 
-import { Space, Typography } from "antd";
-import { Button } from "./glass_ui";
+import { Button, Space, Typography } from "antd";
 import { useState } from "react";
 import * as api from "./api";
 import type { HostMeshDetection } from "./types";

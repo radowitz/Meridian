@@ -14,8 +14,21 @@ import {
   SyncOutlined,
   WarningFilled,
 } from "@ant-design/icons";
-import { Alert, Checkbox, Drawer, Form, Input, InputNumber, Modal, QRCode, Space, Tag, Typography } from "antd";
-import { Button, message } from "./glass_ui";
+import {
+  Alert,
+  App as AntApp,
+  Button,
+  Checkbox,
+  Drawer,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  QRCode,
+  Space,
+  Tag,
+  Typography,
+} from "antd";
 import { LiquidSwitch as Switch } from "./glass/LiquidSwitch";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api";
@@ -287,6 +300,7 @@ function SettingsSection({ view, onSaved }: { view: RemoteAccessView; onSaved: (
   // Typed but not saved: leaving the page asks first.
   const [dirty, setDirty] = useState(false);
   useUnsavedGuard(dirty, "远程接入的入口设置还没保存，离开后会丢失。");
+  const { message } = AntApp.useApp();
   const act = useAction();
   const confirm = useConfirmDanger();
   const [refused, setRefused] = useState<ApiError | null>(null);
@@ -600,6 +614,7 @@ export default function RemotePage() {
   useIslandFact(view.data?.runtime?.available && devs.length && devs.every((x) => x.runtime) ? `${devs.filter((x) => x.runtime?.online).length} / ${devs.length} 台在线` : null);
   const { markApplyRequired, install, refresh } = useStatus();
   const { route, navigate } = useRouter();
+  const { message } = AntApp.useApp();
   const confirm = useConfirmDanger();
   const act = useAction();
   const [editing, setEditing] = useState<RemoteDeviceView | "new" | null>(null);

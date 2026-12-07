@@ -5,8 +5,7 @@
 // server still verifies one host at a time, one login each, and does not
 // contact a host inside its rate-limit wait (deploy_verify.go).
 
-import { Alert, Space, Typography } from "antd";
-import { Button } from "./glass_ui";
+import { Alert, Button, Space, Typography } from "antd";
 import { useEffect, useState } from "react";
 import type { DeployStep, DeployVerifyState } from "./types";
 import { roleLabel } from "./types";

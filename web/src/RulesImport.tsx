@@ -8,8 +8,7 @@
 
 import { UploadOutlined } from "@ant-design/icons";
 
-import { Alert, Checkbox, Drawer, Form, Input, InputNumber, Modal, Radio, Select, Space, Tag, Typography, Upload } from "antd";
-import { Button, Segmented } from "./glass_ui";
+import { Alert, Button, Checkbox, Drawer, Form, Input, InputNumber, Modal, Radio, Select, Space, Tag, Typography, Upload } from "antd";
 import { LiquidSwitch as Switch } from "./glass/LiquidSwitch";
 import { useEffect, useMemo, useRef, useState, type HTMLAttributes } from "react";
 import * as api from "./api";
@@ -347,10 +346,10 @@ export function ImportDrawer({ open, topo, onClose, onDone }: { open: boolean; t
           ) : null}
 
           <Section title="逐条预览（原顺序）">
-            <Segmented
-              aria-label="预览筛选"
+            <Radio.Group
+              optionType="button"
               value={filter}
-              onChange={(v) => setFilter(v as typeof filter)}
+              onChange={(e) => setFilter(e.target.value)}
               style={{ marginBottom: 8 }}
               options={[
                 { value: "all", label: "全部" },

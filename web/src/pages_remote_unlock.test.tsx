@@ -118,7 +118,7 @@ describe("remote access", () => {
     renderAt("#/remote");
     const row = await screen.findByTestId("device-row-dev-1");
     await userEvent.click(within(row).getByRole("button", { name: /重新生成/ }));
-    await waitFor(() => expect(document.querySelector('[data-testid="glass-confirm"]')).toHaveTextContent("旧配置在下一次安装后失效"));
+    await waitFor(() => expect(document.querySelector(".ant-modal-confirm")).toHaveTextContent("旧配置在下一次安装后失效"));
     await confirmModal("重新生成");
     await waitFor(() => expect(api.find("POST /api/remote-access/devices/dev-1/regenerate")).toHaveLength(1));
     expect(api.find("POST /api/remote-access/devices/dev-1/regenerate")[0].body).toEqual({ preshared_key: true });
@@ -141,13 +141,13 @@ describe("remote access", () => {
     renderAt("#/remote");
     expect(await screen.findByTestId("device-status-dev-1")).toHaveTextContent("在线");
     await userEvent.click(screen.getByRole("switch", { name: "启用 我的手机" }));
-    await waitFor(() => expect(document.querySelector('[data-testid="glass-confirm"]')).toHaveTextContent("配置和地址保留"));
+    await waitFor(() => expect(document.querySelector(".ant-modal-confirm")).toHaveTextContent("配置和地址保留"));
     await confirmModal("停用");
     await waitFor(() => expect(api.find("PATCH /api/remote-access/devices/dev-1")).toHaveLength(1));
     expect(api.find("PATCH /api/remote-access/devices/dev-1")[0].body).toEqual({ enabled: false });
 
     await menuItem(within(screen.getByTestId("device-row-dev-1")).getByRole("button", { name: "我的手机 的更多操作" }), "删除");
-    await waitFor(() => expect(document.querySelector('[data-testid="glass-confirm"]')).toHaveTextContent("设备上的配置作废"));
+    await waitFor(() => expect(document.querySelector(".ant-modal-confirm")).toHaveTextContent("设备上的配置作废"));
     await confirmModal("删除");
     await waitFor(() => expect(api.find("DELETE /api/remote-access/devices/dev-1")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByTestId("device-row-dev-1")).toBeNull());

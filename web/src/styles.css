@@ -573,11 +573,12 @@ button.hub-dot:hover, button.hub-dot:focus-visible { box-shadow: 0 0 0 3px color
    controls stays on one line everywhere (CJK would otherwise break between
    any two characters). Long running text belongs in a value cell, not in
    one of these. */
-.ant-tag, .ant-badge-status-text, .ant-btn, .ant-tabs-tab,
+.ant-tag, .ant-badge-status-text, .ant-btn, .ant-tabs-tab, .ant-segmented-item-label,
 .ant-table-wrapper .ant-table-thead > tr > th, .cat-chip, .explain-toggle {
   white-space: nowrap; word-break: keep-all;
 }
 .ant-tag { max-width: 100%; }
+.ant-segmented { max-width: 100%; overflow-x: auto; }
 
 /* ============================================================ shared tables
    DataTable (ui.tsx): column width classes. Widths come from the column
@@ -1151,6 +1152,9 @@ button.hub-dot:hover, button.hub-dot:focus-visible { box-shadow: 0 0 0 3px color
 @media (max-width: 767px) {
   .auto-deploy-progress.ant-alert { flex-wrap: wrap; }
   .auto-deploy-progress .ant-alert-action { margin-inline-start: 0; }
+  .mobile-full-confirm .ant-modal { width: 100% !important; max-width: 100%; margin: 0; top: 0; padding: 0; }
+  .mobile-full-confirm .ant-modal-content { min-height: 100dvh; border-radius: 0; }
+  .mobile-full-confirm .ant-modal-confirm-btns { position: sticky; bottom: 0; padding-block: 10px; background: var(--m-surface); }
   .log-toolbar-filters { width: 100%; }
   .exit-node-main { flex-basis: 100%; }
 }
@@ -1159,6 +1163,10 @@ button.hub-dot:hover, button.hub-dot:focus-visible { box-shadow: 0 0 0 3px color
 .traffic-chart-grid canvas:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 2px; }
 .traffic-usage small { overflow-wrap: anywhere; }
 
+@media (max-width: 767px) {
+  .mobile-full-confirm .ant-modal-confirm-body-wrapper { display: flex; flex-direction: column; min-height: calc(100dvh - 48px); }
+  .mobile-full-confirm .ant-modal-confirm-btns { margin-top: auto; }
+}
 
 /* Shared metrics, heading rhythm and active navigation. */
 .latency-badge {
@@ -1265,6 +1273,7 @@ button.hub-dot:hover, button.hub-dot:focus-visible { box-shadow: 0 0 0 3px color
 .ant-input-affix-wrapper:focus-within, .ant-input:focus, .ant-select-focused .ant-select-selector {
   box-shadow: 0 0 0 3px var(--m-accent-soft) !important;
 }
+.ant-segmented, .ant-radio-group { border-radius: 8px; }
 
 @media (prefers-reduced-motion: no-preference) {
   .overview-workspace .tile, .tile-grid .tile, .data-card { transition: box-shadow 0.15s ease, border-color 0.15s ease; }
@@ -1310,11 +1319,19 @@ button.hub-dot:hover, button.hub-dot:focus-visible { box-shadow: 0 0 0 3px color
 @media (max-width: 900px) {
   .group-table .group-card-head { grid-template-columns: 24px 40px minmax(0, 1fr) auto; }
   .group-table .group-card-head > .group-inuse, .group-table .group-card-head > .group-backups { grid-column: 3 / -1; }
-  .group-table .group-card-head > .m-seg { grid-column: 3; justify-self: start; }
+  .group-table .group-card-head > .ant-radio-group { grid-column: 3; justify-self: start; }
   .group-detail { padding-left: 14px; }
 }
 
 /* Tabs of a merged page (page_tabs.ts): one row under the title, each tab its own address. */
+.page-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: -8px 0 18px; border-bottom: 1px solid var(--m-border); }
+.page-tabs a {
+  padding: 8px 12px; margin-bottom: -1px; color: var(--m-text-2); text-decoration: none;
+  border-bottom: 2px solid transparent; font-weight: 500;
+}
+.page-tabs a:hover { color: var(--m-text); }
+.page-tabs a[aria-current="page"] { color: var(--m-accent); border-bottom-color: var(--m-accent); font-weight: 600; }
+.page-tabs a:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; border-radius: 6px 6px 0 0; }
 
 /* ---------------------------------------------------- deploy: status cards */
 .deploy-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
@@ -1438,6 +1455,9 @@ a { color: var(--m-ice); }
 .ghost-btn .anticon, .ghost-btn svg { font-size: 13px; width: 14px; height: 14px; }
 
 /* ---- page tabs as a segmented capsule ---- */
+.page-tabs { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 14px; border: 1px solid var(--m-line); border-radius: 999px; background: var(--m-surface); }
+.page-tabs a { padding: 5px 14px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--m-text-2); text-decoration: none; border: 0; }
+.page-tabs a[aria-current="page"] { color: var(--m-ice); background: var(--m-accent-soft); box-shadow: inset 0 0 0 1px var(--m-ice-line); }
 
 /* ---- opaque panels: sections, folds, tiles ---- */
 .section, .tile, .traffic {
@@ -1502,6 +1522,8 @@ a { color: var(--m-ice); }
 .ant-btn-default:not(:disabled) { background: var(--m-surface); border-color: var(--m-line); }
 .ant-btn-default:not(:disabled):hover { border-color: var(--m-line-hi); }
 .ant-btn-sm { font-size: 12px; }
+.ant-segmented { border-radius: 999px; padding: 3px; }
+.ant-segmented .ant-segmented-item, .ant-segmented .ant-segmented-thumb { border-radius: 999px; }
 .ant-radio-button-wrapper:first-child { border-start-start-radius: 999px; border-end-start-radius: 999px; }
 .ant-radio-button-wrapper:last-child { border-start-end-radius: 999px; border-end-end-radius: 999px; }
 .ant-alert { border-radius: 14px; }
@@ -1517,14 +1539,27 @@ a { color: var(--m-ice); }
 .fact dt { color: var(--m-ink-3); }
 .sticky-bar { border: 1px solid var(--m-line); border-radius: 16px; }
 
-/* ---- dock (glass/GlassDock.tsx), 全部 ⌘K and the command palette ---- */
+/* ---- dock, 全部 ⌘K and the command palette (dinggao-ui 01, 02) ---- */
 .dock-bar {
   position: fixed; left: 50%; bottom: calc(14px + var(--m-demo-bar, 0px) + env(safe-area-inset-bottom)); z-index: 30; transform: translateX(-50%);
   display: flex; align-items: center; gap: 10px;
 }
-/* 全部 is a glass button of the kit (glass_ui / GlassButton): only its size and layout are set here. */
-.dock-all { display: inline-flex; align-items: center; gap: 7px; height: 52px; padding: 0 16px; font-size: 13px; }
+.liquid-dock { position: relative; flex: none; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.liquid-dock:not(.has-glass) { background: var(--m-glass-solid); border: 1px solid var(--m-glass-border); border-radius: 999px; box-shadow: var(--m-glass-shadow); }
+.liquid-dock canvas { position: absolute; pointer-events: none; }
+.liquid-dock-item { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; color: var(--m-text); border-radius: 999px; text-decoration: none; }
+.liquid-dock:not(.has-glass) .liquid-dock-item.is-active { color: var(--m-ice); }
+.liquid-dock-item:focus-visible { outline: 2px solid var(--m-ice); outline-offset: -6px; }
+.liquid-dock-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.dock-all {
+  display: inline-flex; align-items: center; gap: 7px; height: 52px; padding: 0 16px; border-radius: 999px; cursor: pointer;
+  font: 500 13px/1 inherit; color: var(--m-text-2);
+  background: var(--m-glass-solid); border: 1px solid var(--m-glass-border);
+  box-shadow: inset 0 1px 0 var(--m-glass-rim-a), inset 0 -1px 0 var(--m-glass-rim-b), var(--m-glass-shadow);
+}
 .dock-all .anticon { font-size: 17px; }
+.dock-all:hover, .dock-all.is-open { color: var(--m-text); }
+.dock-all.is-open { border-color: var(--m-ice); }
 .dock-all:focus-visible { outline: 2px solid var(--m-ice); outline-offset: 3px; }
 .dock-kbd { font: 11px var(--m-mono); padding: 2px 6px; border-radius: 6px; background: var(--m-surface-2); border: 1px solid var(--m-line); color: var(--m-text-2); }
 
@@ -1596,7 +1631,7 @@ a { color: var(--m-ice); }
   .nav-sheet, .nav-sheet.is-open { transition: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .dynamic-island, .sat-pill, .nav-sheet { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--m-surface); }
+  .dynamic-island, .sat-pill, .dock-all, .nav-sheet { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--m-surface); }
 }
 
 /* ---- topology canvas in design B: obsidian / ceramic cards with a fine
@@ -1677,7 +1712,7 @@ a { color: var(--m-ice); }
 .ant-drawer .ant-drawer-content { border: 1px solid var(--m-glass-border); border-radius: inherit; }
 .ant-drawer .ant-drawer-header { border-bottom-color: var(--m-line); }
 .ant-drawer .ant-drawer-title { font-size: 15px; font-weight: 600; }
-.ant-popover .ant-popover-inner, .ant-select-dropdown { border-radius: 14px; border: 1px solid var(--m-glass-border); box-shadow: var(--m-glass-shadow); }
+.ant-dropdown .ant-dropdown-menu, .ant-popover .ant-popover-inner, .ant-select-dropdown { border-radius: 14px; border: 1px solid var(--m-glass-border); box-shadow: var(--m-glass-shadow); }
 
 /* Headings inside a panel are subheadings (never larger than the panel title). */
 .section h3.ant-typography, .section h4.ant-typography, .section h5.ant-typography, .fold-body h3.ant-typography, .fold-body h4.ant-typography {
@@ -1716,6 +1751,7 @@ a { color: var(--m-ice); }
 
 /* Phone: thumb-size targets. */
 @media (max-width: 767px) {
+  .page-tabs a { min-height: 36px; display: inline-flex; align-items: center; }
   .ant-btn { min-height: 36px; }
   .ant-btn-sm { min-height: 32px; }
   .data-card-toggle { min-height: 36px; display: inline-flex; align-items: center; }
@@ -1733,6 +1769,7 @@ a { color: var(--m-ice); }
 .overview-workspace .group-row-state { justify-self: stretch; justify-content: flex-start; min-width: 0; }
 .overview-workspace .group-row-actual { color: var(--m-text-2); }
 .tile-link { font-size: 12px; font-weight: 500; color: var(--m-ice); text-decoration: none; }
+.page-tabs { margin: -6px 0 16px; }
 /* 网速: large total, small split (design B KPI boxes). */
 .traffic-stats .ts-main { margin: 2px 0 6px; }
 .traffic-stats .ts-main .num, .traffic-stats .ts-main.num { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
@@ -1769,7 +1806,7 @@ a { color: var(--m-ice); }
 .group-table .group-card-head > .table-actions { grid-area: act; justify-self: end; }
 .group-table .group-card-head > .group-inuse { grid-area: inuse; gap: 10px; }
 .group-table .group-card-head > .group-backups { grid-area: backups; }
-.group-table .group-card-head > .m-seg { grid-area: mode; justify-self: start; }
+.group-table .group-card-head > .ant-radio-group { grid-area: mode; justify-self: start; }
 .group-inuse-name { font-size: 15px; font-weight: 600; color: var(--m-text); }
 .group-inuse .ant-tag { font-size: 12.5px; padding: 3px 10px; }
 .group-backup { border-color: var(--m-line); border-radius: 999px; padding: 1px 9px; }
@@ -1813,6 +1850,9 @@ a { color: var(--m-ice); }
   .react-flow__minimap { display: none; }
 }
 /* Dock without glass (before the renderer is ready, or none): the same icon over its name. */
+.liquid-dock:not(.has-glass) .liquid-dock-item { flex-direction: column; gap: 2px; }
+.liquid-dock:not(.has-glass) .liquid-dock-label { position: static; width: auto; height: auto; overflow: visible; clip: auto; font-size: 10.5px; color: var(--m-text-2); }
+.liquid-dock:not(.has-glass) .liquid-dock-item svg { width: 18px; height: 18px; }
 
 /* ======================================================= phone, simplified
    One idea per row, secondary text gone, nothing squeezed. */
@@ -1849,7 +1889,7 @@ a { color: var(--m-ice); }
   .group-table .group-card-head { grid-template-columns: 24px auto minmax(0, 1fr) auto; grid-template-areas: "tog reg title act" "inuse inuse inuse inuse" "backups backups backups backups" "mode mode mode mode"; padding: 12px 14px; }
   .group-table .group-card-head > .group-inuse { grid-area: inuse; }
   .group-table .group-card-head > .group-backups { grid-area: backups; }
-  .group-table .group-card-head > .m-seg { grid-area: mode; }
+  .group-table .group-card-head > .ant-radio-group { grid-area: mode; }
   .group-table .group-card-head > .group-card-title .mono-small { display: none; }
 
   /* Fewer words everywhere: notes beside controls and long hints stay in the usage guide. */
@@ -1923,11 +1963,16 @@ body { font-size: var(--m-fs-4); line-height: 1.5; }
   .data-card-actions { gap: 12px; }
   /* Phone topology: the readable list first; ends on two lines, the arrow kept. */
   .phone-link-ends { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .liquid-dock-label { font-size: 11px; }
 }
 /* Touch screens: no keyboard hint in the palette. */
 @media (hover: none), (max-width: 760px) { .cmd-input-row .dock-kbd, .dock-all .dock-kbd { display: none; } }
 
 /* A segmented capsule for switching views (same look as the page tabs). */
+.seg { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--m-line); border-radius: 999px; background: var(--m-surface); }
+.seg-item { border: 0; background: none; padding: 5px 14px; border-radius: 999px; font: 500 12px/1.4 inherit; color: var(--m-text-2); cursor: pointer; min-height: 30px; }
+.seg-item[aria-pressed="true"] { color: var(--m-ice); background: var(--m-accent-soft); box-shadow: inset 0 0 0 1px var(--m-ice-line); }
+.seg-item:focus-visible { outline: 2px solid var(--m-ice); outline-offset: 2px; }
 @media (max-width: 760px) { .cmd-foot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .cmd-foot > .ghost-btn, .cmd-foot > button { width: 100%; } .cmd-foot-gap { display: none; } }
 
 /* Phone: a section fact whose value is long (name + grade + measurement) drops under its label instead of squeezing into a sliver. */
@@ -1974,6 +2019,10 @@ body { font-size: var(--m-fs-4); line-height: 1.5; }
 }
 .traffic-stats .ts-sub .ts-label, .traffic-stats .ts-row .ts-label { border-left: 0; padding-left: 0; }
 /* Exits: 自动 / 手动 as the site's round segmented control (antd radio buttons restyled). */
+.mode-seg.ant-radio-group { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--m-line); border-radius: 999px; background: var(--m-surface); }
+.mode-seg .ant-radio-button-wrapper { height: auto; padding: 3px 12px; line-height: 1.5; border: 0 !important; border-radius: 999px !important; background: none; color: var(--m-text-2); font-size: 12px; font-weight: 500; }
+.mode-seg .ant-radio-button-wrapper::before { display: none !important; }
+.mode-seg .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled) { color: var(--m-ice); background: var(--m-accent-soft); box-shadow: inset 0 0 0 1px var(--m-ice-line); }
 .traffic-chart-grid { position: relative; }
 .traffic-sampling { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: var(--m-ink-3); pointer-events: none; }
 /* Phone: one action stays on the title's row (the page's tabs come right under the title). */
@@ -2006,15 +2055,16 @@ body { font-size: var(--m-fs-4); line-height: 1.5; }
 .ov-status-sub { flex: 1 0 100%; font-size: 12px; color: var(--m-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-status .ov-list { width: 100%; }
 /* A disabled 自动 / 手动 still shows which mode is set. */
+.mode-seg .ant-radio-button-wrapper-checked.ant-radio-button-wrapper-disabled { color: var(--m-text); background: var(--m-surface-2); box-shadow: inset 0 0 0 1px var(--m-line); }
 .ov-list li:not(.ov-group-head) > span:last-child { flex: none; white-space: nowrap; }
 /* Island parts that open their page: no link colour, a light hover. */
 .island-link { color: inherit; text-decoration: none; border-radius: 8px; padding: 2px 4px; margin: -2px -4px; transition: background-color 0.15s; }
 .island-link:hover { color: inherit; background: var(--m-accent-soft); }
 .island-link:focus-visible { outline: 2px solid var(--m-ice); outline-offset: 1px; }
 /* 全部: its name stays on a phone (hidden only on the narrowest screens); a dot while changes wait for deployment. */
-.dock-all-wrap { position: relative; display: inline-flex; }
+.dock-all { position: relative; }
 @media (max-width: 360px) { .dock-all-label { display: none; } }
-.dock-all-dot { position: absolute; top: 4px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--m-warn); box-shadow: 0 0 0 2px var(--m-surface); pointer-events: none; }
+.dock-all-dot { position: absolute; top: 9px; right: 11px; width: 8px; height: 8px; border-radius: 50%; background: var(--m-warn); box-shadow: 0 0 0 2px var(--m-surface); }
 @media (max-width: 760px) {
   .dock-all { flex-direction: column; gap: 1px; }
   .dock-all .anticon { font-size: 16px; }
@@ -2031,7 +2081,8 @@ body { font-size: var(--m-fs-4); line-height: 1.5; }
   .island-group > .dynamic-island { flex: none; overflow: hidden; }
 }
 .table-action-why { font-size: 12px; white-space: normal; }
-/* The 部署 entry in the full menu carries the same dot as 全部. */
+/* The 全部 dot sits after its name on a desktop (never on the ⌘K key); the 部署 entry carries the same dot. */
+@media (min-width: 761px) { .dock-all-dot { position: static; box-shadow: none; margin-inline-start: -2px; } }
 .menu-dot { display: inline-block; width: 7px; height: 7px; margin-inline-start: 6px; border-radius: 50%; background: var(--m-warn); vertical-align: middle; }
 [data-testid="dns-log-records"], [data-testid="topology-issues"] { scroll-margin-top: calc(var(--m-topbar-h) + 12px); }
 /* Phone: the carrying path is cut short (problem and pending pills stay in view); with a problem pill it gives way entirely. */
