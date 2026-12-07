@@ -164,6 +164,7 @@ export function confirmAction(o: ConfirmOptions) {
   if (!ask) {
     const el = document.createElement("div");
     el.setAttribute("data-glass-confirm-root", "");
+    el.setAttribute("data-glass-skip", "");
     document.body.appendChild(el);
     root = createRoot(el);
     flushSync(() => root!.render(<ConfirmHost />));
@@ -183,6 +184,7 @@ function ensureToaster() {
   if (toasterRoot) return;
   const el = document.createElement("div");
   el.setAttribute("data-glass-toaster-root", "");
+  el.setAttribute("data-glass-skip", "");
   document.body.appendChild(el);
   toasterRoot = createRoot(el);
   // A computer: bottom right, clear of the island and the dock. A phone: the dock fills the bottom, so the top.
