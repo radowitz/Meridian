@@ -10,7 +10,8 @@ import {
 // the panel lists.
 
 import "./layout_c.css";
-import { Alert, App as AntApp, Button, Space, Typography } from "antd";
+import { Alert, Space, Typography } from "antd";
+import { Button, message } from "./glass_ui";
 import type { ReactNode } from "react";
 import * as api from "./api";
 import type { WSSListenerView, WSSPartyView, WSSView } from "./types";
@@ -86,7 +87,6 @@ function WSSPanelBody({ state, nodeName }: { state: ApiState<WSSView>; nodeName:
 function ListenerCard({ l, nodeName, onChanged }: { l: WSSListenerView; nodeName: (id: string) => string; onChanged: () => void }) {
   const act = useAction();
   const confirm = useConfirmDanger();
-  const { message } = AntApp.useApp();
   const regenCert = () =>
     confirm({
       title: `重新生成 ${nodeName(l.node_id)} 的 WSS 证书？`,

@@ -37,7 +37,7 @@ import { btn, pick } from "./pages_fixtures";
 async function clearItem(scope: HTMLElement = document.body, label = "清空"): Promise<HTMLElement> {
   await userEvent.click(within(scope).getByRole("button", { name: "日志的更多操作" }));
   return waitFor(() => {
-    const hit = [...document.querySelectorAll<HTMLElement>(".ant-dropdown:not(.ant-dropdown-hidden) .ant-dropdown-menu-item")].find((e) => e.textContent?.trim() === label);
+    const hit = [...document.querySelectorAll<HTMLElement>('[data-glass-popup] [role="menuitem"]')].find((e) => e.textContent?.trim() === label);
     if (!hit) throw new Error(`no menu item ${label}`);
     return hit;
   });
@@ -234,7 +234,7 @@ describe("DNS query log page", () => {
     expect(api.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`)).toEqual(["PUT /api/dns-log"]);
     // It can be taken back before any install: nothing on the gateway changes.
     await userEvent.click(within(sw).getByRole("button", { name: "关闭解析日志…" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByTestId("dns-log-disable-confirm")).toHaveTextContent("只是撤销这次设置，网关上什么都不变");
     layoutChecks("#/dns-log pending");
   });
@@ -307,7 +307,7 @@ describe("DNS query log page", () => {
     // Running as it should: the switch is folded into one line; open it first.
     await userEvent.click(within(screen.getByTestId("dns-log-switch-fold")).getByRole("button", { name: /开关与状态/ }));
     await userEvent.click(within(sw).getByRole("button", { name: "关闭解析日志…" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     const text = within(dialog).getByTestId("dns-log-disable-confirm");
     expect(text).toHaveTextContent("预检 → 确认 → 安装之后才生效");
     expect(text).toHaveTextContent("安装成功之后，网关停止记录并删除已有的全部解析记录");
@@ -387,7 +387,7 @@ describe("DNS query log page", () => {
     expect(last().get("before")).toBeNull();
     // Clear asks first.
     await userEvent.click(await clearItem());
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("立即删除网关上全部 3 条解析记录");
     expect(dialog).toHaveTextContent("解析日志保持打开，之后的查询照常记录");
     expect(api.find("POST /api/dns-log/clear")).toHaveLength(0);
@@ -471,7 +471,7 @@ describe("DNS query log page", () => {
     const reads = () => api.find("GET /api/dns-log/journal").length;
     const before = reads();
     await userEvent.click(await clearItem());
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: btn("清空") }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: btn("清空") }));
 
     // Not a success: the warning says what is still there and why, and offers the retry.
     const warn = await screen.findByTestId("dns-log-clear-residual");
@@ -492,7 +492,7 @@ describe("DNS query log page", () => {
 
     // A retry that cannot even be carried out keeps the warning (and adds why), still one alert.
     await userEvent.click(within(warn).getByRole("button", { name: btn("重试清空") }));
-    let dialog = await screen.findByRole("dialog");
+    let dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("上一次没有删掉的数据会再删一次");
     await userEvent.click(within(dialog).getByRole("button", { name: btn("清空") }));
     await waitFor(() => expect(api.find("POST /api/dns-log/clear")).toHaveLength(2));
@@ -501,9 +501,9 @@ describe("DNS query log page", () => {
     layoutChecks("#/dns-log clear failed after incomplete");
 
     // The retry that completes: the warning goes, the lists are empty.
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: btn("重试清空") }));
-    dialog = await screen.findByRole("dialog");
+    dialog = await screen.findByRole("alertdialog");
     await userEvent.click(within(dialog).getByRole("button", { name: btn("清空") }));
     await waitFor(() => expect(api.find("POST /api/dns-log/clear")).toHaveLength(3));
     await waitFor(() => expect(screen.queryByTestId("dns-log-clear-residual")).toBeNull());
@@ -553,7 +553,7 @@ describe("DNS query log page", () => {
     const devs = await screen.findByTestId("dns-log-devices");
     await within(devs).findByText("示例手机");
     await userEvent.click(await clearItem());
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: btn("清空") }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: btn("清空") }));
     const warn = await screen.findByTestId("dns-log-clear-residual");
     await waitFor(() => expect(api.find("GET /api/dns-log").length).toBeGreaterThan(1));
     await waitFor(() => expect(within(warn).getByTestId("dns-log-clear-left")).toHaveTextContent("上一次清空没有确认全部完成；网关现在没有报告残留"));
@@ -582,16 +582,16 @@ describe("DNS query log page", () => {
     mount(DNSLogsPage, "#/dns-log");
     const empty = await screen.findByTestId("dns-log-empty");
     await userEvent.click(within(empty).getByRole("button", { name: btn("清空网关上留下的数据") }));
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: btn("清空") }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: btn("清空") }));
     const warn = await screen.findByTestId("dns-log-clear-residual");
     expect(within(warn).getByTestId("dns-log-clear-left")).toHaveTextContent("审计目录 1 个文件（1.0 KiB）");
     expect(within(warn).getByTestId("dns-log-clear-why")).toHaveTextContent("审计目录1 个文件删除失败（文件被占用）");
     // The state was read again: the data is still there, so is the way to delete it.
     await waitFor(() => expect(api.find("GET /api/dns-log").length).toBeGreaterThan(1));
     expect(within(screen.getByTestId("dns-log-empty")).getByRole("button", { name: btn("清空网关上留下的数据") })).toBeEnabled();
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     await userEvent.click(within(warn).getByRole("button", { name: btn("重试清空") }));
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: btn("清空") }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: btn("清空") }));
     await waitFor(() => expect(api.find("POST /api/dns-log/clear")).toHaveLength(2));
     await waitFor(() => expect(screen.queryByTestId("dns-log-clear-residual")).toBeNull());
     await waitFor(() => expect(within(screen.getByTestId("dns-log-empty")).queryByRole("button", { name: btn("清空网关上留下的数据") })).toBeNull());
@@ -1079,7 +1079,7 @@ describe("link log page", () => {
     await userEvent.click(within(box).getByRole("button", { name: btn("较新的事件") }));
     await waitFor(() => expect(last().get("before")).toBeNull());
     await userEvent.click(await clearItem(box));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("立即删除网关上全部 5 条事件和已记下的各对象状态");
     expect(dialog).toHaveTextContent("重新建立基线");
     expect(api.find("POST /api/link-log/clear")).toHaveLength(0);

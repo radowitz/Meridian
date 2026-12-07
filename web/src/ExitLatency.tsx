@@ -1,5 +1,6 @@
 import { LatencyBadge } from "./LatencyBadge";
-import { Button, Space, Typography } from "antd";
+import { Space, Typography } from "antd";
+import { Button } from "./glass_ui";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import { ApiErrorAlert, Fold, Note, TimeText, formatAbsolute, useApi } from "./ui";

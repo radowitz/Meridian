@@ -25,7 +25,7 @@ export const PROSE = [
 ].join(",");
 
 /** Exempt: danger consequences, errors, blocking notices. */
-export const EXEMPT = ".ant-alert-warning, .ant-alert-error, .ant-typography-warning, .ant-typography-danger, .safety-failclosed, .safety-signoff, .ant-modal-confirm, [data-prose-exempt]:not(.explain, .muted, .ant-typography-secondary), .ant-table-cell, .ant-tooltip, .ant-popover, .ant-select-dropdown, .help-guide";
+export const EXEMPT = ".ant-alert-warning, .ant-alert-error, .ant-typography-warning, .ant-typography-danger, .safety-failclosed, .safety-signoff, .ant-modal-confirm, [data-testid='glass-confirm'], [data-prose-exempt]:not(.explain, .muted, .ant-typography-secondary), .ant-table-cell, .ant-tooltip, .ant-popover, [data-glass-popup], .ant-select-dropdown, .help-guide";
 
 /** Sentences in a text: terminated pieces, plus an unterminated tail of 15+ characters. */
 export function sentences(text: string): string[] {

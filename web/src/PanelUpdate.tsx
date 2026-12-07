@@ -10,7 +10,8 @@
 // of this code; the first upgrade to this version may still need one manual
 // refresh. Later upgrades show the notice.
 
-import { Alert, Button } from "antd";
+import { Alert } from "antd";
+import { Button } from "./glass_ui";
 import { useEffect, useState } from "react";
 import { fetchBuildVersion } from "./api";
 import {

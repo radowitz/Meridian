@@ -1,10 +1,10 @@
-import { App, Button, Form, Input, Popconfirm, Space, Typography } from "antd";
+import { Form, Input, Space, Typography } from "antd";
+import { Button, confirmAction, message } from "./glass_ui";
 import * as api from "./api";
 import { ApiErrorAlert, Fold, Link, useAction, useApi, useConfirmDanger } from "./ui";
 import { href } from "./state";
 
 export function DNSLocal() {
-  const { message } = App.useApp();
   const [form] = Form.useForm<api.DNSHostRecord>();
   const state = useApi(api.getDNSLocal, []);
   const action = useAction();
@@ -47,9 +47,7 @@ export function DNSLocal() {
             <Space wrap>
               <strong>{host.name}</strong>
               <code>{host.ip}</code>
-              <Popconfirm title={`删除 ${host.name} → ${host.ip}？`} description="删除后网关立即不再返回这条记录。" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => change("delete", host)}>
-                <Button size="small" danger disabled={!state.data?.hosts_enabled || !!action.busy} aria-label={`删除 ${host.name} ${host.ip}`}>删除</Button>
-              </Popconfirm>
+              <Button size="small" danger disabled={!state.data?.hosts_enabled || !!action.busy} aria-label={`删除 ${host.name} ${host.ip}`} onClick={() => confirmAction({ title: `删除 ${host.name} → ${host.ip}？`, content: "删除后网关立即不再返回这条记录。", okText: "删除", onOk: () => change("delete", host) })}>删除</Button>
             </Space>
           </li>)}
         </ul> : <Typography.Text type="secondary">暂无 Hosts 记录</Typography.Text>}

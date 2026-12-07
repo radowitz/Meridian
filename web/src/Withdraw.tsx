@@ -8,7 +8,8 @@
 // outcomes withdrawn / already_withdrawn / recovered are shown as done.
 
 import { DeleteOutlined, RollbackOutlined, StopOutlined, UndoOutlined } from "@ant-design/icons";
-import { Alert, App as AntApp, Button, Input, Modal, Popconfirm, Space, Typography } from "antd";
+import { Alert, Input, Modal, Space, Typography } from "antd";
+import { Button, confirmAction, message } from "./glass_ui";
 import { useEffect, useState, type ReactNode } from "react";
 import * as api from "./api";
 import type { ApiError } from "./api";
@@ -410,7 +411,6 @@ export function DeploymentRecords({
   state: { data?: DeploymentsView; error: ApiError | null; loading: boolean };
   onChanged: () => void;
 }) {
-  const { message } = AntApp.useApp();
   const [dlg, setDlg] = useState<{ d: DeploymentView; mode: WithdrawMode } | null>(null);
   const [abandon, setAbandon] = useState<DeploymentView | null>(null);
   const [err, setErr] = useState<ApiError | null>(null);
@@ -519,9 +519,7 @@ export function DeploymentRecords({
                         撤回
                       </Button>
                     ) : (
-                      <Popconfirm title="删除这条部署记录？" description="只删除面板里的记录，不能恢复；服务器上已经没有这次部署。" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={() => forget(d)}>
-                        <Button size="small" icon={<DeleteOutlined />}>删除记录</Button>
-                      </Popconfirm>
+                      <Button size="small" icon={<DeleteOutlined />} onClick={() => confirmAction({ title: "删除这条部署记录？", content: "只删除面板里的记录，不能恢复；服务器上已经没有这次部署。", okText: "删除", onOk: () => forget(d) })}>删除记录</Button>
                     )}
                   </RowActions>
                 );

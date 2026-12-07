@@ -19,7 +19,8 @@
 // (and whether it grows) and sniff_wg_outer, and a plain message when
 // failures concentrate on the tunnel targets while direct works.
 
-import { Alert, App as AntApp, Button, Checkbox, Input, Space, Typography } from "antd";
+import { Alert, Checkbox, Input, Space, Typography } from "antd";
+import { Button, message } from "./glass_ui";
 import { LiquidSwitch as Switch } from "./glass/LiquidSwitch";
 import { useEffect, useState } from "react";
 import * as api from "./api";
@@ -307,7 +308,6 @@ function SettingForm({ v, onSaved }: { v: SniffView; onSaved: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cur.enabled, cur.ports.join(","), cur.ech_public_names.join(","), cur.record_names]);
   const confirm = useConfirmDanger();
-  const { message } = AntApp.useApp();
   const sniffStatus = useOptionalStatus();
   const [portError, setPortError] = useState<string | null>(null);
   // Changed but not saved: leaving the page asks first.

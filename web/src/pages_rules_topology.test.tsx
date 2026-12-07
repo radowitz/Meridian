@@ -131,7 +131,7 @@ describe("unsaved-changes guard", () => {
     expect(await screen.findByText("有未保存的修改")).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole("menuitem").find((m) => m.textContent?.includes("出口"))!);
     const box = await waitFor(() => {
-      const el = document.querySelector<HTMLElement>(".ant-modal-confirm");
+      const el = document.querySelector<HTMLElement>('[data-testid="glass-confirm"]');
       if (!el) throw new Error("no guard");
       return el;
     });

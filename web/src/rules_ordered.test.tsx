@@ -18,7 +18,7 @@ afterEach(() => {
 async function openHeaderMenuItem(text: string) {
   await userEvent.click(await screen.findByRole("button", { name: "更多操作" }));
   const item = await waitFor(() => {
-    const hit = [...document.querySelectorAll<HTMLElement>(".ant-dropdown:not(.ant-dropdown-hidden) .ant-dropdown-menu-item")].find((e) => e.textContent?.includes(text));
+    const hit = [...document.querySelectorAll<HTMLElement>('[data-glass-popup] [role="menuitem"]')].find((e) => e.textContent?.includes(text));
     if (!hit) throw new Error(`no menu item ${text}`);
     return hit;
   });
@@ -29,7 +29,7 @@ async function openHeaderMenuItem(text: string) {
 async function rowMenuItem(rowLabel: string, text: string) {
   await userEvent.click(await screen.findByRole("button", { name: `${rowLabel} 的更多操作` }));
   const item = await waitFor(() => {
-    const hit = [...document.querySelectorAll<HTMLElement>(".ant-dropdown:not(.ant-dropdown-hidden) .ant-dropdown-menu-item")].find((e) => e.textContent?.includes(text));
+    const hit = [...document.querySelectorAll<HTMLElement>('[data-glass-popup] [role="menuitem"]')].find((e) => e.textContent?.includes(text));
     if (!hit) throw new Error(`no menu item ${text}`);
     return hit;
   });

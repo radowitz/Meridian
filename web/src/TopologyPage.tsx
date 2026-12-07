@@ -40,25 +40,8 @@ import {
   type Node as RFNode,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import {
-  Alert,
-  AutoComplete,
-  Button,
-  Checkbox,
-  Collapse,
-  Divider,
-  Drawer,
-  Dropdown,
-  Form,
-  Input,
-  InputNumber,
-  Modal,
-  Radio,
-  Select,
-  Space,
-  Typography,
-  App as AntApp,
-} from "antd";
+import { Alert, AutoComplete, Checkbox, Collapse, Divider, Drawer, Form, Input, InputNumber, Modal, Radio, Select, Space, Typography } from "antd";
+import { Button, message, Dropdown, Card } from "./glass_ui";
 import { LiquidSwitch as Switch } from "./glass/LiquidSwitch";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as api from "./api";
@@ -978,7 +961,6 @@ function NodeDetail({
   const groups = (topo.region_groups ?? []).filter((g) => g.members.includes(node.id));
   const legacySSH = !node.server_id && (node.ssh_host || node.ssh_user || node.ssh_port);
   const regionOptions = useMemo(() => REGION_CODES.map((c) => ({ value: c, label: regionLabel(c) })), []);
-  const { message: nodeMessage } = AntApp.useApp();
   // Unsaved here: leaving for the exits page would ask to drop the new node; say to save first.
   const nodeDoc = useTopologyDoc();
   const unlinkedHubs = topo.nodes.filter((h) => h.role === "hub" && !topo.links.some((l) => (l.from === h.id && l.to === node.id) || (l.from === node.id && l.to === h.id)));
@@ -1013,7 +995,7 @@ function NodeDetail({
               ghost
               onClick={() => {
                 onChange({ ...topo, links: [...topo.links, ...unlinkedHubs.reduce<TLink[]>((acc, h) => [...acc, newLink({ ...topo, links: [...topo.links, ...acc] }, h.id, node.id)], [])] });
-                nodeMessage.success(`已连到 ${unlinkedHubs.length} 个枢纽，保存拓扑后生效`);
+                message.success(`已连到 ${unlinkedHubs.length} 个枢纽，保存拓扑后生效`);
               }}
             >
               连到所有枢纽（{unlinkedHubs.length}）
@@ -2021,7 +2003,6 @@ function NodeDeleteDialog({
 export default function TopologyPage() {
   const doc = useTopologyDoc();
   const { route, navigate } = useRouter();
-  const { message } = AntApp.useApp();
   const confirm = useConfirmDanger();
   const { progress, track } = useAutoDeployProgress();
   const autoDeploying = progress?.phase === "running";
@@ -2183,7 +2164,6 @@ export default function TopologyPage() {
     title: "保存并自动部署当前拓扑？",
     consequence: "按部署计划预检并下发待变更节点，必要时会修复端口或降低 MTU。部署可能短暂中断相关路径。",
     okText: "保存并部署",
-    mobileFull: phone,
     onOk: () => { void runDeployment(); },
   });
 
@@ -2408,7 +2388,7 @@ function PhoneNodeList({ topo, issues, servers, serversLoaded, onOpen }: { topo:
   const all = [...topo.nodes].sort((a, b) => rank(a) - rank(b));
   const nodes = all.slice(0, limit);
   return (
-    <section className="phone-links section" aria-label="节点">
+    <Card as="section" className="phone-links section" aria-label="节点">
       <div className="section-head">
         <h2 className="section-title">节点</h2>
         <span className="muted">{all.length} 个</span>
@@ -2433,7 +2413,7 @@ function PhoneNodeList({ topo, issues, servers, serversLoaded, onOpen }: { topo:
           再显示 {Math.min(8, all.length - limit)} 个（共 {all.length} 个）
         </button>
       ) : null}
-    </section>
+    </Card>
   );
 }
 
@@ -2445,7 +2425,7 @@ function PhoneLinkList({ topo, issues, onOpen }: { topo: Topology; issues: Issue
   const links = all.slice(0, limit);
   if (all.length === 0) return null;
   return (
-    <section className="phone-links section" aria-label="关键链路">
+    <Card as="section" className="phone-links section" aria-label="关键链路">
       <div className="section-head">
         <h2 className="section-title">关键链路</h2>
         <span className="muted">{all.length} 条</span>
@@ -2472,6 +2452,6 @@ function PhoneLinkList({ topo, issues, onOpen }: { topo: Topology; issues: Issue
           再显示 {Math.min(8, all.length - limit)} 条（共 {all.length} 条）
         </button>
       ) : null}
-    </section>
+    </Card>
   );
 }

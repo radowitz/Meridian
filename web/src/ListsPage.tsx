@@ -10,7 +10,8 @@ import {
 // `#/lists/dns` / `#/lists?section=dns` scroll to it.
 
 import { CloudDownloadOutlined } from "@ant-design/icons";
-import { Alert, App as AntApp, Button, Select, Space, Typography } from "antd";
+import { Alert, Select, Space, Typography } from "antd";
+import { Button, message } from "./glass_ui";
 import { useEffect, useMemo, useState } from "react";
 import * as api from "./api";
 import ListsRuleSets from "./ListsRuleSets";
@@ -216,7 +217,6 @@ export default function ListsPage() {
   const view = useApi(() => api.getLists(), []);
   const doc = useTopologyDoc();
   useIslandFact(doc.topo ? `${(doc.topo.rule_sets ?? []).length} 个规则集` : null);
-  const { message } = AntApp.useApp();
   const act = useAction();
   const [job, setJob] = useState<ListsJob | null>(null);
   const hostStatus = useApi(() => api.getListsStatus(), []);

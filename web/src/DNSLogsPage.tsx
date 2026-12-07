@@ -32,7 +32,8 @@ import {
 // device around its time, and the page shows the queries around a
 // connection when opened with ?device=&at=[&mac=] (log_common.tsx).
 
-import { Alert, App as AntApp, Button, Checkbox, Select, Skeleton, Space, Typography } from "antd";
+import { Alert, Checkbox, Select, Skeleton, Space, Typography } from "antd";
+import { Button, message } from "./glass_ui";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import * as api from "./api";
 import { LogEmpty, LogIntro, LogPager, LogStats, LogToolbar, RelatedPanel, ScopeLists, WhenText, ageText, logPageLimit, newRuleHref, relatedHref, testRuleHref, relatedOf, sinceHours } from "./log_common";
@@ -759,7 +760,6 @@ function ClearResidualAlert({ left, failed, onRetry }: { left: ClearLeft; failed
 }
 
 export default function DNSLogsPage() {
-  const { message } = AntApp.useApp();
   const { route, navigate } = useRouter();
   const related = relatedOf(route.query);
   const view = useApi(() => api.getDNSLog(), []);

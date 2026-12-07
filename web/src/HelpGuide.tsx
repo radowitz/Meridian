@@ -6,7 +6,7 @@
 // here through the shell's slot, see ui.tsx).
 
 import { CloseOutlined } from "@ant-design/icons";
-import { Button } from "antd";
+import { Button } from "./glass_ui";
 import { useEffect, useRef, type ReactNode } from "react";
 
 /** One explanation per page (trimmed from the pages' former descriptions). */

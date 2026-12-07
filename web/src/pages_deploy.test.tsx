@@ -179,7 +179,7 @@ describe("deploy", () => {
     renderAt("#/deploy", { foldsOpen: true });
     await userEvent.click(await screen.findByTestId("apply-only"));
     const box = await waitFor(() => {
-      const el = document.querySelector<HTMLElement>(".ant-modal-confirm");
+      const el = document.querySelector<HTMLElement>('[data-testid="glass-confirm"]');
       if (!el) throw new Error("no confirm dialog");
       return el;
     });

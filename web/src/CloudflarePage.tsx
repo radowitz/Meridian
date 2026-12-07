@@ -4,16 +4,8 @@
 
 import { useIslandFact } from "./island";
 import { PlusOutlined } from "@ant-design/icons";
-import {
-  Alert,
-  App as AntApp,
-  Button,
-  Drawer,
-  Form,
-  Input,
-  Space,
-  Typography,
-} from "antd";
+import { Alert, Drawer, Form, Input, Space, Typography } from "antd";
+import { Button, message } from "./glass_ui";
 import { useEffect, useState } from "react";
 import * as api from "./api";
 import type { ApiError } from "./api";
@@ -306,7 +298,6 @@ function AccountDrawer({
 
 export default function CloudflarePage() {
   const { route } = useRouter();
-  const { message } = AntApp.useApp();
   const confirm = useConfirmDanger();
   const accounts = useApi(() => api.listAccounts(), []);
   useIslandFact(accounts.data ? `${accounts.data.accounts.length} 个账户` : null);

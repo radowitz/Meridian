@@ -42,7 +42,7 @@ describe("lazy routes", () => {
   });
 
   it("shows the loading state until the page module arrives", async () => {
-    let arrive: (m: { default: () => JSX.Element }) => void = () => {};
+    let arrive: (m: { default: () => React.JSX.Element }) => void = () => {};
     const Slow = lazyPage(() => new Promise((resolve) => (arrive = resolve)));
     render(
       <AntApp>

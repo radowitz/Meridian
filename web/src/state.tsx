@@ -2,7 +2,7 @@
 // status (host agent, installed version, pending install, running jobs) and
 // the shared topology document used by the editors.
 
-import { App as AntApp } from "antd";
+import { confirmAction } from "./glass_ui";
 import {
   createContext,
   useCallback,
@@ -63,7 +63,6 @@ interface RouterCtx {
 const RouterContext = createContext<RouterCtx | null>(null);
 
 export function RouterProvider({ children }: { children: ReactNode }) {
-  const { modal } = AntApp.useApp();
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   const guards = useRef(new Set<Guard>());
   const current = useRef(window.location.hash);
@@ -105,11 +104,10 @@ export function RouterProvider({ children }: { children: ReactNode }) {
         go(to, opts?.replace);
         return;
       }
-      modal.confirm({
+      confirmAction({
         title: "离开这个页面？",
         content: msg,
         okText: "放弃修改并离开",
-        okButtonProps: { danger: true },
         cancelText: "留在这里",
         onOk: () => {
           guards.current.clear();
@@ -117,7 +115,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
         },
       });
     },
-    [activeGuard, go, modal],
+    [activeGuard, go],
   );
 
   useEffect(() => {
@@ -143,11 +141,10 @@ export function RouterProvider({ children }: { children: ReactNode }) {
       reverting.current = true;
       window.history.pushState(null, "", current.current || "#/");
       reverting.current = false;
-      modal.confirm({
+      confirmAction({
         title: "离开这个页面？",
         content: msg,
         okText: "放弃修改并离开",
-        okButtonProps: { danger: true },
         cancelText: "留在这里",
         onOk: () => {
           guards.current.clear();
@@ -169,17 +166,16 @@ export function RouterProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("popstate", onChange);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
-  }, [activeGuard, go, modal, show]);
+  }, [activeGuard, go, show]);
 
   const guarded = useCallback(
     (action: () => void, okText = "放弃修改并继续") => {
       const msg = activeGuard();
       if (!msg) return action();
-      modal.confirm({
+      confirmAction({
         title: "有未保存的修改",
         content: msg,
         okText,
-        okButtonProps: { danger: true },
         cancelText: "取消",
         onOk: () => {
           guards.current.clear();
@@ -187,7 +183,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
         },
       });
     },
-    [activeGuard, modal],
+    [activeGuard],
   );
 
   const registerGuard = useCallback((g: Guard) => {

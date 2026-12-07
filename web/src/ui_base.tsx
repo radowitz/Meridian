@@ -18,7 +18,8 @@ import {
   UserOutlined,
   CloudUploadOutlined,
 } from "@ant-design/icons";
-import { Alert, App as AntApp, Button, Space, Tag, Tooltip, Typography } from "antd";
+import { Alert, Space, Tag, Tooltip, Typography } from "antd";
+import { Button, message } from "./glass_ui";
 import { forwardRef, useEffect, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { ApiError } from "./api";
 import * as api from "./api";
@@ -663,7 +664,6 @@ export function TileItem({ name, status, testId }: { name: ReactNode; status: Re
 }
 
 export function CopyButton({ text, label = "复制" }: { text: string; label?: string }) {
-  const { message } = AntApp.useApp();
   return (
     <Button
       size="small"

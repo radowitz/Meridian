@@ -5,18 +5,8 @@
 
 import { useIslandFact } from "./island";
 import { PlusOutlined } from "@ant-design/icons";
-import {
-  Alert,
-  App as AntApp,
-  Button,
-  Drawer,
-  Form,
-  Input,
-  Result,
-  Segmented,
-  Space,
-  Typography,
-} from "antd";
+import { Alert, Drawer, Form, Input, Result, Space, Typography } from "antd";
+import { Button, message, Segmented } from "./glass_ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "./api";
 import { href, useRouter } from "./state";
@@ -213,6 +203,7 @@ export function CredentialCreateDrawer({
         <>
           <Segmented
             block
+            aria-label="添加方式"
             options={modes}
             value={mode}
             onChange={(v) => {
@@ -312,6 +303,7 @@ function RotateDrawer({ cred, onClose, onDone }: { cred: SSHCredentialView | nul
           {cred?.kind === "private_key" ? (
             <Segmented
               block
+              aria-label="私钥来源"
               options={[
                 { value: "generate", label: "生成新 ed25519" },
                 { value: "import", label: "导入私钥" },
@@ -472,7 +464,6 @@ function CredentialDetail({
 
 export default function CredentialsPage() {
   const { route, navigate } = useRouter();
-  const { message } = AntApp.useApp();
   const state = useApi(() => api.listCredentials(), []);
   useIslandFact(state.data ? `${state.data.credentials.length} 个 SSH 凭据` : null);
   const [creating, setCreating] = useState(route.query.get("new") === "1");
@@ -891,7 +882,6 @@ function SocksEditDrawer({ cred, onClose, onDone }: { cred: SOCKSCredentialView 
 
 /** The SOCKS credentials of external SOCKS exits (section of the 密钥 page). */
 export function SocksSection({ focus, openCreate }: { focus: boolean; openCreate: boolean }) {
-  const { message } = AntApp.useApp();
   const state = useApi(() => api.listSocksCredentials(), []);
   const [creating, setCreating] = useState(openCreate);
   const [rotating, setRotating] = useState<SOCKSCredentialView | null>(null);

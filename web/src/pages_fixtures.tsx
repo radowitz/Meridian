@@ -30,7 +30,7 @@ export function btn(text: string) {
 
 export async function confirmModal(okText: string) {
   const box = await waitFor(() => {
-    const el = document.querySelector<HTMLElement>(".ant-modal-confirm");
+    const el = document.querySelector<HTMLElement>('[data-testid="glass-confirm"]');
     if (!el) throw new Error("no confirm dialog");
     return el;
   });
@@ -54,7 +54,7 @@ export async function pick(label: string, option: string | RegExp, scope: HTMLEl
 export async function menuItem(trigger: HTMLElement, text: string) {
   await userEvent.click(trigger);
   const item = await waitFor(() => {
-    const els = [...document.querySelectorAll<HTMLElement>(".ant-dropdown:not(.ant-dropdown-hidden) .ant-dropdown-menu-item")];
+    const els = [...document.querySelectorAll<HTMLElement>('[data-glass-popup] [role="menuitem"]')];
     const hit = els.find((e) => e.textContent?.includes(text));
     if (!hit) throw new Error(`no menu item ${text}`);
     return hit;

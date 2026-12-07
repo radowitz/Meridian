@@ -21,7 +21,8 @@ import {
 // the queries of the same device around its start, and the page shows the
 // connections around a query when it is opened with ?device=&at=[&mac=].
 
-import { Alert, App as AntApp, Button, Input, Select, Skeleton, Space, Tag, Typography, Dropdown } from "antd";
+import { Alert, Input, Select, Skeleton, Space, Tag, Typography } from "antd";
+import { Button, message, Dropdown, Segmented } from "./glass_ui";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as api from "./api";
 import { LogEmpty, LogIntro, LogPager, LogStats, LogToolbar, RelatedPanel, ageText, logPageLimit, newRuleHref, relatedHref, relatedOf, sinceHours, testRuleHref } from "./log_common";
@@ -743,7 +744,6 @@ export default function ConnectionLogsPage() {
   const { route, navigate } = useRouter();
   const related = relatedOf(route.query);
   const linked = related ? "" : (route.query.get("device") ?? "");
-  const { message } = AntApp.useApp();
   // The view and the open device live in the address: back returns to the
   // device list, a reload keeps the place.
   const view: "recent" | "devices" = linked || related || route.query.get("view") === "devices" ? "devices" : "recent";
@@ -827,10 +827,7 @@ export default function ConnectionLogsPage() {
     : "最近 24 小时、最多 50000 条、不超过 32 MiB，先到的上限生效，超出时删最旧的。";
   // How to look at the connections, in the list's own head (the page tabs above are the log pages).
   const viewSwitch = (
-    <div className="seg" role="group" aria-label="查看方式">
-      <button type="button" className="seg-item" aria-pressed={view === "recent"} onClick={() => setView("recent")}>最近连接</button>
-      <button type="button" className="seg-item" aria-pressed={view === "devices"} onClick={() => setView("devices")}>按设备查看</button>
-    </div>
+    <Segmented aria-label="查看方式" value={view} onChange={(v) => setView(v as typeof view)} options={[{ value: "recent", label: "最近连接" }, { value: "devices", label: "按设备查看" }]} />
   );
   // A destructive action next to the live list it acts on, not first in the page head.
   // One "…" for the rare, destructive actions of both views (no second identical menu beside it).

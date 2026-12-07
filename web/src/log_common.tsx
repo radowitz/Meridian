@@ -13,7 +13,8 @@
 // name is ever part of a link.
 
 import { EllipsisOutlined } from "@ant-design/icons";
-import { Button, Drawer, Dropdown, Select, Space, Tag, Typography } from "antd";
+import { Drawer, Select, Space, Tag, Typography } from "antd";
+import { Button, Dropdown } from "./glass_ui";
 import { useState, type ReactNode } from "react";
 import "./layout_b.css";
 import { href } from "./state";

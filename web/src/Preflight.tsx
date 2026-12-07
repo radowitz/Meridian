@@ -5,7 +5,8 @@
 // nothing here can override them.
 
 import { CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled, InfoCircleFilled } from "@ant-design/icons";
-import { Alert, Button, Collapse, Space, Tag, Typography } from "antd";
+import { Alert, Collapse, Space, Tag, Typography } from "antd";
+import { Button } from "./glass_ui";
 import { useState, type ReactNode } from "react";
 import * as api from "./api";
 import type { ApiError } from "./api";

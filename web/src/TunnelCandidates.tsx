@@ -7,7 +7,8 @@
 // the pinned host key and the server's credential and counts against the
 // same rate limits; the panel never switches the channel by itself.
 
-import { Button, Radio, Space, Typography } from "antd";
+import { Radio, Space, Typography } from "antd";
+import { Button } from "./glass_ui";
 import { useState } from "react";
 import * as api from "./api";
 import type { ConnectionTest, MgmtCandidate, MgmtDepends, TunnelCandidates, TunnelPathNote } from "./types";

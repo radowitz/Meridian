@@ -26,10 +26,10 @@ flowchart LR
 
 ## A look at the panel
 
-The panel is a web page that works on a computer and on a phone, in dark or light (following the system, or chosen by hand). The screenshots use the panel's built-in demo data (a synthetic topology and devices), not a real gateway.
+The panel is a web page that works on a computer and on a phone, in dark or light (following the system, or chosen by hand). Buttons, cards, dialogs, menus and the navigation are liquid glass ([liquid-glass](https://github.com/bilalgursen/liquid-glass)) that bends the page behind it. The screenshots use the panel's built-in demo data (a synthetic topology and devices), not a real gateway.
 
 - **Dynamic island at the top**: which path traffic is using, whether the gateway is in sync, and whether the leak check passes, at a glance. Pending changes, a deployment in progress or an alert add a capsule beside it that opens the right page. Each page puts its own key figure in the island, such as "14 nodes · 21 links" or "7/7 region groups connected".
-- **Dock at the bottom**: a glass dock holds Overview, Topology, Exits and Logs; every other page is under "All", or ⌘K (Ctrl+K) to search on a computer.
+- **Dock at the bottom**: a glass dock holds Overview, Topology, Exits, DNS & Lists and Logs, and a glass lens slides to the page you open; every other page is under "All", or ⌘K (Ctrl+K) to search on a computer.
 - **Built for troubleshooting**: open a connection in the logs to see the rule it matched and where it went, then test which rule a name hits or create a rule for it in one tap. Destructive confirmations default to Cancel, and leaving half-finished edits asks first.
 - **Works on a phone**: tables become cards, the topology has node and link lists to tap, and alerts always come first in the top bar.
 
@@ -89,13 +89,13 @@ On Debian 13 (amd64 / arm64) with a static address on the LAN port:
 
 ```sh
 git clone https://github.com/radowitz/Meridian.git && cd Meridian
-sudo bash deploy/debian/install.sh --lan-addr <gateway LAN IPv4> --version v1.0.12
+sudo bash deploy/debian/install.sh --lan-addr <gateway LAN IPv4> --version v1.0.13
 sudo docker compose -f deploy/docker-compose.yml exec meridian meridian setup-code
 ```
 
 Open `http://<gateway LAN IPv4>:8787`, create the admin with the one-time setup code from the terminal, then follow the wizard: gateway → template → servers (confirm fingerprints) → topology → preflight → deploy. Full steps: [docs/user/quickstart.md](docs/user/quickstart.md).
 
-[v1.0.12 release notes](https://github.com/radowitz/Meridian/releases/tag/v1.0.12) · image `ghcr.io/radowitz/meridian:v1.0.12` (amd64 / arm64). If the gateway cannot reach ghcr.io, build locally with `--build` or load a saved image with `--image-tar`.
+[v1.0.13 release notes](https://github.com/radowitz/Meridian/releases/tag/v1.0.13) · image `ghcr.io/radowitz/meridian:v1.0.13` (amd64 / arm64). If the gateway cannot reach ghcr.io, build locally with `--build` or load a saved image with `--image-tar`.
 
 ## Documentation
 

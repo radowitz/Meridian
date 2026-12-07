@@ -25,7 +25,7 @@ import type { LogRelatedView, SniffJournalRecord, SniffJournalView, SniffView } 
 async function clearItem(scope: HTMLElement = document.body, label = "清空"): Promise<HTMLElement> {
   await userEvent.click(within(scope).getByRole("button", { name: "日志的更多操作" }));
   return waitFor(() => {
-    const hit = [...document.querySelectorAll<HTMLElement>(".ant-dropdown:not(.ant-dropdown-hidden) .ant-dropdown-menu-item")].find((e) => e.textContent?.trim() === label);
+    const hit = [...document.querySelectorAll<HTMLElement>('[data-glass-popup] [role="menuitem"]')].find((e) => e.textContent?.trim() === label);
     if (!hit) throw new Error(`no menu item ${label}`);
     return hit;
   });
@@ -154,7 +154,7 @@ it("opens a query without waiting for device counts and confirms disconnecting a
   await userEvent.click(await screen.findByRole("menuitem", { name: "断开所有连接" }));
   expect(api.find("POST /api/sniff/connections/disconnect")).toHaveLength(0);
   const text = await screen.findByText(/立即关闭网关嗅探服务/);
-  await userEvent.click(within(text.closest<HTMLElement>('[role="dialog"]')!).getByRole("button", { name: btn("断开所有连接") }));
+  await userEvent.click(within(text.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]')!).getByRole("button", { name: btn("断开所有连接") }));
   await screen.findByText("已断开 3 条连接");
   expect(api.find("POST /api/sniff/connections/disconnect")[0].body).toEqual({ confirm: true });
 });
@@ -311,7 +311,7 @@ describe("connection log page: device connection journal", () => {
     const j = await openJournal();
     await within(j).findByText("示例手机");
     await userEvent.click(await clearItem(j, "清空日志"));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("立即删除网关上全部 3 条连接记录");
     expect(api.find("POST /api/sniff/journal/clear")).toHaveLength(0);
     await userEvent.click(within(dialog).getByRole("button", { name: btn("清空") }));
@@ -332,7 +332,7 @@ describe("connection log page: device connection journal", () => {
       );
       await userEvent.click(await screen.findByRole("checkbox", { name: /记录嗅探读到的名字/ }));
       await userEvent.click(screen.getByRole("button", { name: btn("保存设置") }));
-      const dialog = await screen.findByRole("dialog");
+      const dialog = await screen.findByRole("alertdialog");
       expect(within(dialog).getByTestId("sniff-names-confirm")).toHaveTextContent(text);
       expect(api.find("PUT /api/sniff")).toHaveLength(0);
       await userEvent.click(within(dialog).getByRole("button", { name: from ? /下次安装时关闭/ : /下次安装时开启/ }));

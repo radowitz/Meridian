@@ -1,4 +1,5 @@
-import { Alert, Button, Space } from "antd";
+import { Alert, Space } from "antd";
+import { Button } from "./glass_ui";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { href } from "./state";
 import type { DeployView, MTUChange } from "./types";

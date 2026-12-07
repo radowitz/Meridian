@@ -5,7 +5,8 @@
 // deployment guide, which has its own preflight and confirmations.
 // Explanations live in the usage guide (GUIDE_TEXT.setup).
 
-import { Alert, Button, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, Space, Steps, Typography } from "antd";
+import { Alert, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, Space, Steps, Typography } from "antd";
+import { Button } from "./glass_ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as api from "./api";
 import type { ApiError } from "./api";

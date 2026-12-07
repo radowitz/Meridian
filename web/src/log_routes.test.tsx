@@ -133,7 +133,7 @@ describe("old ways in", () => {
     });
     renderAt("#/lists");
     const pointer = await screen.findByTestId("lists-dns-pointer");
-    const section = pointer.closest("section")!;
+    const section = pointer.closest<HTMLElement>('section, [role="region"]')!;
     expect(section).toHaveAttribute("id", "dns");
     expect(within(section).getByRole("heading", { name: "解析配置" })).toBeInTheDocument();
     expect(pointer).toHaveTextContent("已移到 解析设置");

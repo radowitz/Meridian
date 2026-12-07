@@ -995,7 +995,7 @@ describe("nested and external SOCKS exits", () => {
     if (deploy) {
       expect(api.find("PUT /api/topology")).toHaveLength(0);
       const detail = await screen.findByText(/将预检并下发当前待安装的节点和链路/);
-      const confirmation = detail.closest<HTMLElement>('[role="dialog"]')!;
+      const confirmation = detail.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]')!;
       await userEvent.click(within(confirmation).getByRole("button", { name: btn("保存并部署") }));
       if (mode === "blocked") {
         await screen.findByText("配置已保存，部署已暂停");

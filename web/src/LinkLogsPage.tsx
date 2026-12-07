@@ -30,7 +30,8 @@ import { MeshLegQuality } from "./MeshLegQuality";
 // When the collector is not installed yet (after an upgrade the gateway has
 // a pending install) or not running, the page says so and how to get it.
 
-import { App as AntApp, Button, Select, Skeleton, Space, Tag, Typography } from "antd";
+import { Select, Skeleton, Space, Tag, Typography } from "antd";
+import { Button, message } from "./glass_ui";
 import { useEffect, useMemo, useState } from "react";
 import * as api from "./api";
 import { LogEmpty, LogIntro, LogPager, LogStats, LogToolbar, ScopeLists, absTime, ageText, localTimes, logPageLimit, sinceHours, spanText } from "./log_common";
@@ -423,7 +424,6 @@ function StatsLine({ s }: { s: LinkLogStats }) {
 }
 
 function Journal({ v, w }: { v: LinkLogView; w: Words }) {
-  const { message } = AntApp.useApp();
   const cur = useApi(() => api.getLinkLogCurrent(), []);
   // The filters live in the address.
   const [object, setObject] = useQueryState("object");

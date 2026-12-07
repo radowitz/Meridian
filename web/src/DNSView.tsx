@@ -15,7 +15,8 @@
 
 import "./layout_b.css";
 import { DNSLocal } from "./DNSLocal";
-import { Alert, App as AntApp, Button, Input, InputNumber, Radio, Select, Space, Typography } from "antd";
+import { Alert, Input, InputNumber, Radio, Select, Space, Typography } from "antd";
+import { Button, message } from "./glass_ui";
 import { useEffect, useRef, useState, type HTMLAttributes, useCallback } from "react";
 import * as api from "./api";
 import type { ApiError } from "./api";
@@ -428,7 +429,6 @@ function UpstreamForm({
   /** Counts the「设置加密上游」requests: each one opens the encrypted fields and brings the form into view. */
   setup?: number;
 }) {
-  const { message } = AntApp.useApp();
   const act = useAction();
   const g = view.global_upstream;
   const [mode, setMode] = useState<"builtin" | Proto>(g ? (g.protocol as Proto) : "builtin");
@@ -529,7 +529,6 @@ function ExitEditor({
   /** The page asks before closing or switching away from an editor with unsaved changes. */
   onDirty?: (dirty: boolean) => void;
 }) {
-  const { message } = AntApp.useApp();
   const act = useAction();
   const g = view.global_upstream;
   const own = exit.source === "own" && exit.upstream && exit.upstream.protocol !== "builtin" ? exit.upstream : null;

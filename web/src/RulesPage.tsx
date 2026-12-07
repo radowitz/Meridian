@@ -15,25 +15,8 @@ import {
   VerticalAlignBottomOutlined,
   VerticalAlignTopOutlined,
 } from "@ant-design/icons";
-import {
-  Alert,
-  Button,
-  Checkbox,
-  Collapse,
-  Drawer,
-  Dropdown,
-  Form,
-  Input,
-  InputNumber,
-  Modal,
-  App as AntApp,
-  Radio,
-  Select,
-  Space,
-  Tooltip,
-  Typography,
-  type FormInstance,
-} from "antd";
+import { Alert, Checkbox, Collapse, Drawer, Form, Input, InputNumber, Modal, Radio, Select, Space, Tooltip, Typography, type FormInstance } from "antd";
+import { Button, message, Dropdown, Segmented } from "./glass_ui";
 import { LiquidSwitch as Switch } from "./glass/LiquidSwitch";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as api from "./api";
@@ -563,7 +546,6 @@ export function RuleDrawer({
 export const RULES_PAGE_SIZE = 20;
 
 export default function RulesPage() {
-  const { message } = AntApp.useApp();
   const doc = useTopologyDoc();
   const { route, navigate } = useRouter();
   const confirm = useConfirmDanger();
@@ -1058,11 +1040,11 @@ export default function RulesPage() {
           className="toolbar-search"
           aria-label="搜索规则"
         />
-        <Radio.Group
-          optionType="button"
+        <Segmented
+          aria-label="规则类别"
           value={kind}
-          onChange={(e) => {
-            setKind(e.target.value);
+          onChange={(v) => {
+            setKind(v as typeof kind);
             setPage(1);
           }}
           options={[

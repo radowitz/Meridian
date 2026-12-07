@@ -2,7 +2,7 @@
 // ("这部分出错了" + the error + 重试) instead of taking down the page: the
 // navigation and the other regions keep working.
 
-import { Button } from "antd";
+import { Button } from "./glass_ui";
 import { Component, type ReactNode } from "react";
 
 export class ErrorBoundary extends Component<{ children: ReactNode; testId?: string }, { error: Error | null }> {

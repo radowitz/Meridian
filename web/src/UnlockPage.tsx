@@ -11,7 +11,8 @@
 // new target.
 
 import { useIslandFact } from "./island";
-import { App as AntApp, Button, Select} from "antd";
+import { Select } from "antd";
+import { Button, message } from "./glass_ui";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import { useStatus, useTopologyDoc } from "./state";
@@ -231,7 +232,6 @@ export default function UnlockPage() {
     return r;
   }, []);
   const { status, refresh } = useStatus();
-  const { message } = AntApp.useApp();
   const runAct = useAction();
   const adoptAct = useAction();
   const rulesApplied = useRulesApplied();
