@@ -4408,8 +4408,8 @@
        "max_age_s": 86400,
        "max_bytes": 23068672,
        "max_records": 50000,
-       "newest": "2025-12-31T23:59:00Z",
-       "oldest": "2025-12-31T23:20:00Z",
+       "newest": "2025-12-31T23:58:00Z",
+       "oldest": "2025-12-31T23:19:00Z",
        "oversized": 0,
        "records": 79,
        "segments": 2,
@@ -4421,7 +4421,7 @@
        "catch_up_skipped": 0,
        "caught_up": 0,
        "following": true,
-       "last_read_at": "2025-12-31T23:59:00Z",
+       "last_read_at": "2025-12-31T23:58:00Z",
        "lines": 58,
        "no_mac": 27,
        "parsed": 58,
@@ -4440,7 +4440,7 @@
        "zone_offset_s": 28800
       },
       "ready": true,
-      "started_at": "2025-12-31T23:39:00Z"
+      "started_at": "2025-12-31T23:38:00Z"
      },
      "message": "解析日志仍在记录，但网关解析器现在的版本没有核对过（meridian-smartdns 容器里的 SmartDNS 是 1.2026.12.20-0815：这个版本的审计日志在写失败、磁盘写满和写入卡住时会不会拖住解析，没有核对过（镜像标签是 latest，各网关的版本可能不同），解析日志保持不可用）：关闭解析日志并安装，或按提示核对这个版本",
      "present": true,
@@ -4637,8 +4637,8 @@
        },
        "device": "2001:db8:77::50",
        "distinct_names": 3,
-       "first_seen": "2025-12-31T23:20:00Z",
-       "last_seen": "2025-12-31T23:59:00Z",
+       "first_seen": "2025-12-31T23:19:00Z",
+       "last_seen": "2025-12-31T23:58:00Z",
        "no_mac": 20,
        "top_names": [
         {
@@ -4669,8 +4669,8 @@
        },
        "device": "192.168.77.35",
        "distinct_names": 3,
-       "first_seen": "2025-12-31T23:20:00Z",
-       "last_seen": "2025-12-31T23:59:00Z",
+       "first_seen": "2025-12-31T23:19:00Z",
+       "last_seen": "2025-12-31T23:58:00Z",
        "mac": "00:00:5e:00:53:36",
        "macs": [
         "00:00:5e:00:53:36",
@@ -4704,8 +4704,8 @@
        },
        "device": "192.168.77.21",
        "distinct_names": 3,
-       "first_seen": "2025-12-31T23:20:00Z",
-       "last_seen": "2025-12-31T23:58:00Z",
+       "first_seen": "2025-12-31T23:19:00Z",
+       "last_seen": "2025-12-31T23:57:00Z",
        "mac": "00:00:5e:00:53:21",
        "macs": [
         "00:00:5e:00:53:21"
@@ -4740,8 +4740,8 @@
        },
        "device": "192.168.77.20",
        "distinct_names": 3,
-       "first_seen": "2025-12-31T23:21:00Z",
-       "last_seen": "2025-12-31T23:58:00Z",
+       "first_seen": "2025-12-31T23:20:00Z",
+       "last_seen": "2025-12-31T23:57:00Z",
        "mac": "00:00:5e:00:53:20",
        "macs": [
         "00:00:5e:00:53:20"
@@ -4776,8 +4776,8 @@
       "max_age_s": 86400,
       "max_bytes": 23068672,
       "max_records": 50000,
-      "newest": "2025-12-31T23:59:00Z",
-      "oldest": "2025-12-31T23:20:00Z",
+      "newest": "2025-12-31T23:58:00Z",
+      "oldest": "2025-12-31T23:19:00Z",
       "oversized": 0,
       "records": 79,
       "segments": 2,
@@ -4929,7 +4929,7 @@
        "name": "api.example.net",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:59:00Z"
+       "time": "2025-12-31T23:58:00Z"
       },
       {
        "answers": 1,
@@ -4941,7 +4941,7 @@
        "name": "www.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:59:00Z"
+       "time": "2025-12-31T23:58:00Z"
       },
       {
        "answers": 1,
@@ -4953,7 +4953,7 @@
        "name": "chat.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:58:00Z"
+       "time": "2025-12-31T23:57:00Z"
       },
       {
        "answers": 1,
@@ -4965,7 +4965,7 @@
        "name": "updates.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:58:00Z"
+       "time": "2025-12-31T23:57:00Z"
       },
       {
        "answers": 1,
@@ -4976,7 +4976,7 @@
        "name": "cdn-07.example.com",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:57:00Z"
+       "time": "2025-12-31T23:56:00Z"
       },
       {
        "answers": 1,
@@ -4988,7 +4988,7 @@
        "name": "media.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:57:00Z"
+       "time": "2025-12-31T23:56:00Z"
       },
       {
        "answers": 1,
@@ -5000,7 +5000,7 @@
        "name": "api.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:56:00Z"
+       "time": "2025-12-31T23:55:00Z"
       },
       {
        "answers": 1,
@@ -5012,7 +5012,7 @@
        "name": "www.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:56:00Z"
+       "time": "2025-12-31T23:55:00Z"
       },
       {
        "answers": 1,
@@ -5023,7 +5023,7 @@
        "name": "chat.example.org",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:55:00Z"
+       "time": "2025-12-31T23:54:00Z"
       },
       {
        "answers": 1,
@@ -5035,7 +5035,7 @@
        "name": "updates.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:55:00Z"
+       "time": "2025-12-31T23:54:00Z"
       },
       {
        "answers": 1,
@@ -5047,7 +5047,7 @@
        "name": "cdn-07.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:54:00Z"
+       "time": "2025-12-31T23:53:00Z"
       },
       {
        "answers": 1,
@@ -5059,7 +5059,7 @@
        "name": "media.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:54:00Z"
+       "time": "2025-12-31T23:53:00Z"
       },
       {
        "answers": 1,
@@ -5070,7 +5070,7 @@
        "name": "api.example.net",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:53:00Z"
+       "time": "2025-12-31T23:52:00Z"
       },
       {
        "answers": 1,
@@ -5082,7 +5082,7 @@
        "name": "www.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:53:00Z"
+       "time": "2025-12-31T23:52:00Z"
       },
       {
        "answers": 1,
@@ -5094,7 +5094,7 @@
        "name": "chat.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:52:00Z"
+       "time": "2025-12-31T23:51:00Z"
       },
       {
        "answers": 1,
@@ -5106,7 +5106,7 @@
        "name": "updates.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:52:00Z"
+       "time": "2025-12-31T23:51:00Z"
       },
       {
        "answers": 1,
@@ -5117,7 +5117,7 @@
        "name": "cdn-07.example.com",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:51:00Z"
+       "time": "2025-12-31T23:50:00Z"
       },
       {
        "answers": 1,
@@ -5129,7 +5129,7 @@
        "name": "media.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:51:00Z"
+       "time": "2025-12-31T23:50:00Z"
       },
       {
        "answers": 1,
@@ -5141,7 +5141,7 @@
        "name": "api.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:50:00Z"
+       "time": "2025-12-31T23:49:00Z"
       },
       {
        "answers": 1,
@@ -5153,7 +5153,7 @@
        "name": "www.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:50:00Z"
+       "time": "2025-12-31T23:49:00Z"
       },
       {
        "answers": 1,
@@ -5164,7 +5164,7 @@
        "name": "chat.example.org",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:49:00Z"
+       "time": "2025-12-31T23:48:00Z"
       },
       {
        "answers": 1,
@@ -5176,7 +5176,7 @@
        "name": "updates.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:49:00Z"
+       "time": "2025-12-31T23:48:00Z"
       },
       {
        "answers": 1,
@@ -5188,7 +5188,7 @@
        "name": "cdn-07.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:48:00Z"
+       "time": "2025-12-31T23:47:00Z"
       },
       {
        "answers": 1,
@@ -5200,7 +5200,7 @@
        "name": "media.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:48:00Z"
+       "time": "2025-12-31T23:47:00Z"
       },
       {
        "answers": 1,
@@ -5211,7 +5211,7 @@
        "name": "api.example.net",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:47:00Z"
+       "time": "2025-12-31T23:46:00Z"
       },
       {
        "answers": 1,
@@ -5223,7 +5223,7 @@
        "name": "www.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:47:00Z"
+       "time": "2025-12-31T23:46:00Z"
       },
       {
        "answers": 1,
@@ -5235,7 +5235,7 @@
        "name": "chat.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:46:00Z"
+       "time": "2025-12-31T23:45:00Z"
       },
       {
        "answers": 1,
@@ -5247,7 +5247,7 @@
        "name": "updates.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:46:00Z"
+       "time": "2025-12-31T23:45:00Z"
       },
       {
        "answers": 1,
@@ -5258,7 +5258,7 @@
        "name": "cdn-07.example.com",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:45:00Z"
+       "time": "2025-12-31T23:44:00Z"
       },
       {
        "answers": 1,
@@ -5270,7 +5270,7 @@
        "name": "media.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:45:00Z"
+       "time": "2025-12-31T23:44:00Z"
       },
       {
        "answers": 1,
@@ -5282,7 +5282,7 @@
        "name": "api.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:44:00Z"
+       "time": "2025-12-31T23:43:00Z"
       },
       {
        "answers": 1,
@@ -5294,7 +5294,7 @@
        "name": "www.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:44:00Z"
+       "time": "2025-12-31T23:43:00Z"
       },
       {
        "answers": 1,
@@ -5305,7 +5305,7 @@
        "name": "chat.example.org",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:43:00Z"
+       "time": "2025-12-31T23:42:00Z"
       },
       {
        "answers": 1,
@@ -5317,7 +5317,7 @@
        "name": "updates.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:43:00Z"
+       "time": "2025-12-31T23:42:00Z"
       },
       {
        "answers": 1,
@@ -5329,7 +5329,7 @@
        "name": "cdn-07.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:42:00Z"
+       "time": "2025-12-31T23:41:00Z"
       },
       {
        "answers": 0,
@@ -5341,7 +5341,7 @@
        "name": "media.example.org",
        "qtype": 1,
        "result": "no_answer_slow",
-       "time": "2025-12-31T23:42:00Z"
+       "time": "2025-12-31T23:41:00Z"
       },
       {
        "answers": 1,
@@ -5352,7 +5352,7 @@
        "name": "api.example.net",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:41:00Z"
+       "time": "2025-12-31T23:40:00Z"
       },
       {
        "answers": 0,
@@ -5364,7 +5364,7 @@
        "name": "www.example.com",
        "qtype": 1,
        "result": "no_answer_slow",
-       "time": "2025-12-31T23:41:00Z"
+       "time": "2025-12-31T23:40:00Z"
       },
       {
        "answers": 1,
@@ -5376,7 +5376,7 @@
        "name": "chat.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:40:00Z"
+       "time": "2025-12-31T23:39:00Z"
       },
       {
        "answers": 0,
@@ -5388,7 +5388,7 @@
        "name": "updates.example.net",
        "qtype": 1,
        "result": "no_answer_slow",
-       "time": "2025-12-31T23:40:00Z"
+       "time": "2025-12-31T23:39:00Z"
       },
       {
        "answers": 1,
@@ -5399,7 +5399,7 @@
        "name": "cdn-07.example.com",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:39:00Z"
+       "time": "2025-12-31T23:38:00Z"
       },
       {
        "answers": 0,
@@ -5411,7 +5411,7 @@
        "name": "media.example.org",
        "qtype": 1,
        "result": "no_answer_slow",
-       "time": "2025-12-31T23:39:00Z"
+       "time": "2025-12-31T23:38:00Z"
       },
       {
        "answers": 1,
@@ -5422,7 +5422,7 @@
        "name": "api.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:38:00Z"
+       "time": "2025-12-31T23:37:00Z"
       },
       {
        "answers": 0,
@@ -5433,7 +5433,7 @@
        "name": "www.example.com",
        "qtype": 1,
        "result": "no_answer_slow",
-       "time": "2025-12-31T23:38:00Z"
+       "time": "2025-12-31T23:37:00Z"
       },
       {
        "answers": 1,
@@ -5444,7 +5444,7 @@
        "name": "chat.example.org",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:37:00Z"
+       "time": "2025-12-31T23:36:00Z"
       },
       {
        "answers": 0,
@@ -5455,7 +5455,7 @@
        "name": "updates.example.net",
        "qtype": 1,
        "result": "no_answer_slow",
-       "time": "2025-12-31T23:37:00Z"
+       "time": "2025-12-31T23:36:00Z"
       },
       {
        "answers": 1,
@@ -5466,7 +5466,7 @@
        "name": "cdn-07.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:36:00Z"
+       "time": "2025-12-31T23:35:00Z"
       },
       {
        "answers": 1,
@@ -5477,7 +5477,7 @@
        "name": "media.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:36:00Z"
+       "time": "2025-12-31T23:35:00Z"
       },
       {
        "answers": 1,
@@ -5488,7 +5488,7 @@
        "name": "api.example.net",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:35:00Z"
+       "time": "2025-12-31T23:34:00Z"
       },
       {
        "answers": 1,
@@ -5499,7 +5499,7 @@
        "name": "www.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:35:00Z"
+       "time": "2025-12-31T23:34:00Z"
       },
       {
        "answers": 1,
@@ -5510,7 +5510,7 @@
        "name": "chat.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:34:00Z"
+       "time": "2025-12-31T23:33:00Z"
       },
       {
        "answers": 1,
@@ -5521,7 +5521,7 @@
        "name": "updates.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:34:00Z"
+       "time": "2025-12-31T23:33:00Z"
       },
       {
        "answers": 1,
@@ -5532,7 +5532,7 @@
        "name": "cdn-07.example.com",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:33:00Z"
+       "time": "2025-12-31T23:32:00Z"
       },
       {
        "answers": 1,
@@ -5543,7 +5543,7 @@
        "name": "media.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:33:00Z"
+       "time": "2025-12-31T23:32:00Z"
       },
       {
        "answers": 1,
@@ -5554,7 +5554,7 @@
        "name": "api.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:32:00Z"
+       "time": "2025-12-31T23:31:00Z"
       },
       {
        "answers": 1,
@@ -5565,7 +5565,7 @@
        "name": "www.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:32:00Z"
+       "time": "2025-12-31T23:31:00Z"
       },
       {
        "answers": 1,
@@ -5576,7 +5576,7 @@
        "name": "chat.example.org",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:31:00Z"
+       "time": "2025-12-31T23:30:00Z"
       },
       {
        "answers": 1,
@@ -5587,7 +5587,7 @@
        "name": "updates.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:31:00Z"
+       "time": "2025-12-31T23:30:00Z"
       },
       {
        "answers": 1,
@@ -5599,7 +5599,7 @@
        "name": "cdn-07.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:29:00Z"
+       "time": "2025-12-31T23:28:00Z"
       },
       {
        "answers": 1,
@@ -5611,7 +5611,7 @@
        "name": "media.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:29:00Z"
+       "time": "2025-12-31T23:28:00Z"
       },
       {
        "answers": 1,
@@ -5622,7 +5622,7 @@
        "name": "api.example.net",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:28:00Z"
+       "time": "2025-12-31T23:27:00Z"
       },
       {
        "answers": 1,
@@ -5634,7 +5634,7 @@
        "name": "www.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:28:00Z"
+       "time": "2025-12-31T23:27:00Z"
       },
       {
        "answers": 1,
@@ -5646,7 +5646,7 @@
        "name": "chat.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:27:00Z"
+       "time": "2025-12-31T23:26:00Z"
       },
       {
        "answers": 1,
@@ -5658,7 +5658,7 @@
        "name": "updates.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:27:00Z"
+       "time": "2025-12-31T23:26:00Z"
       },
       {
        "answers": 1,
@@ -5669,7 +5669,7 @@
        "name": "cdn-07.example.com",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:26:00Z"
+       "time": "2025-12-31T23:25:00Z"
       },
       {
        "answers": 1,
@@ -5681,7 +5681,7 @@
        "name": "media.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:26:00Z"
+       "time": "2025-12-31T23:25:00Z"
       },
       {
        "answers": 1,
@@ -5693,7 +5693,7 @@
        "name": "api.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:25:00Z"
+       "time": "2025-12-31T23:24:00Z"
       },
       {
        "answers": 1,
@@ -5705,7 +5705,7 @@
        "name": "www.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:25:00Z"
+       "time": "2025-12-31T23:24:00Z"
       },
       {
        "answers": 1,
@@ -5716,7 +5716,7 @@
        "name": "chat.example.org",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:24:00Z"
+       "time": "2025-12-31T23:23:00Z"
       },
       {
        "answers": 1,
@@ -5728,7 +5728,7 @@
        "name": "updates.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:24:00Z"
+       "time": "2025-12-31T23:23:00Z"
       },
       {
        "answers": 1,
@@ -5740,7 +5740,7 @@
        "name": "cdn-07.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:23:00Z"
+       "time": "2025-12-31T23:22:00Z"
       },
       {
        "answers": 1,
@@ -5752,7 +5752,7 @@
        "name": "media.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:23:00Z"
+       "time": "2025-12-31T23:22:00Z"
       },
       {
        "answers": 1,
@@ -5763,7 +5763,7 @@
        "name": "api.example.net",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:22:00Z"
+       "time": "2025-12-31T23:21:00Z"
       },
       {
        "answers": 1,
@@ -5775,7 +5775,7 @@
        "name": "www.example.com",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:22:00Z"
+       "time": "2025-12-31T23:21:00Z"
       },
       {
        "answers": 1,
@@ -5787,7 +5787,7 @@
        "name": "chat.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:21:00Z"
+       "time": "2025-12-31T23:20:00Z"
       },
       {
        "answers": 1,
@@ -5799,7 +5799,7 @@
        "name": "updates.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:21:00Z"
+       "time": "2025-12-31T23:20:00Z"
       },
       {
        "answers": 1,
@@ -5810,7 +5810,7 @@
        "name": "cdn-07.example.com",
        "qtype": 28,
        "result": "answered",
-       "time": "2025-12-31T23:20:00Z",
+       "time": "2025-12-31T23:19:00Z",
        "time_approx": true
       },
       {
@@ -5823,7 +5823,7 @@
        "name": "media.example.org",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:20:00Z",
+       "time": "2025-12-31T23:19:00Z",
        "time_approx": true
       },
       {
@@ -5836,7 +5836,7 @@
        "name": "api.example.net",
        "qtype": 1,
        "result": "answered",
-       "time": "2025-12-31T23:20:00Z",
+       "time": "2025-12-31T23:19:00Z",
        "time_approx": true
       }
      ],
@@ -5852,8 +5852,8 @@
       "max_age_s": 86400,
       "max_bytes": 23068672,
       "max_records": 50000,
-      "newest": "2025-12-31T23:59:00Z",
-      "oldest": "2025-12-31T23:20:00Z",
+      "newest": "2025-12-31T23:58:00Z",
+      "oldest": "2025-12-31T23:19:00Z",
       "oversized": 0,
       "records": 79,
       "segments": 2,
@@ -5867,7 +5867,7 @@
    "body": {
     "available": true,
     "device": "192.168.77.35",
-    "from": "2025-12-31T23:57:00Z",
+    "from": "2025-12-31T23:56:00Z",
     "identity": "address",
     "listed": 0,
     "mac": "00:00:5e:00:53:36",
@@ -5876,7 +5876,7 @@
     "other_mac": 0,
     "record_names": true,
     "records": [],
-    "to": "2026-01-01T00:01:00Z",
+    "to": "2026-01-01T00:00:00Z",
     "window_s": 120
    },
    "status": 200
@@ -6595,7 +6595,7 @@
         "total": 16777216
        },
        "bytes": 8978,
-       "checkpoint_at": "2026-01-01T00:00:00Z",
+       "checkpoint_at": "2025-12-31T23:59:00Z",
        "disk_bytes": 20319,
        "dropped_budget": 0,
        "events": 22,
@@ -6603,13 +6603,13 @@
        "flap_quiet_s": 600,
        "flap_window_s": 600,
        "gap_after_s": 120,
-       "last_pass": "2026-01-01T00:00:00Z",
+       "last_pass": "2025-12-31T23:59:00Z",
        "max_age_s": 2592000,
        "max_events": 20000,
        "merged": 34,
-       "newest": "2025-12-31T23:58:00Z",
+       "newest": "2025-12-31T23:57:00Z",
        "objects": 28,
-       "oldest": "2025-12-31T22:08:00Z",
+       "oldest": "2025-12-31T22:07:00Z",
        "open_flaps": 1,
        "restored": true,
        "segments": 1,
@@ -6625,29 +6625,29 @@
       "slow_interval_s": 30,
       "sources": [
        {
-        "last_ok": "2026-01-01T00:00:00Z",
+        "last_ok": "2025-12-31T23:59:00Z",
         "ok": true,
-        "read_at": "2026-01-01T00:00:00Z",
+        "read_at": "2025-12-31T23:59:00Z",
         "source": "sniff_selfcheck"
        },
        {
-        "last_ok": "2026-01-01T00:00:00Z",
+        "last_ok": "2025-12-31T23:59:00Z",
         "ok": true,
-        "read_at": "2026-01-01T00:00:00Z",
+        "read_at": "2025-12-31T23:59:00Z",
         "source": "upstream_record"
        },
        {
-        "last_ok": "2026-01-01T00:00:00Z",
+        "last_ok": "2025-12-31T23:59:00Z",
         "ok": true,
-        "read_at": "2026-01-01T00:00:00Z",
+        "read_at": "2025-12-31T23:59:00Z",
         "source": "wg_handshake"
        },
        {
         "error": "systemctl is-active 没有给出单元状态",
         "fails": 7,
-        "last_ok": "2025-12-31T23:53:00Z",
+        "last_ok": "2025-12-31T23:52:00Z",
         "ok": false,
-        "read_at": "2026-01-01T00:00:00Z",
+        "read_at": "2025-12-31T23:59:00Z",
         "source": "wss_unit"
        }
       ],
@@ -7192,8 +7192,8 @@
    "body": {
     "available": true,
     "current": {
-     "at": "2026-01-01T00:00:00Z",
-     "last_pass": "2026-01-01T00:00:00Z",
+     "at": "2025-12-31T23:59:00Z",
+     "last_pass": "2025-12-31T23:59:00Z",
      "objects": [
       {
        "class": "path",
@@ -7202,9 +7202,9 @@
        "id": "gateway",
        "kind": "designated",
        "label": "路由表 102 跟随的中继",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
-       "since": "2025-12-31T23:39:00Z",
+       "since": "2025-12-31T23:38:00Z",
        "source": "upstream_record",
        "state": "backup"
       },
@@ -7215,9 +7215,9 @@
        "id": "access",
        "kind": "relay_leg",
        "label": "到中继 access 使用的腿",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "info",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "upstream_record",
        "state": "wss"
@@ -7229,26 +7229,26 @@
        "id": "access2",
        "kind": "relay_leg",
        "label": "到中继 access2 使用的腿",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "upstream_record",
        "state": "udp"
       },
       {
        "class": "path",
-       "evidence": "网关故障切换服务的记录：路径 backup，接口 m04，枢纽 hkb（备用枢纽），自 2025-12-31 23:39:00Z；路由表 102 跟随 backup",
+       "evidence": "网关故障切换服务的记录：路径 backup，接口 m04，枢纽 hkb（备用枢纽），自 2025-12-31 23:38:00Z；路由表 102 跟随 backup",
        "for_s": 1260,
        "id": "gateway",
        "kind": "upstream",
        "label": "承载路径",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "on_backup",
-       "since": "2025-12-31T23:39:00Z",
+       "since": "2025-12-31T23:38:00Z",
        "source": "upstream_record",
-       "source_at": "2025-12-31T23:39:00Z",
+       "source_at": "2025-12-31T23:38:00Z",
        "state": "backup"
       },
       {
@@ -7258,10 +7258,10 @@
        "id": "gateway",
        "kind": "upstream_health",
        "label": "承载路径的探测结果",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
        "reason": "on_backup",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "upstream_record",
        "state": "ok"
@@ -7273,7 +7273,7 @@
        "id": "access",
        "kind": "relay",
        "label": "中继 access（分担）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "down",
        "since": "2025-12-31T23:38:00Z",
@@ -7288,107 +7288,107 @@
        "id": "access2",
        "kind": "relay",
        "label": "中继 access2（分担）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "poor_loss",
-       "since": "2025-12-31T23:39:00Z",
+       "since": "2025-12-31T23:38:00Z",
        "source": "upstream_record",
-       "source_at": "2025-12-31T23:39:00Z",
+       "source_at": "2025-12-31T23:38:00Z",
        "state": "evicted"
       },
       {
        "class": "relay",
-       "evidence": "最近一次有效测速 168.4 Mbit/s（2025-12-31 23:45:00Z，15 分钟前），基准 182.0 Mbit/s",
+       "evidence": "最近一次有效测速 168.4 Mbit/s（2025-12-31 23:44:00Z，15 分钟前），基准 182.0 Mbit/s",
        "for_s": 2940,
        "id": "access",
        "kind": "relay_qos",
        "label": "中继 access 的测速结论",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "upstream_record",
-       "source_at": "2025-12-31T23:45:00Z",
+       "source_at": "2025-12-31T23:44:00Z",
        "state": "ok"
       },
       {
        "class": "relay",
-       "evidence": "最近一次有效测速 168.4 Mbit/s（2025-12-31 23:45:00Z，15 分钟前），基准 182.0 Mbit/s",
+       "evidence": "最近一次有效测速 168.4 Mbit/s（2025-12-31 23:44:00Z，15 分钟前），基准 182.0 Mbit/s",
        "for_s": 2940,
        "id": "access2",
        "kind": "relay_qos",
        "label": "中继 access2 的测速结论",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "upstream_record",
-       "source_at": "2025-12-31T23:45:00Z",
+       "source_at": "2025-12-31T23:44:00Z",
        "state": "ok"
       },
       {
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 23:05:00Z（3300 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 23:04:00Z（3300 秒前；超过 180 秒没有新的握手算超时）",
        "for_s": 2940,
        "id": "m02",
        "kind": "tunnel",
        "label": "隧道 m02：链路 gw-access，到 access（UDP 腿）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "handshake_timeout",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "wg_handshake",
-       "source_at": "2025-12-31T23:05:00Z",
+       "source_at": "2025-12-31T23:04:00Z",
        "state": "stale"
       },
       {
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 23:38:00Z（1320 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 23:37:00Z（1320 秒前；超过 180 秒没有新的握手算超时）",
        "for_s": 1080,
        "id": "m02w",
        "kind": "tunnel",
        "label": "隧道 m02w：链路 gw-access，到 access（WSS 腿）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "handshake_timeout",
-       "since": "2025-12-31T23:42:00Z",
+       "since": "2025-12-31T23:41:00Z",
        "source": "wg_handshake",
-       "source_at": "2025-12-31T23:38:00Z",
+       "source_at": "2025-12-31T23:37:00Z",
        "state": "stale"
       },
       {
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 23:59:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 23:58:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
        "flapping": {
         "changes": 34,
-        "first_at": "2025-12-31T23:24:00Z",
-        "last_at": "2025-12-31T23:57:00Z"
+        "first_at": "2025-12-31T23:23:00Z",
+        "last_at": "2025-12-31T23:56:00Z"
        },
        "for_s": 180,
        "id": "m03",
        "kind": "tunnel",
        "label": "隧道 m03：链路 gw-access2，到 access2（UDP 腿）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:57:00Z",
+       "since": "2025-12-31T23:56:00Z",
        "source": "wg_handshake",
-       "source_at": "2025-12-31T23:59:00Z",
+       "source_at": "2025-12-31T23:58:00Z",
        "state": "ok"
       },
       {
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 23:59:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 23:58:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
        "for_s": 2940,
        "id": "m04",
        "kind": "tunnel",
        "label": "隧道 m04：链路 gw-hkb，到 hkb（WSS 腿），备用",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "wg_handshake",
-       "source_at": "2025-12-31T23:59:00Z",
+       "source_at": "2025-12-31T23:58:00Z",
        "state": "ok"
       },
       {
@@ -7398,10 +7398,10 @@
        "id": "gw-access",
        "kind": "wss",
        "label": "WSS 承载 gw-access：wstunnel-client-gw-access.service，承载隧道 m02w",
-       "last_seen": "2025-12-31T23:53:00Z",
+       "last_seen": "2025-12-31T23:52:00Z",
        "level": "abnormal",
        "reason": "tunnel_stale",
-       "since": "2025-12-31T23:42:00Z",
+       "since": "2025-12-31T23:41:00Z",
        "source": "wss_unit",
        "stale": true,
        "state": "disconnected"
@@ -7413,9 +7413,9 @@
        "id": "gw-hkb",
        "kind": "wss",
        "label": "WSS 承载 gw-hkb：wstunnel-client-gw-hkb.service，承载隧道 m04",
-       "last_seen": "2025-12-31T23:53:00Z",
+       "last_seen": "2025-12-31T23:52:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "wss_unit",
        "stale": true,
@@ -7423,137 +7423,137 @@
       },
       {
        "class": "external_exit",
-       "evidence": "网关嗅探转发服务的自检（2026-01-01 00:00:00Z）失败：解析器 [fd66::54:5]:53 超时，没有任何回应；转发服务这次运行以来这个目标的解析器从未有过回答。这是网关自己的检查，不是承载节点上的健康检查：代理是否不通没有被证实",
+       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:59:00Z）失败：解析器 [fd66::54:5]:53 超时，没有任何回应；转发服务这次运行以来这个目标的解析器从未有过回答。这是网关自己的检查，不是承载节点上的健康检查：代理是否不通没有被证实",
        "for_s": 120,
        "id": "myext",
        "kind": "external_exit",
        "label": "外部出口 myext（由 dc2 承载）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "timeout",
-       "since": "2025-12-31T23:58:00Z",
+       "since": "2025-12-31T23:57:00Z",
        "source": "sniff_selfcheck",
-       "source_at": "2026-01-01T00:00:00Z",
+       "source_at": "2025-12-31T23:59:00Z",
        "state": "check_failed"
       },
       {
        "class": "sniff_target",
-       "evidence": "网关嗅探转发服务的自检（2026-01-01 00:00:00Z）：这个目标的解析器经隧道有回答",
+       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:59:00Z）：这个目标的解析器经隧道有回答",
        "for_s": 2940,
        "id": "direct",
        "kind": "sniff_target",
        "label": "自检目标：直连（国内解析器）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "sniff_selfcheck",
-       "source_at": "2026-01-01T00:00:00Z",
+       "source_at": "2025-12-31T23:59:00Z",
        "state": "check_ok"
       },
       {
        "class": "sniff_target",
-       "evidence": "网关嗅探转发服务的自检（2026-01-01 00:00:00Z）：这个目标的解析器经隧道有回答",
+       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:59:00Z）：这个目标的解析器经隧道有回答",
        "for_s": 2940,
        "id": "exit:us1",
        "kind": "sniff_target",
        "label": "自检目标：出口 us1",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "sniff_selfcheck",
-       "source_at": "2026-01-01T00:00:00Z",
+       "source_at": "2025-12-31T23:59:00Z",
        "state": "check_ok"
       },
       {
        "class": "sniff_target",
-       "evidence": "网关嗅探转发服务的自检（2026-01-01 00:00:00Z）：这个目标的解析器经隧道有回答",
+       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:59:00Z）：这个目标的解析器经隧道有回答",
        "for_s": 2940,
        "id": "group:gb",
        "kind": "sniff_target",
        "label": "自检目标：地区组 gb",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "sniff_selfcheck",
-       "source_at": "2026-01-01T00:00:00Z",
+       "source_at": "2025-12-31T23:59:00Z",
        "state": "check_ok"
       },
       {
        "class": "sniff_target",
-       "evidence": "网关嗅探转发服务的自检（2026-01-01 00:00:00Z）：这个目标的解析器经隧道有回答，到解析器的 TCP 连接也能建立",
+       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:59:00Z）：这个目标的解析器经隧道有回答，到解析器的 TCP 连接也能建立",
        "for_s": 2940,
        "id": "group:hk",
        "kind": "sniff_target",
        "label": "自检目标：地区组 hk",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "sniff_selfcheck",
-       "source_at": "2026-01-01T00:00:00Z",
+       "source_at": "2025-12-31T23:59:00Z",
        "state": "check_ok"
       },
       {
        "class": "sniff_target",
-       "evidence": "网关嗅探转发服务的自检（2026-01-01 00:00:00Z）：这个目标的解析器经隧道有回答",
+       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:59:00Z）：这个目标的解析器经隧道有回答",
        "for_s": 2940,
        "id": "group:jp",
        "kind": "sniff_target",
        "label": "自检目标：地区组 jp",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "sniff_selfcheck",
-       "source_at": "2026-01-01T00:00:00Z",
+       "source_at": "2025-12-31T23:59:00Z",
        "state": "check_ok"
       },
       {
        "class": "sniff_target",
-       "evidence": "网关嗅探转发服务的自检（2026-01-01 00:00:00Z）：这个目标的解析器经隧道有回答",
+       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:59:00Z）：这个目标的解析器经隧道有回答",
        "for_s": 2940,
        "id": "group:sg",
        "kind": "sniff_target",
        "label": "自检目标：地区组 sg",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "sniff_selfcheck",
-       "source_at": "2026-01-01T00:00:00Z",
+       "source_at": "2025-12-31T23:59:00Z",
        "state": "check_ok"
       },
       {
        "class": "sniff_target",
-       "evidence": "网关嗅探转发服务的自检（2026-01-01 00:00:00Z）：这个目标的解析器经隧道有回答",
+       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:59:00Z）：这个目标的解析器经隧道有回答",
        "for_s": 2940,
        "id": "group:tw",
        "kind": "sniff_target",
        "label": "自检目标：地区组 tw",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "sniff_selfcheck",
-       "source_at": "2026-01-01T00:00:00Z",
+       "source_at": "2025-12-31T23:59:00Z",
        "state": "check_ok"
       },
       {
        "class": "sniff_target",
-       "evidence": "网关嗅探转发服务的自检（2026-01-01 00:00:00Z）：这个目标的解析器经隧道有回答",
+       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:59:00Z）：这个目标的解析器经隧道有回答",
        "for_s": 2940,
        "id": "group:us",
        "kind": "sniff_target",
        "label": "自检目标：地区组 us",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "sniff_selfcheck",
-       "source_at": "2026-01-01T00:00:00Z",
+       "source_at": "2025-12-31T23:59:00Z",
        "state": "check_ok"
       },
       {
@@ -7563,9 +7563,9 @@
        "id": "sniff_selfcheck",
        "kind": "source",
        "label": "来源：嗅探转发服务的自检",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "collector",
        "state": "ok"
@@ -7577,9 +7577,9 @@
        "id": "upstream_record",
        "kind": "source",
        "label": "来源：故障切换服务的记录",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "collector",
        "state": "ok"
@@ -7591,9 +7591,9 @@
        "id": "wg_handshake",
        "kind": "source",
        "label": "来源：隧道握手（wg）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "collector",
        "state": "ok"
@@ -7605,10 +7605,10 @@
        "id": "wss_unit",
        "kind": "source",
        "label": "来源：wstunnel 客户端单元",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "read_failed",
-       "since": "2025-12-31T23:56:00Z",
+       "since": "2025-12-31T23:55:00Z",
        "since_open": true,
        "source": "collector",
        "state": "unavailable"
@@ -7624,25 +7624,25 @@
        "id": "gateway",
        "kind": "designated",
        "label": "路由表 102 跟随的中继",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
-       "since": "2025-12-31T23:39:00Z",
+       "since": "2025-12-31T23:38:00Z",
        "source": "upstream_record",
        "state": "backup"
       },
       {
        "class": "path",
-       "evidence": "网关故障切换服务的记录：路径 backup，接口 m04，枢纽 hkb（备用枢纽），自 2025-12-31 23:39:00Z；路由表 102 跟随 backup",
+       "evidence": "网关故障切换服务的记录：路径 backup，接口 m04，枢纽 hkb（备用枢纽），自 2025-12-31 23:38:00Z；路由表 102 跟随 backup",
        "for_s": 1260,
        "id": "gateway",
        "kind": "upstream",
        "label": "承载路径",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "on_backup",
-       "since": "2025-12-31T23:39:00Z",
+       "since": "2025-12-31T23:38:00Z",
        "source": "upstream_record",
-       "source_at": "2025-12-31T23:39:00Z",
+       "source_at": "2025-12-31T23:38:00Z",
        "state": "backup"
       },
       {
@@ -7652,7 +7652,7 @@
        "id": "access",
        "kind": "relay",
        "label": "中继 access（分担）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "down",
        "since": "2025-12-31T23:38:00Z",
@@ -7667,58 +7667,58 @@
        "id": "access2",
        "kind": "relay",
        "label": "中继 access2（分担）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "poor_loss",
-       "since": "2025-12-31T23:39:00Z",
+       "since": "2025-12-31T23:38:00Z",
        "source": "upstream_record",
-       "source_at": "2025-12-31T23:39:00Z",
+       "source_at": "2025-12-31T23:38:00Z",
        "state": "evicted"
       },
       {
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 23:05:00Z（3300 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 23:04:00Z（3300 秒前；超过 180 秒没有新的握手算超时）",
        "for_s": 2940,
        "id": "m02",
        "kind": "tunnel",
        "label": "隧道 m02：链路 gw-access，到 access（UDP 腿）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "handshake_timeout",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "wg_handshake",
-       "source_at": "2025-12-31T23:05:00Z",
+       "source_at": "2025-12-31T23:04:00Z",
        "state": "stale"
       },
       {
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 23:38:00Z（1320 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 23:37:00Z（1320 秒前；超过 180 秒没有新的握手算超时）",
        "for_s": 1080,
        "id": "m02w",
        "kind": "tunnel",
        "label": "隧道 m02w：链路 gw-access，到 access（WSS 腿）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "handshake_timeout",
-       "since": "2025-12-31T23:42:00Z",
+       "since": "2025-12-31T23:41:00Z",
        "source": "wg_handshake",
-       "source_at": "2025-12-31T23:38:00Z",
+       "source_at": "2025-12-31T23:37:00Z",
        "state": "stale"
       },
       {
        "class": "external_exit",
-       "evidence": "网关嗅探转发服务的自检（2026-01-01 00:00:00Z）失败：解析器 [fd66::54:5]:53 超时，没有任何回应；转发服务这次运行以来这个目标的解析器从未有过回答。这是网关自己的检查，不是承载节点上的健康检查：代理是否不通没有被证实",
+       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:59:00Z）失败：解析器 [fd66::54:5]:53 超时，没有任何回应；转发服务这次运行以来这个目标的解析器从未有过回答。这是网关自己的检查，不是承载节点上的健康检查：代理是否不通没有被证实",
        "for_s": 120,
        "id": "myext",
        "kind": "external_exit",
        "label": "外部出口 myext（由 dc2 承载）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "timeout",
-       "since": "2025-12-31T23:58:00Z",
+       "since": "2025-12-31T23:57:00Z",
        "source": "sniff_selfcheck",
-       "source_at": "2026-01-01T00:00:00Z",
+       "source_at": "2025-12-31T23:59:00Z",
        "state": "check_failed"
       },
       {
@@ -7728,49 +7728,49 @@
        "id": "wss_unit",
        "kind": "source",
        "label": "来源：wstunnel 客户端单元",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "abnormal",
        "reason": "read_failed",
-       "since": "2025-12-31T23:56:00Z",
+       "since": "2025-12-31T23:55:00Z",
        "since_open": true,
        "source": "collector",
        "state": "unavailable"
       }
      ],
-     "at": "2026-01-01T00:00:00Z",
+     "at": "2025-12-31T23:59:00Z",
      "carrying": {
       "class": "path",
-      "evidence": "网关故障切换服务的记录：路径 backup，接口 m04，枢纽 hkb（备用枢纽），自 2025-12-31 23:39:00Z；路由表 102 跟随 backup",
+      "evidence": "网关故障切换服务的记录：路径 backup，接口 m04，枢纽 hkb（备用枢纽），自 2025-12-31 23:38:00Z；路由表 102 跟随 backup",
       "for_s": 1260,
       "id": "gateway",
       "kind": "upstream",
       "label": "承载路径",
-      "last_seen": "2026-01-01T00:00:00Z",
+      "last_seen": "2025-12-31T23:59:00Z",
       "level": "abnormal",
       "reason": "on_backup",
-      "since": "2025-12-31T23:39:00Z",
+      "since": "2025-12-31T23:38:00Z",
       "source": "upstream_record",
-      "source_at": "2025-12-31T23:39:00Z",
+      "source_at": "2025-12-31T23:38:00Z",
       "state": "backup"
      },
      "flapping": [
       {
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 23:59:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 23:58:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
        "flapping": {
         "changes": 34,
-        "first_at": "2025-12-31T23:24:00Z",
-        "last_at": "2025-12-31T23:57:00Z"
+        "first_at": "2025-12-31T23:23:00Z",
+        "last_at": "2025-12-31T23:56:00Z"
        },
        "for_s": 180,
        "id": "m03",
        "kind": "tunnel",
        "label": "隧道 m03：链路 gw-access2，到 access2（UDP 腿）",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:57:00Z",
+       "since": "2025-12-31T23:56:00Z",
        "source": "wg_handshake",
-       "source_at": "2025-12-31T23:59:00Z",
+       "source_at": "2025-12-31T23:58:00Z",
        "state": "ok"
       }
      ],
@@ -7781,15 +7781,15 @@
       "id": "gateway",
       "kind": "upstream_health",
       "label": "承载路径的探测结果",
-      "last_seen": "2026-01-01T00:00:00Z",
+      "last_seen": "2025-12-31T23:59:00Z",
       "level": "ok",
       "reason": "on_backup",
-      "since": "2025-12-31T23:11:00Z",
+      "since": "2025-12-31T23:10:00Z",
       "since_open": true,
       "source": "upstream_record",
       "state": "ok"
      },
-     "last_pass": "2026-01-01T00:00:00Z",
+     "last_pass": "2025-12-31T23:59:00Z",
      "objects": 28,
      "unknown": [
       {
@@ -7799,10 +7799,10 @@
        "id": "gw-access",
        "kind": "wss",
        "label": "WSS 承载 gw-access：wstunnel-client-gw-access.service，承载隧道 m02w",
-       "last_seen": "2025-12-31T23:53:00Z",
+       "last_seen": "2025-12-31T23:52:00Z",
        "level": "abnormal",
        "reason": "tunnel_stale",
-       "since": "2025-12-31T23:42:00Z",
+       "since": "2025-12-31T23:41:00Z",
        "source": "wss_unit",
        "stale": true,
        "state": "disconnected"
@@ -7814,9 +7814,9 @@
        "id": "gw-hkb",
        "kind": "wss",
        "label": "WSS 承载 gw-hkb：wstunnel-client-gw-hkb.service，承载隧道 m04",
-       "last_seen": "2025-12-31T23:53:00Z",
+       "last_seen": "2025-12-31T23:52:00Z",
        "level": "ok",
-       "since": "2025-12-31T23:11:00Z",
+       "since": "2025-12-31T23:10:00Z",
        "since_open": true,
        "source": "wss_unit",
        "stale": true,
@@ -7833,24 +7833,24 @@
     "page": {
      "events": [
       {
-       "at": "2025-12-31T23:24:00Z",
+       "at": "2025-12-31T23:23:00Z",
        "changes": 34,
        "class": "tunnel",
-       "evidence": "抖动合并：2025-12-31 23:24:00Z 到 2025-12-31 23:57:00Z 之间变化了 34 次（是多次变化，不是一次连续的中断）；合并前是 ok，最后一次变化之后是 ok。最后一次的依据：最近一次握手在 2025-12-31 23:56:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "抖动合并：2025-12-31 23:23:00Z 到 2025-12-31 23:56:00Z 之间变化了 34 次（是多次变化，不是一次连续的中断）；合并前是 ok，最后一次变化之后是 ok。最后一次的依据：最近一次握手在 2025-12-31 23:55:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
        "from": "ok",
        "id": "m03",
        "kind": "tunnel",
        "label": "隧道 m03：链路 gw-access2，到 access2（UDP 腿）",
-       "last_at": "2025-12-31T23:57:00Z",
+       "last_at": "2025-12-31T23:56:00Z",
        "open": true,
        "seq": 0,
        "source": "wg_handshake",
        "to": "ok"
       },
       {
-       "at": "2025-12-31T23:58:00Z",
+       "at": "2025-12-31T23:57:00Z",
        "class": "external_exit",
-       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:58:00Z）失败：解析器 [fd66::54:5]:53 超时，没有任何回应；转发服务这次运行以来这个目标的解析器从未有过回答。这是网关自己的检查，不是承载节点上的健康检查：代理是否不通没有被证实",
+       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:57:00Z）失败：解析器 [fd66::54:5]:53 超时，没有任何回应；转发服务这次运行以来这个目标的解析器从未有过回答。这是网关自己的检查，不是承载节点上的健康检查：代理是否不通没有被证实",
        "from": "check_ok",
        "id": "myext",
        "kind": "external_exit",
@@ -7859,15 +7859,15 @@
        "reason": "timeout",
        "seq": 22,
        "source": "sniff_selfcheck",
-       "source_at": "2025-12-31T23:58:00Z",
+       "source_at": "2025-12-31T23:57:00Z",
        "to": "check_failed"
       },
       {
        "after_gap": {
-        "from": "2025-12-31T23:53:00Z",
-        "to": "2025-12-31T23:56:00Z"
+        "from": "2025-12-31T23:52:00Z",
+        "to": "2025-12-31T23:55:00Z"
        },
-       "at": "2025-12-31T23:56:00Z",
+       "at": "2025-12-31T23:55:00Z",
        "class": "collector",
        "evidence": "连续 3 次读不到（systemctl is-active 没有给出单元状态）：依赖它的对象没有新的读数，超过空窗阈值后状态记为未知",
        "from": "ok",
@@ -7882,7 +7882,7 @@
        "to": "unavailable"
       },
       {
-       "at": "2025-12-31T23:42:00Z",
+       "at": "2025-12-31T23:41:00Z",
        "class": "wss",
        "evidence": "wstunnel-client-gw-access.service 在运行，但它承载的隧道 m02w 握手状态是 stale（间接依据：没有读取 WebSocket 会话本身）",
        "from": "connected",
@@ -7897,9 +7897,9 @@
        "to": "disconnected"
       },
       {
-       "at": "2025-12-31T23:42:00Z",
+       "at": "2025-12-31T23:41:00Z",
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 23:38:00Z（240 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 23:37:00Z（240 秒前；超过 180 秒没有新的握手算超时）",
        "from": "ok",
        "id": "m02w",
        "kind": "tunnel",
@@ -7909,11 +7909,11 @@
        "reason": "handshake_timeout",
        "seq": 19,
        "source": "wg_handshake",
-       "source_at": "2025-12-31T23:38:00Z",
+       "source_at": "2025-12-31T23:37:00Z",
        "to": "stale"
       },
       {
-       "at": "2025-12-31T23:39:00Z",
+       "at": "2025-12-31T23:38:00Z",
        "class": "relay",
        "evidence": "分担控制器：状态 evicted，质量 poor，权重 0/1000，使用接口 m03，原因 poor_loss",
        "from": "active",
@@ -7925,11 +7925,11 @@
        "reason": "poor_loss",
        "seq": 18,
        "source": "upstream_record",
-       "source_at": "2025-12-31T23:39:00Z",
+       "source_at": "2025-12-31T23:38:00Z",
        "to": "evicted"
       },
       {
-       "at": "2025-12-31T23:39:00Z",
+       "at": "2025-12-31T23:38:00Z",
        "class": "path",
        "evidence": "分担控制器把路由表 102（本机发起的连接和安装前已有的连接）指向 backup",
        "from": "access2",
@@ -7942,9 +7942,9 @@
        "to": "backup"
       },
       {
-       "at": "2025-12-31T23:39:00Z",
+       "at": "2025-12-31T23:38:00Z",
        "class": "path",
-       "evidence": "网关故障切换服务的记录：路径 backup，接口 m04，枢纽 hkb（备用枢纽），自 2025-12-31 23:39:00Z；路由表 102 跟随 backup",
+       "evidence": "网关故障切换服务的记录：路径 backup，接口 m04，枢纽 hkb（备用枢纽），自 2025-12-31 23:38:00Z；路由表 102 跟随 backup",
        "from": "main",
        "id": "gateway",
        "kind": "upstream",
@@ -7954,7 +7954,7 @@
        "reason": "on_backup",
        "seq": 16,
        "source": "upstream_record",
-       "source_at": "2025-12-31T23:39:00Z",
+       "source_at": "2025-12-31T23:38:00Z",
        "to": "backup"
       },
       {
@@ -7988,9 +7988,9 @@
        "to": "access2"
       },
       {
-       "at": "2025-12-31T23:23:00Z",
+       "at": "2025-12-31T23:22:00Z",
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 23:22:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 23:21:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
        "from": "stale",
        "id": "m03",
        "kind": "tunnel",
@@ -7998,13 +7998,13 @@
        "prev_for_s": 60,
        "seq": 13,
        "source": "wg_handshake",
-       "source_at": "2025-12-31T23:22:00Z",
+       "source_at": "2025-12-31T23:21:00Z",
        "to": "ok"
       },
       {
-       "at": "2025-12-31T23:22:00Z",
+       "at": "2025-12-31T23:21:00Z",
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 23:18:00Z（240 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 23:17:00Z（240 秒前；超过 180 秒没有新的握手算超时）",
        "from": "ok",
        "id": "m03",
        "kind": "tunnel",
@@ -8013,13 +8013,13 @@
        "reason": "handshake_timeout",
        "seq": 12,
        "source": "wg_handshake",
-       "source_at": "2025-12-31T23:18:00Z",
+       "source_at": "2025-12-31T23:17:00Z",
        "to": "stale"
       },
       {
-       "at": "2025-12-31T23:21:00Z",
+       "at": "2025-12-31T23:20:00Z",
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 23:20:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 23:19:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
        "from": "stale",
        "id": "m03",
        "kind": "tunnel",
@@ -8027,13 +8027,13 @@
        "prev_for_s": 60,
        "seq": 11,
        "source": "wg_handshake",
-       "source_at": "2025-12-31T23:20:00Z",
+       "source_at": "2025-12-31T23:19:00Z",
        "to": "ok"
       },
       {
-       "at": "2025-12-31T23:20:00Z",
+       "at": "2025-12-31T23:19:00Z",
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 23:16:00Z（240 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 23:15:00Z（240 秒前；超过 180 秒没有新的握手算超时）",
        "from": "ok",
        "id": "m03",
        "kind": "tunnel",
@@ -8043,13 +8043,13 @@
        "reason": "handshake_timeout",
        "seq": 10,
        "source": "wg_handshake",
-       "source_at": "2025-12-31T23:16:00Z",
+       "source_at": "2025-12-31T23:15:00Z",
        "to": "stale"
       },
       {
-       "at": "2025-12-31T23:15:00Z",
+       "at": "2025-12-31T23:14:00Z",
        "class": "external_exit",
-       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:15:00Z）：这个目标的解析器经隧道有回答",
+       "evidence": "网关嗅探转发服务的自检（2025-12-31 23:14:00Z）：这个目标的解析器经隧道有回答",
        "from": "check_failed",
        "id": "myext",
        "kind": "external_exit",
@@ -8058,17 +8058,17 @@
        "prev_open": true,
        "seq": 9,
        "source": "sniff_selfcheck",
-       "source_at": "2025-12-31T23:15:00Z",
+       "source_at": "2025-12-31T23:14:00Z",
        "to": "check_ok"
       },
       {
        "after_gap": {
-        "from": "2025-12-31T23:02:00Z",
-        "to": "2025-12-31T23:11:00Z"
+        "from": "2025-12-31T23:01:00Z",
+        "to": "2025-12-31T23:10:00Z"
        },
-       "at": "2025-12-31T23:11:00Z",
+       "at": "2025-12-31T23:10:00Z",
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 23:05:00Z（360 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 23:04:00Z（360 秒前；超过 180 秒没有新的握手算超时）",
        "from": "ok",
        "id": "m02",
        "kind": "tunnel",
@@ -8078,15 +8078,15 @@
        "reason": "handshake_timeout",
        "seq": 8,
        "source": "wg_handshake",
-       "source_at": "2025-12-31T23:05:00Z",
+       "source_at": "2025-12-31T23:04:00Z",
        "to": "stale"
       },
       {
        "after_gap": {
-        "from": "2025-12-31T23:02:00Z",
-        "to": "2025-12-31T23:11:00Z"
+        "from": "2025-12-31T23:01:00Z",
+        "to": "2025-12-31T23:10:00Z"
        },
-       "at": "2025-12-31T23:11:00Z",
+       "at": "2025-12-31T23:10:00Z",
        "class": "path",
        "evidence": "分担控制器记录到中继 access 的流量走接口 m02w",
        "from": "udp",
@@ -8101,12 +8101,12 @@
       },
       {
        "after_gap": {
-        "from": "2025-12-31T23:02:00Z",
-        "to": "2025-12-31T23:11:00Z"
+        "from": "2025-12-31T23:01:00Z",
+        "to": "2025-12-31T23:10:00Z"
        },
-       "at": "2025-12-31T23:11:00Z",
+       "at": "2025-12-31T23:10:00Z",
        "class": "collector",
-       "evidence": "采集服务没有运行：2025-12-31 23:02:00Z 到 2025-12-31 23:11:00Z 之间（540 秒）没有采集，这段时间里的状态未知、发生过的变化没有记录",
+       "evidence": "采集服务没有运行：2025-12-31 23:01:00Z 到 2025-12-31 23:10:00Z 之间（540 秒）没有采集，这段时间里的状态未知、发生过的变化没有记录",
        "from": "unknown",
        "id": "gateway",
        "kind": "collector",
@@ -8118,9 +8118,9 @@
        "to": "collecting"
       },
       {
-       "at": "2025-12-31T22:30:00Z",
+       "at": "2025-12-31T22:29:00Z",
        "class": "external_exit",
-       "evidence": "网关嗅探转发服务的自检（2025-12-31 22:30:00Z）失败：解析器 [fd66::54:5]:53 超时，没有任何回应；转发服务这次运行以来这个目标的解析器从未有过回答。这是网关自己的检查，不是承载节点上的健康检查：代理是否不通没有被证实",
+       "evidence": "网关嗅探转发服务的自检（2025-12-31 22:29:00Z）失败：解析器 [fd66::54:5]:53 超时，没有任何回应；转发服务这次运行以来这个目标的解析器从未有过回答。这是网关自己的检查，不是承载节点上的健康检查：代理是否不通没有被证实",
        "from": "check_ok",
        "id": "myext",
        "kind": "external_exit",
@@ -8130,11 +8130,11 @@
        "reason": "timeout",
        "seq": 5,
        "source": "sniff_selfcheck",
-       "source_at": "2025-12-31T22:30:00Z",
+       "source_at": "2025-12-31T22:29:00Z",
        "to": "check_failed"
       },
       {
-       "at": "2025-12-31T22:28:00Z",
+       "at": "2025-12-31T22:27:00Z",
        "class": "path",
        "evidence": "分担控制器记录到中继 access 的流量走接口 m02",
        "from": "wss",
@@ -8147,9 +8147,9 @@
        "to": "udp"
       },
       {
-       "at": "2025-12-31T22:26:00Z",
+       "at": "2025-12-31T22:25:00Z",
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 22:25:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 22:24:00Z（60 秒前；超过 180 秒没有新的握手算超时）",
        "from": "stale",
        "id": "m02",
        "kind": "tunnel",
@@ -8157,13 +8157,13 @@
        "prev_for_s": 840,
        "seq": 3,
        "source": "wg_handshake",
-       "source_at": "2025-12-31T22:25:00Z",
+       "source_at": "2025-12-31T22:24:00Z",
        "to": "ok"
       },
       {
-       "at": "2025-12-31T22:12:00Z",
+       "at": "2025-12-31T22:11:00Z",
        "class": "tunnel",
-       "evidence": "最近一次握手在 2025-12-31 22:08:00Z（240 秒前；超过 180 秒没有新的握手算超时）",
+       "evidence": "最近一次握手在 2025-12-31 22:07:00Z（240 秒前；超过 180 秒没有新的握手算超时）",
        "from": "ok",
        "id": "m02",
        "kind": "tunnel",
@@ -8173,11 +8173,11 @@
        "reason": "handshake_timeout",
        "seq": 2,
        "source": "wg_handshake",
-       "source_at": "2025-12-31T22:08:00Z",
+       "source_at": "2025-12-31T22:07:00Z",
        "to": "stale"
       },
       {
-       "at": "2025-12-31T22:08:00Z",
+       "at": "2025-12-31T22:07:00Z",
        "class": "path",
        "evidence": "分担控制器记录到中继 access 的流量走接口 m02w",
        "from": "udp",
@@ -8200,7 +8200,7 @@
        "total": 16777216
       },
       "bytes": 8978,
-      "checkpoint_at": "2026-01-01T00:00:00Z",
+      "checkpoint_at": "2025-12-31T23:59:00Z",
       "disk_bytes": 20319,
       "dropped_budget": 0,
       "events": 22,
@@ -8208,13 +8208,13 @@
       "flap_quiet_s": 600,
       "flap_window_s": 600,
       "gap_after_s": 120,
-      "last_pass": "2026-01-01T00:00:00Z",
+      "last_pass": "2025-12-31T23:59:00Z",
       "max_age_s": 2592000,
       "max_events": 20000,
       "merged": 34,
-      "newest": "2025-12-31T23:58:00Z",
+      "newest": "2025-12-31T23:57:00Z",
       "objects": 28,
-      "oldest": "2025-12-31T22:08:00Z",
+      "oldest": "2025-12-31T22:07:00Z",
       "open_flaps": 1,
       "restored": true,
       "segments": 1,
@@ -14418,7 +14418,7 @@
       "enabled": true,
       "id": "dev-1",
       "ipv4": "10.67.0.2",
-      "ipv6": "fd67::2",
+      "ipv6": "2001:db8:67::2",
       "key_created_at": "2026-01-01T00:00:00Z",
       "mode": "home",
       "name": "手机 · 日常",
@@ -14441,7 +14441,7 @@
       "enabled": true,
       "id": "dev-2",
       "ipv4": "10.67.0.3",
-      "ipv6": "fd67::3",
+      "ipv6": "2001:db8:67::3",
       "key_created_at": "2026-01-01T00:00:00Z",
       "mode": "full",
       "name": "笔记本（出差用，名字比较长的一台设备）",
@@ -14464,7 +14464,7 @@
       "enabled": true,
       "id": "dev-3",
       "ipv4": "10.67.0.4",
-      "ipv6": "fd67::4",
+      "ipv6": "2001:db8:67::4",
       "key_created_at": "2026-01-01T00:00:00Z",
       "mode": "home",
       "name": "平板",
@@ -14500,7 +14500,7 @@
      "allow_peers": false,
      "defaults": {
       "ipv4_prefix": "10.67.0.0/24",
-      "ipv6_prefix": "fd67::/64",
+      "ipv6_prefix": "2001:db8:67::/64",
       "keepalive": 25,
       "mode": "full",
       "mtu": 1380
@@ -14508,15 +14508,15 @@
      "device_count": 3,
      "dns": [
       "10.67.0.1",
-      "fd67::1"
+      "2001:db8:67::1"
      ],
      "enabled": true,
      "endpoint": "vpn.home-gateway.example.net",
      "gateway_ipv4": "10.67.0.1",
-     "gateway_ipv6": "fd67::1",
+     "gateway_ipv6": "2001:db8:67::1",
      "interface": "mra",
      "ipv4_prefix": "10.67.0.0/24",
-     "ipv6_prefix": "fd67::/64",
+     "ipv6_prefix": "2001:db8:67::/64",
      "keepalive": 25,
      "listen_port": 51820,
      "max_devices": 64,
@@ -14540,7 +14540,7 @@
       "enabled": true,
       "id": "dev-1",
       "ipv4": "10.67.0.2",
-      "ipv6": "fd67::2",
+      "ipv6": "2001:db8:67::2",
       "key_created_at": "2026-01-01T00:00:00Z",
       "mode": "home",
       "name": "手机 · 日常",
@@ -14563,7 +14563,7 @@
       "enabled": true,
       "id": "dev-2",
       "ipv4": "10.67.0.3",
-      "ipv6": "fd67::3",
+      "ipv6": "2001:db8:67::3",
       "key_created_at": "2026-01-01T00:00:00Z",
       "mode": "full",
       "name": "笔记本（出差用，名字比较长的一台设备）",
@@ -14586,7 +14586,7 @@
       "enabled": true,
       "id": "dev-3",
       "ipv4": "10.67.0.4",
-      "ipv6": "fd67::4",
+      "ipv6": "2001:db8:67::4",
       "key_created_at": "2026-01-01T00:00:00Z",
       "mode": "home",
       "name": "平板",
@@ -14621,7 +14621,7 @@
      "enabled": true,
      "id": "dev-1",
      "ipv4": "10.67.0.2",
-     "ipv6": "fd67::2",
+     "ipv6": "2001:db8:67::2",
      "key_created_at": "2026-01-01T00:00:00Z",
      "mode": "home",
      "name": "手机 · 日常",
@@ -23164,8 +23164,8 @@
        "bytes_up": 88567,
        "device": "192.168.77.20",
        "failed": 14,
-       "first_seen": "2025-12-31T00:36:00Z",
-       "last_seen": "2026-01-01T00:00:00Z",
+       "first_seen": "2025-12-31T00:35:00Z",
+       "last_seen": "2025-12-31T23:59:00Z",
        "mac": "00:00:5e:00:53:20",
        "name_unresolved": 2,
        "total": 40
@@ -23205,8 +23205,8 @@
        "bytes_up": 92876,
        "device": "192.168.77.21",
        "failed": 12,
-       "first_seen": "2025-12-31T00:27:00Z",
-       "last_seen": "2025-12-31T23:51:00Z",
+       "first_seen": "2025-12-31T00:26:00Z",
+       "last_seen": "2025-12-31T23:50:00Z",
        "mac": "00:00:5e:00:53:21",
        "name_unresolved": 3,
        "total": 40
@@ -23246,8 +23246,8 @@
        "bytes_up": 86603,
        "device": "192.168.77.35",
        "failed": 13,
-       "first_seen": "2025-12-31T00:18:00Z",
-       "last_seen": "2025-12-31T23:42:00Z",
+       "first_seen": "2025-12-31T00:17:00Z",
+       "last_seen": "2025-12-31T23:41:00Z",
        "mac": "00:00:5e:00:53:35",
        "name_unresolved": 3,
        "total": 40
@@ -23287,8 +23287,8 @@
        "bytes_up": 86634,
        "device": "2001:db8:77::50",
        "failed": 11,
-       "first_seen": "2025-12-31T00:09:00Z",
-       "last_seen": "2025-12-31T23:33:00Z",
+       "first_seen": "2025-12-31T00:08:00Z",
+       "last_seen": "2025-12-31T23:32:00Z",
        "name_unresolved": 3,
        "total": 40
       }
@@ -23300,16 +23300,16 @@
       "max_age_s": 86400,
       "max_bytes": 33554432,
       "max_records": 50000,
-      "newest": "2026-01-01T00:00:00Z",
-      "oldest": "2025-12-31T00:09:00Z",
+      "newest": "2025-12-31T23:59:00Z",
+      "oldest": "2025-12-31T00:08:00Z",
       "oversized": 0,
       "record_names": true,
       "records": 160,
       "segments": 24,
       "unclean_stop": {
        "active": 3,
-       "detected_at": "2026-01-01T00:00:00Z",
-       "last_alive": "2025-12-31T23:26:00Z"
+       "detected_at": "2025-12-31T23:59:00Z",
+       "last_alive": "2025-12-31T23:25:00Z"
       },
       "write_errors": 0
      }
@@ -23406,7 +23406,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2026-01-01T00:00:00Z",
+       "start": "2025-12-31T23:59:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.10:443"
       },
@@ -23428,7 +23428,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T23:51:00Z",
+       "start": "2025-12-31T23:50:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.11:443",
        "why": "ech"
@@ -23452,7 +23452,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T23:42:00Z",
+       "start": "2025-12-31T23:41:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.12:443"
       },
@@ -23483,7 +23483,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T23:33:00Z",
+       "start": "2025-12-31T23:32:00Z",
        "target": "direct",
        "upstream": "[2001:db8:5::13]:443",
        "why": "name_unresolved"
@@ -23507,7 +23507,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T23:24:00Z",
+       "start": "2025-12-31T23:23:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.14:443"
       },
@@ -23530,7 +23530,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T23:15:00Z",
+       "start": "2025-12-31T23:14:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.15:443"
       },
@@ -23551,7 +23551,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T23:06:00Z",
+       "start": "2025-12-31T23:05:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.16:443"
       },
@@ -23573,7 +23573,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T22:57:00Z",
+       "start": "2025-12-31T22:56:00Z",
        "target": "group:us",
        "upstream": "[2001:db8:5::17]:443"
       },
@@ -23595,7 +23595,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T22:48:00Z",
+       "start": "2025-12-31T22:47:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.18:443"
       },
@@ -23615,7 +23615,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T22:39:00Z",
+       "start": "2025-12-31T22:38:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.19:443",
        "why": "no_data"
@@ -23640,7 +23640,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T22:30:00Z",
+       "start": "2025-12-31T22:29:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.20:443"
       },
@@ -23659,7 +23659,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T22:21:00Z",
+       "start": "2025-12-31T22:20:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -23682,7 +23682,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T22:12:00Z",
+       "start": "2025-12-31T22:11:00Z",
        "target": "direct",
        "upstream": "198.51.100.22:443",
        "why": "ech"
@@ -23706,7 +23706,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T22:03:00Z",
+       "start": "2025-12-31T22:02:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.23:443"
       },
@@ -23739,7 +23739,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T21:54:00Z",
+       "start": "2025-12-31T21:53:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.24:443",
        "why": "name_unresolved"
@@ -23762,7 +23762,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T21:45:00Z",
+       "start": "2025-12-31T21:44:00Z",
        "target": "group:sg",
        "upstream": "[2001:db8:5::1f]:443"
       },
@@ -23785,7 +23785,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T21:36:00Z",
+       "start": "2025-12-31T21:35:00Z",
        "target": "group:us",
        "upstream": "198.51.100.26:443"
       },
@@ -23806,7 +23806,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T21:27:00Z",
+       "start": "2025-12-31T21:26:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.27:443"
       },
@@ -23830,7 +23830,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T21:18:00Z",
+       "start": "2025-12-31T21:17:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.28:443"
       },
@@ -23849,7 +23849,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T21:09:00Z",
+       "start": "2025-12-31T21:08:00Z",
        "target": "reject"
       },
       {
@@ -23868,7 +23868,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T21:00:00Z",
+       "start": "2025-12-31T20:59:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.30:443",
        "why": "no_data"
@@ -23892,7 +23892,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T20:51:00Z",
+       "start": "2025-12-31T20:50:00Z",
        "target": "direct",
        "upstream": "198.51.100.31:443"
       },
@@ -23912,7 +23912,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T20:42:00Z",
+       "start": "2025-12-31T20:41:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -23935,7 +23935,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T20:33:00Z",
+       "start": "2025-12-31T20:32:00Z",
        "target": "group:hk",
        "upstream": "[2001:db8:5::27]:443"
       },
@@ -23958,7 +23958,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T20:24:00Z",
+       "start": "2025-12-31T20:23:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.34:443"
       },
@@ -23990,7 +23990,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T20:15:00Z",
+       "start": "2025-12-31T20:14:00Z",
        "target": "group:us",
        "upstream": "198.51.100.35:443",
        "why": "name_unresolved"
@@ -24015,7 +24015,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T20:06:00Z",
+       "start": "2025-12-31T20:05:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.36:443"
       },
@@ -24031,7 +24031,7 @@
        "rule_index": 5,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T19:57:00Z",
+       "start": "2025-12-31T19:56:00Z",
        "why": "eof"
       },
       {
@@ -24051,7 +24051,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T19:48:00Z",
+       "start": "2025-12-31T19:47:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.38:443"
       },
@@ -24074,7 +24074,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T19:39:00Z",
+       "start": "2025-12-31T19:38:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.39:443"
       },
@@ -24094,7 +24094,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T19:30:00Z",
+       "start": "2025-12-31T19:29:00Z",
        "target": "reject"
       },
       {
@@ -24115,7 +24115,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T19:21:00Z",
+       "start": "2025-12-31T19:20:00Z",
        "target": "group:gb",
        "upstream": "[2001:db8:5::2f]:443"
       },
@@ -24138,7 +24138,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T19:12:00Z",
+       "start": "2025-12-31T19:11:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.42:443"
       },
@@ -24158,7 +24158,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T19:03:00Z",
+       "start": "2025-12-31T19:02:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -24183,7 +24183,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T18:54:00Z",
+       "start": "2025-12-31T18:53:00Z",
        "target": "group:us",
        "upstream": "198.51.100.44:443"
       },
@@ -24205,7 +24205,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T18:45:00Z",
+       "start": "2025-12-31T18:44:00Z",
        "target": "exit:myext",
        "upstream": "[2001:db8:5::33]:443"
       },
@@ -24237,7 +24237,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T18:36:00Z",
+       "start": "2025-12-31T18:35:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.46:443",
        "why": "name_unresolved"
@@ -24261,7 +24261,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T18:27:00Z",
+       "start": "2025-12-31T18:26:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.47:443"
       },
@@ -24278,7 +24278,7 @@
        "rule_index": 6,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T18:18:00Z",
+       "start": "2025-12-31T18:17:00Z",
        "why": "eof"
       },
       {
@@ -24298,7 +24298,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T18:09:00Z",
+       "start": "2025-12-31T18:08:00Z",
        "target": "direct",
        "upstream": "[2001:db8:5::37]:443"
       },
@@ -24321,7 +24321,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T18:00:00Z",
+       "start": "2025-12-31T17:59:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.10:443"
       },
@@ -24341,7 +24341,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T17:51:00Z",
+       "start": "2025-12-31T17:50:00Z",
        "target": "reject"
       },
       {
@@ -24364,7 +24364,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T17:42:00Z",
+       "start": "2025-12-31T17:41:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.12:443"
       },
@@ -24385,7 +24385,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T17:33:00Z",
+       "start": "2025-12-31T17:32:00Z",
        "target": "group:us",
        "upstream": "[2001:db8:5::13]:443",
        "why": "ech"
@@ -24406,7 +24406,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T17:24:00Z",
+       "start": "2025-12-31T17:23:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -24430,7 +24430,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T17:15:00Z",
+       "start": "2025-12-31T17:14:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.15:443"
       },
@@ -24453,7 +24453,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T17:06:00Z",
+       "start": "2025-12-31T17:05:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.16:443"
       },
@@ -24475,7 +24475,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T16:57:00Z",
+       "start": "2025-12-31T16:56:00Z",
        "target": "group:jp",
        "upstream": "[2001:db8:5::17]:443"
       },
@@ -24498,7 +24498,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T16:48:00Z",
+       "start": "2025-12-31T16:47:00Z",
        "target": "direct",
        "upstream": "198.51.100.18:443"
       },
@@ -24515,7 +24515,7 @@
        "rule_index": 7,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T16:39:00Z",
+       "start": "2025-12-31T16:38:00Z",
        "why": "eof"
       }
      ],
@@ -24525,16 +24525,16 @@
       "max_age_s": 86400,
       "max_bytes": 33554432,
       "max_records": 50000,
-      "newest": "2026-01-01T00:00:00Z",
-      "oldest": "2025-12-31T00:09:00Z",
+      "newest": "2025-12-31T23:59:00Z",
+      "oldest": "2025-12-31T00:08:00Z",
       "oversized": 0,
       "record_names": true,
       "records": 160,
       "segments": 24,
       "unclean_stop": {
        "active": 3,
-       "detected_at": "2026-01-01T00:00:00Z",
-       "last_alive": "2025-12-31T23:26:00Z"
+       "detected_at": "2025-12-31T23:59:00Z",
+       "last_alive": "2025-12-31T23:25:00Z"
       },
       "write_errors": 0
      }
@@ -24583,7 +24583,7 @@
    "body": {
     "available": true,
     "device": "192.168.77.20",
-    "from": "2025-12-31T23:58:00Z",
+    "from": "2025-12-31T23:57:00Z",
     "identity": "address",
     "listed": 0,
     "mac": "00:00:5e:00:53:20",
@@ -24591,7 +24591,7 @@
     "no_mac": 0,
     "other_mac": 0,
     "records": [],
-    "to": "2026-01-01T00:02:00Z",
+    "to": "2026-01-01T00:01:00Z",
     "window_s": 120
    },
    "status": 200
@@ -24684,7 +24684,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2026-01-01T00:00:00Z",
+       "start": "2025-12-31T23:59:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.10:443"
       },
@@ -24707,7 +24707,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T23:24:00Z",
+       "start": "2025-12-31T23:23:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.14:443"
       },
@@ -24729,7 +24729,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T22:48:00Z",
+       "start": "2025-12-31T22:47:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.18:443"
       },
@@ -24751,7 +24751,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T22:12:00Z",
+       "start": "2025-12-31T22:11:00Z",
        "target": "direct",
        "upstream": "198.51.100.22:443",
        "why": "ech"
@@ -24775,7 +24775,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T21:36:00Z",
+       "start": "2025-12-31T21:35:00Z",
        "target": "group:us",
        "upstream": "198.51.100.26:443"
       },
@@ -24795,7 +24795,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T21:00:00Z",
+       "start": "2025-12-31T20:59:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.30:443",
        "why": "no_data"
@@ -24819,7 +24819,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T20:24:00Z",
+       "start": "2025-12-31T20:23:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.34:443"
       },
@@ -24840,7 +24840,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T19:48:00Z",
+       "start": "2025-12-31T19:47:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.38:443"
       },
@@ -24863,7 +24863,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T19:12:00Z",
+       "start": "2025-12-31T19:11:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.42:443"
       },
@@ -24895,7 +24895,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T18:36:00Z",
+       "start": "2025-12-31T18:35:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.46:443",
        "why": "name_unresolved"
@@ -24919,7 +24919,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T18:00:00Z",
+       "start": "2025-12-31T17:59:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.10:443"
       },
@@ -24939,7 +24939,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T17:24:00Z",
+       "start": "2025-12-31T17:23:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -24963,7 +24963,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T16:48:00Z",
+       "start": "2025-12-31T16:47:00Z",
        "target": "direct",
        "upstream": "198.51.100.18:443"
       },
@@ -24983,7 +24983,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T16:12:00Z",
+       "start": "2025-12-31T16:11:00Z",
        "target": "reject"
       },
       {
@@ -25005,7 +25005,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T15:36:00Z",
+       "start": "2025-12-31T15:35:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.26:443"
       },
@@ -25022,7 +25022,7 @@
        "rule_index": 3,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T15:00:00Z",
+       "start": "2025-12-31T14:59:00Z",
        "why": "eof"
       },
       {
@@ -25044,7 +25044,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T14:24:00Z",
+       "start": "2025-12-31T14:23:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.34:443"
       },
@@ -25067,7 +25067,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T13:48:00Z",
+       "start": "2025-12-31T13:47:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.38:443"
       },
@@ -25089,7 +25089,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T13:12:00Z",
+       "start": "2025-12-31T13:11:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.42:443"
       },
@@ -25111,7 +25111,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T12:36:00Z",
+       "start": "2025-12-31T12:35:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.46:443",
        "why": "ech"
@@ -25135,7 +25135,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T12:00:00Z",
+       "start": "2025-12-31T11:59:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.10:443"
       },
@@ -25155,7 +25155,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T11:24:00Z",
+       "start": "2025-12-31T11:23:00Z",
        "target": "direct",
        "upstream": "198.51.100.14:443",
        "why": "no_data"
@@ -25179,7 +25179,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T10:48:00Z",
+       "start": "2025-12-31T10:47:00Z",
        "target": "group:us",
        "upstream": "198.51.100.18:443"
       },
@@ -25200,7 +25200,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T10:12:00Z",
+       "start": "2025-12-31T10:11:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.22:443"
       },
@@ -25223,7 +25223,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T09:36:00Z",
+       "start": "2025-12-31T09:35:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.26:443"
       },
@@ -25255,7 +25255,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T09:00:00Z",
+       "start": "2025-12-31T08:59:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.30:443",
        "why": "name_unresolved"
@@ -25279,7 +25279,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T08:24:00Z",
+       "start": "2025-12-31T08:23:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.34:443"
       },
@@ -25299,7 +25299,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T07:48:00Z",
+       "start": "2025-12-31T07:47:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -25323,7 +25323,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T07:12:00Z",
+       "start": "2025-12-31T07:11:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.42:443"
       },
@@ -25343,7 +25343,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T06:36:00Z",
+       "start": "2025-12-31T06:35:00Z",
        "target": "reject"
       },
       {
@@ -25365,7 +25365,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T06:00:00Z",
+       "start": "2025-12-31T05:59:00Z",
        "target": "direct",
        "upstream": "198.51.100.10:443"
       },
@@ -25382,7 +25382,7 @@
        "rule_index": 7,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T05:24:00Z",
+       "start": "2025-12-31T05:23:00Z",
        "why": "eof"
       },
       {
@@ -25404,7 +25404,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T04:48:00Z",
+       "start": "2025-12-31T04:47:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.18:443"
       },
@@ -25427,7 +25427,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T04:12:00Z",
+       "start": "2025-12-31T04:11:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.22:443"
       },
@@ -25449,7 +25449,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T03:36:00Z",
+       "start": "2025-12-31T03:35:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.26:443"
       },
@@ -25471,7 +25471,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T03:00:00Z",
+       "start": "2025-12-31T02:59:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.30:443",
        "why": "ech"
@@ -25495,7 +25495,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T02:24:00Z",
+       "start": "2025-12-31T02:23:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.34:443"
       },
@@ -25515,7 +25515,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.20",
-       "start": "2025-12-31T01:48:00Z",
+       "start": "2025-12-31T01:47:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.38:443",
        "why": "no_data"
@@ -25539,7 +25539,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T01:12:00Z",
+       "start": "2025-12-31T01:11:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.42:443"
       },
@@ -25560,7 +25560,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.20",
-       "start": "2025-12-31T00:36:00Z",
+       "start": "2025-12-31T00:35:00Z",
        "target": "direct",
        "upstream": "198.51.100.46:443"
       }
@@ -25571,16 +25571,16 @@
       "max_age_s": 86400,
       "max_bytes": 33554432,
       "max_records": 50000,
-      "newest": "2026-01-01T00:00:00Z",
-      "oldest": "2025-12-31T00:09:00Z",
+      "newest": "2025-12-31T23:59:00Z",
+      "oldest": "2025-12-31T00:08:00Z",
       "oversized": 0,
       "record_names": true,
       "records": 160,
       "segments": 24,
       "unclean_stop": {
        "active": 3,
-       "detected_at": "2026-01-01T00:00:00Z",
-       "last_alive": "2025-12-31T23:26:00Z"
+       "detected_at": "2025-12-31T23:59:00Z",
+       "last_alive": "2025-12-31T23:25:00Z"
       },
       "write_errors": 0
      }
@@ -25667,7 +25667,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T23:51:00Z",
+       "start": "2025-12-31T23:50:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.11:443",
        "why": "ech"
@@ -25691,7 +25691,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T23:15:00Z",
+       "start": "2025-12-31T23:14:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.15:443"
       },
@@ -25711,7 +25711,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T22:39:00Z",
+       "start": "2025-12-31T22:38:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.19:443",
        "why": "no_data"
@@ -25735,7 +25735,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T22:03:00Z",
+       "start": "2025-12-31T22:02:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.23:443"
       },
@@ -25756,7 +25756,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T21:27:00Z",
+       "start": "2025-12-31T21:26:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.27:443"
       },
@@ -25779,7 +25779,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T20:51:00Z",
+       "start": "2025-12-31T20:50:00Z",
        "target": "direct",
        "upstream": "198.51.100.31:443"
       },
@@ -25811,7 +25811,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T20:15:00Z",
+       "start": "2025-12-31T20:14:00Z",
        "target": "group:us",
        "upstream": "198.51.100.35:443",
        "why": "name_unresolved"
@@ -25835,7 +25835,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T19:39:00Z",
+       "start": "2025-12-31T19:38:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.39:443"
       },
@@ -25855,7 +25855,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T19:03:00Z",
+       "start": "2025-12-31T19:02:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -25879,7 +25879,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T18:27:00Z",
+       "start": "2025-12-31T18:26:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.47:443"
       },
@@ -25899,7 +25899,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T17:51:00Z",
+       "start": "2025-12-31T17:50:00Z",
        "target": "reject"
       },
       {
@@ -25921,7 +25921,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T17:15:00Z",
+       "start": "2025-12-31T17:14:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.15:443"
       },
@@ -25938,7 +25938,7 @@
        "rule_index": 7,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T16:39:00Z",
+       "start": "2025-12-31T16:38:00Z",
        "why": "eof"
       },
       {
@@ -25960,7 +25960,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T16:03:00Z",
+       "start": "2025-12-31T16:02:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.23:443"
       },
@@ -25983,7 +25983,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T15:27:00Z",
+       "start": "2025-12-31T15:26:00Z",
        "target": "direct",
        "upstream": "198.51.100.27:443"
       },
@@ -26005,7 +26005,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T14:51:00Z",
+       "start": "2025-12-31T14:50:00Z",
        "target": "group:us",
        "upstream": "198.51.100.31:443"
       },
@@ -26027,7 +26027,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T14:15:00Z",
+       "start": "2025-12-31T14:14:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.35:443",
        "why": "ech"
@@ -26051,7 +26051,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T13:39:00Z",
+       "start": "2025-12-31T13:38:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.39:443"
       },
@@ -26071,7 +26071,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T13:03:00Z",
+       "start": "2025-12-31T13:02:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.43:443",
        "why": "no_data"
@@ -26095,7 +26095,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T12:27:00Z",
+       "start": "2025-12-31T12:26:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.47:443"
       },
@@ -26116,7 +26116,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T11:51:00Z",
+       "start": "2025-12-31T11:50:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.11:443"
       },
@@ -26139,7 +26139,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T11:15:00Z",
+       "start": "2025-12-31T11:14:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.15:443"
       },
@@ -26171,7 +26171,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T10:39:00Z",
+       "start": "2025-12-31T10:38:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.19:443",
        "why": "name_unresolved"
@@ -26195,7 +26195,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T10:03:00Z",
+       "start": "2025-12-31T10:02:00Z",
        "target": "direct",
        "upstream": "198.51.100.23:443"
       },
@@ -26215,7 +26215,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T09:27:00Z",
+       "start": "2025-12-31T09:26:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -26239,7 +26239,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T08:51:00Z",
+       "start": "2025-12-31T08:50:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.31:443"
       },
@@ -26259,7 +26259,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T08:15:00Z",
+       "start": "2025-12-31T08:14:00Z",
        "target": "reject"
       },
       {
@@ -26281,7 +26281,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T07:39:00Z",
+       "start": "2025-12-31T07:38:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.39:443"
       },
@@ -26298,7 +26298,7 @@
        "rule_index": 6,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T07:03:00Z",
+       "start": "2025-12-31T07:02:00Z",
        "why": "eof"
       },
       {
@@ -26320,7 +26320,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T06:27:00Z",
+       "start": "2025-12-31T06:26:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.47:443"
       },
@@ -26343,7 +26343,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T05:51:00Z",
+       "start": "2025-12-31T05:50:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.11:443"
       },
@@ -26365,7 +26365,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T05:15:00Z",
+       "start": "2025-12-31T05:14:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.15:443"
       },
@@ -26387,7 +26387,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T04:39:00Z",
+       "start": "2025-12-31T04:38:00Z",
        "target": "direct",
        "upstream": "198.51.100.19:443",
        "why": "ech"
@@ -26411,7 +26411,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T04:03:00Z",
+       "start": "2025-12-31T04:02:00Z",
        "target": "group:us",
        "upstream": "198.51.100.23:443"
       },
@@ -26431,7 +26431,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T03:27:00Z",
+       "start": "2025-12-31T03:26:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.27:443",
        "why": "no_data"
@@ -26455,7 +26455,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T02:51:00Z",
+       "start": "2025-12-31T02:50:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.31:443"
       },
@@ -26476,7 +26476,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T02:15:00Z",
+       "start": "2025-12-31T02:14:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.35:443"
       },
@@ -26499,7 +26499,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T01:39:00Z",
+       "start": "2025-12-31T01:38:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.39:443"
       },
@@ -26531,7 +26531,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.21",
-       "start": "2025-12-31T01:03:00Z",
+       "start": "2025-12-31T01:02:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.43:443",
        "why": "name_unresolved"
@@ -26555,7 +26555,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.21",
-       "start": "2025-12-31T00:27:00Z",
+       "start": "2025-12-31T00:26:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.47:443"
       }
@@ -26566,16 +26566,16 @@
       "max_age_s": 86400,
       "max_bytes": 33554432,
       "max_records": 50000,
-      "newest": "2026-01-01T00:00:00Z",
-      "oldest": "2025-12-31T00:09:00Z",
+      "newest": "2025-12-31T23:59:00Z",
+      "oldest": "2025-12-31T00:08:00Z",
       "oversized": 0,
       "record_names": true,
       "records": 160,
       "segments": 24,
       "unclean_stop": {
        "active": 3,
-       "detected_at": "2026-01-01T00:00:00Z",
-       "last_alive": "2025-12-31T23:26:00Z"
+       "detected_at": "2025-12-31T23:59:00Z",
+       "last_alive": "2025-12-31T23:25:00Z"
       },
       "write_errors": 0
      }
@@ -26663,7 +26663,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T23:42:00Z",
+       "start": "2025-12-31T23:41:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.12:443"
       },
@@ -26684,7 +26684,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T23:06:00Z",
+       "start": "2025-12-31T23:05:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.16:443"
       },
@@ -26708,7 +26708,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T22:30:00Z",
+       "start": "2025-12-31T22:29:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.20:443"
       },
@@ -26741,7 +26741,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T21:54:00Z",
+       "start": "2025-12-31T21:53:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.24:443",
        "why": "name_unresolved"
@@ -26766,7 +26766,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T21:18:00Z",
+       "start": "2025-12-31T21:17:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.28:443"
       },
@@ -26786,7 +26786,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T20:42:00Z",
+       "start": "2025-12-31T20:41:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -26811,7 +26811,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T20:06:00Z",
+       "start": "2025-12-31T20:05:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.36:443"
       },
@@ -26831,7 +26831,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T19:30:00Z",
+       "start": "2025-12-31T19:29:00Z",
        "target": "reject"
       },
       {
@@ -26854,7 +26854,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T18:54:00Z",
+       "start": "2025-12-31T18:53:00Z",
        "target": "group:us",
        "upstream": "198.51.100.44:443"
       },
@@ -26871,7 +26871,7 @@
        "rule_index": 6,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T18:18:00Z",
+       "start": "2025-12-31T18:17:00Z",
        "why": "eof"
       },
       {
@@ -26894,7 +26894,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T17:42:00Z",
+       "start": "2025-12-31T17:41:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.12:443"
       },
@@ -26917,7 +26917,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T17:06:00Z",
+       "start": "2025-12-31T17:05:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.16:443"
       },
@@ -26939,7 +26939,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T16:30:00Z",
+       "start": "2025-12-31T16:29:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.20:443"
       },
@@ -26962,7 +26962,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T15:54:00Z",
+       "start": "2025-12-31T15:53:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.24:443",
        "why": "ech"
@@ -26987,7 +26987,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T15:18:00Z",
+       "start": "2025-12-31T15:17:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.28:443"
       },
@@ -27008,7 +27008,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T14:42:00Z",
+       "start": "2025-12-31T14:41:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.32:443",
        "why": "no_data"
@@ -27032,7 +27032,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T14:06:00Z",
+       "start": "2025-12-31T14:05:00Z",
        "target": "direct",
        "upstream": "198.51.100.36:443"
       },
@@ -27053,7 +27053,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T13:30:00Z",
+       "start": "2025-12-31T13:29:00Z",
        "target": "group:us",
        "upstream": "198.51.100.40:443"
       },
@@ -27077,7 +27077,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T12:54:00Z",
+       "start": "2025-12-31T12:53:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.44:443"
       },
@@ -27110,7 +27110,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T12:18:00Z",
+       "start": "2025-12-31T12:17:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.48:443",
        "why": "name_unresolved"
@@ -27135,7 +27135,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T11:42:00Z",
+       "start": "2025-12-31T11:41:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.12:443"
       },
@@ -27155,7 +27155,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T11:06:00Z",
+       "start": "2025-12-31T11:05:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -27180,7 +27180,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T10:30:00Z",
+       "start": "2025-12-31T10:29:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.20:443"
       },
@@ -27200,7 +27200,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T09:54:00Z",
+       "start": "2025-12-31T09:53:00Z",
        "target": "reject"
       },
       {
@@ -27223,7 +27223,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T09:18:00Z",
+       "start": "2025-12-31T09:17:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.28:443"
       },
@@ -27240,7 +27240,7 @@
        "rule_index": 5,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T08:42:00Z",
+       "start": "2025-12-31T08:41:00Z",
        "why": "eof"
       },
       {
@@ -27263,7 +27263,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T08:06:00Z",
+       "start": "2025-12-31T08:05:00Z",
        "target": "group:us",
        "upstream": "198.51.100.36:443"
       },
@@ -27286,7 +27286,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T07:30:00Z",
+       "start": "2025-12-31T07:29:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.40:443"
       },
@@ -27308,7 +27308,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T06:54:00Z",
+       "start": "2025-12-31T06:53:00Z",
        "target": "group:sg",
        "upstream": "198.51.100.44:443"
       },
@@ -27331,7 +27331,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T06:18:00Z",
+       "start": "2025-12-31T06:17:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.48:443",
        "why": "ech"
@@ -27356,7 +27356,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T05:42:00Z",
+       "start": "2025-12-31T05:41:00Z",
        "target": "group:hk",
        "upstream": "198.51.100.12:443"
       },
@@ -27377,7 +27377,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T05:06:00Z",
+       "start": "2025-12-31T05:05:00Z",
        "target": "group:tw",
        "upstream": "198.51.100.16:443",
        "why": "no_data"
@@ -27401,7 +27401,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T04:30:00Z",
+       "start": "2025-12-31T04:29:00Z",
        "target": "group:gb",
        "upstream": "198.51.100.20:443"
       },
@@ -27422,7 +27422,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T03:54:00Z",
+       "start": "2025-12-31T03:53:00Z",
        "target": "exit:myext",
        "upstream": "198.51.100.24:443"
       },
@@ -27446,7 +27446,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T03:18:00Z",
+       "start": "2025-12-31T03:17:00Z",
        "target": "direct",
        "upstream": "198.51.100.28:443"
       },
@@ -27479,7 +27479,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T02:42:00Z",
+       "start": "2025-12-31T02:41:00Z",
        "target": "group:us",
        "upstream": "198.51.100.32:443",
        "why": "name_unresolved"
@@ -27504,7 +27504,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T02:06:00Z",
+       "start": "2025-12-31T02:05:00Z",
        "target": "group:jp",
        "upstream": "198.51.100.36:443"
       },
@@ -27524,7 +27524,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "192.168.77.35",
-       "start": "2025-12-31T01:30:00Z",
+       "start": "2025-12-31T01:29:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -27549,7 +27549,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T00:54:00Z",
+       "start": "2025-12-31T00:53:00Z",
        "target": "exit:us1",
        "upstream": "198.51.100.44:443"
       },
@@ -27569,7 +27569,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "192.168.77.35",
-       "start": "2025-12-31T00:18:00Z",
+       "start": "2025-12-31T00:17:00Z",
        "target": "reject"
       }
      ],
@@ -27579,16 +27579,16 @@
       "max_age_s": 86400,
       "max_bytes": 33554432,
       "max_records": 50000,
-      "newest": "2026-01-01T00:00:00Z",
-      "oldest": "2025-12-31T00:09:00Z",
+      "newest": "2025-12-31T23:59:00Z",
+      "oldest": "2025-12-31T00:08:00Z",
       "oversized": 0,
       "record_names": true,
       "records": 160,
       "segments": 24,
       "unclean_stop": {
        "active": 3,
-       "detected_at": "2026-01-01T00:00:00Z",
-       "last_alive": "2025-12-31T23:26:00Z"
+       "detected_at": "2025-12-31T23:59:00Z",
+       "last_alive": "2025-12-31T23:25:00Z"
       },
       "write_errors": 0
      }
@@ -27684,7 +27684,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T23:33:00Z",
+       "start": "2025-12-31T23:32:00Z",
        "target": "direct",
        "upstream": "[2001:db8:5::13]:443",
        "why": "name_unresolved"
@@ -27707,7 +27707,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T22:57:00Z",
+       "start": "2025-12-31T22:56:00Z",
        "target": "group:us",
        "upstream": "[2001:db8:5::17]:443"
       },
@@ -27726,7 +27726,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T22:21:00Z",
+       "start": "2025-12-31T22:20:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -27749,7 +27749,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T21:45:00Z",
+       "start": "2025-12-31T21:44:00Z",
        "target": "group:sg",
        "upstream": "[2001:db8:5::1f]:443"
       },
@@ -27768,7 +27768,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T21:09:00Z",
+       "start": "2025-12-31T21:08:00Z",
        "target": "reject"
       },
       {
@@ -27789,7 +27789,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T20:33:00Z",
+       "start": "2025-12-31T20:32:00Z",
        "target": "group:hk",
        "upstream": "[2001:db8:5::27]:443"
       },
@@ -27805,7 +27805,7 @@
        "rule_index": 5,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T19:57:00Z",
+       "start": "2025-12-31T19:56:00Z",
        "why": "eof"
       },
       {
@@ -27826,7 +27826,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T19:21:00Z",
+       "start": "2025-12-31T19:20:00Z",
        "target": "group:gb",
        "upstream": "[2001:db8:5::2f]:443"
       },
@@ -27848,7 +27848,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T18:45:00Z",
+       "start": "2025-12-31T18:44:00Z",
        "target": "exit:myext",
        "upstream": "[2001:db8:5::33]:443"
       },
@@ -27869,7 +27869,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T18:09:00Z",
+       "start": "2025-12-31T18:08:00Z",
        "target": "direct",
        "upstream": "[2001:db8:5::37]:443"
       },
@@ -27890,7 +27890,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T17:33:00Z",
+       "start": "2025-12-31T17:32:00Z",
        "target": "group:us",
        "upstream": "[2001:db8:5::13]:443",
        "why": "ech"
@@ -27913,7 +27913,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T16:57:00Z",
+       "start": "2025-12-31T16:56:00Z",
        "target": "group:jp",
        "upstream": "[2001:db8:5::17]:443"
       },
@@ -27932,7 +27932,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T16:21:00Z",
+       "start": "2025-12-31T16:20:00Z",
        "target": "group:sg",
        "upstream": "[2001:db8:5::1b]:443",
        "why": "no_data"
@@ -27955,7 +27955,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T15:45:00Z",
+       "start": "2025-12-31T15:44:00Z",
        "target": "exit:us1",
        "upstream": "[2001:db8:5::1f]:443"
       },
@@ -27975,7 +27975,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T15:09:00Z",
+       "start": "2025-12-31T15:08:00Z",
        "target": "group:hk",
        "upstream": "[2001:db8:5::23]:443"
       },
@@ -27997,7 +27997,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T14:33:00Z",
+       "start": "2025-12-31T14:32:00Z",
        "target": "group:tw",
        "upstream": "[2001:db8:5::27]:443"
       },
@@ -28028,7 +28028,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T13:57:00Z",
+       "start": "2025-12-31T13:56:00Z",
        "target": "group:gb",
        "upstream": "[2001:db8:5::2b]:443",
        "why": "name_unresolved"
@@ -28051,7 +28051,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T13:21:00Z",
+       "start": "2025-12-31T13:20:00Z",
        "target": "exit:myext",
        "upstream": "[2001:db8:5::2f]:443"
       },
@@ -28070,7 +28070,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T12:45:00Z",
+       "start": "2025-12-31T12:44:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -28093,7 +28093,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T12:09:00Z",
+       "start": "2025-12-31T12:08:00Z",
        "target": "group:us",
        "upstream": "[2001:db8:5::37]:443"
       },
@@ -28112,7 +28112,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T11:33:00Z",
+       "start": "2025-12-31T11:32:00Z",
        "target": "reject"
       },
       {
@@ -28133,7 +28133,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T10:57:00Z",
+       "start": "2025-12-31T10:56:00Z",
        "target": "group:sg",
        "upstream": "[2001:db8:5::17]:443"
       },
@@ -28149,7 +28149,7 @@
        "rule_index": 4,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T10:21:00Z",
+       "start": "2025-12-31T10:20:00Z",
        "why": "eof"
       },
       {
@@ -28170,7 +28170,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T09:45:00Z",
+       "start": "2025-12-31T09:44:00Z",
        "target": "group:hk",
        "upstream": "[2001:db8:5::1f]:443"
       },
@@ -28192,7 +28192,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T09:09:00Z",
+       "start": "2025-12-31T09:08:00Z",
        "target": "group:tw",
        "upstream": "[2001:db8:5::23]:443"
       },
@@ -28213,7 +28213,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T08:33:00Z",
+       "start": "2025-12-31T08:32:00Z",
        "target": "group:gb",
        "upstream": "[2001:db8:5::27]:443"
       },
@@ -28234,7 +28234,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T07:57:00Z",
+       "start": "2025-12-31T07:56:00Z",
        "target": "exit:myext",
        "upstream": "[2001:db8:5::2b]:443",
        "why": "ech"
@@ -28257,7 +28257,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T07:21:00Z",
+       "start": "2025-12-31T07:20:00Z",
        "target": "direct",
        "upstream": "[2001:db8:5::2f]:443"
       },
@@ -28276,7 +28276,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T06:45:00Z",
+       "start": "2025-12-31T06:44:00Z",
        "target": "group:us",
        "upstream": "[2001:db8:5::33]:443",
        "why": "no_data"
@@ -28299,7 +28299,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T06:09:00Z",
+       "start": "2025-12-31T06:08:00Z",
        "target": "group:jp",
        "upstream": "[2001:db8:5::37]:443"
       },
@@ -28319,7 +28319,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T05:33:00Z",
+       "start": "2025-12-31T05:32:00Z",
        "target": "group:sg",
        "upstream": "[2001:db8:5::13]:443"
       },
@@ -28341,7 +28341,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T04:57:00Z",
+       "start": "2025-12-31T04:56:00Z",
        "target": "exit:us1",
        "upstream": "[2001:db8:5::17]:443"
       },
@@ -28372,7 +28372,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T04:21:00Z",
+       "start": "2025-12-31T04:20:00Z",
        "target": "group:hk",
        "upstream": "[2001:db8:5::1b]:443",
        "why": "name_unresolved"
@@ -28395,7 +28395,7 @@
        "rule_index": 3,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T03:45:00Z",
+       "start": "2025-12-31T03:44:00Z",
        "target": "group:tw",
        "upstream": "[2001:db8:5::1f]:443"
       },
@@ -28414,7 +28414,7 @@
        "rule_index": -1,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T03:09:00Z",
+       "start": "2025-12-31T03:08:00Z",
        "target": "direct",
        "view": "own_address_view",
        "why": "other"
@@ -28437,7 +28437,7 @@
        "rule_index": 6,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T02:33:00Z",
+       "start": "2025-12-31T02:32:00Z",
        "target": "exit:myext",
        "upstream": "[2001:db8:5::27]:443"
       },
@@ -28456,7 +28456,7 @@
        "rule_index": 5,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T01:57:00Z",
+       "start": "2025-12-31T01:56:00Z",
        "target": "reject"
       },
       {
@@ -28477,7 +28477,7 @@
        "rule_index": 4,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T01:21:00Z",
+       "start": "2025-12-31T01:20:00Z",
        "target": "group:us",
        "upstream": "[2001:db8:5::2f]:443"
       },
@@ -28493,7 +28493,7 @@
        "rule_index": 3,
        "sniffed": false,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T00:45:00Z",
+       "start": "2025-12-31T00:44:00Z",
        "why": "eof"
       },
       {
@@ -28514,7 +28514,7 @@
        "rule_index": 7,
        "sniffed": true,
        "source": "2001:db8:77::50",
-       "start": "2025-12-31T00:09:00Z",
+       "start": "2025-12-31T00:08:00Z",
        "target": "group:sg",
        "upstream": "[2001:db8:5::37]:443"
       }
@@ -28525,16 +28525,16 @@
       "max_age_s": 86400,
       "max_bytes": 33554432,
       "max_records": 50000,
-      "newest": "2026-01-01T00:00:00Z",
-      "oldest": "2025-12-31T00:09:00Z",
+      "newest": "2025-12-31T23:59:00Z",
+      "oldest": "2025-12-31T00:08:00Z",
       "oversized": 0,
       "record_names": true,
       "records": 160,
       "segments": 24,
       "unclean_stop": {
        "active": 3,
-       "detected_at": "2026-01-01T00:00:00Z",
-       "last_alive": "2025-12-31T23:26:00Z"
+       "detected_at": "2025-12-31T23:59:00Z",
+       "last_alive": "2025-12-31T23:25:00Z"
       },
       "write_errors": 0
      }
@@ -30126,7 +30126,7 @@
        "enabled": true,
        "id": "dev-1",
        "ipv4": "10.67.0.2",
-       "ipv6": "fd67::2",
+       "ipv6": "2001:db8:67::2",
        "key_created_at": "2026-01-01T00:00:00Z",
        "mode": "home",
        "name": "手机 · 日常",
@@ -30140,7 +30140,7 @@
        "enabled": true,
        "id": "dev-2",
        "ipv4": "10.67.0.3",
-       "ipv6": "fd67::3",
+       "ipv6": "2001:db8:67::3",
        "key_created_at": "2026-01-01T00:00:00Z",
        "mode": "full",
        "name": "笔记本（出差用，名字比较长的一台设备）",
@@ -30154,7 +30154,7 @@
        "enabled": true,
        "id": "dev-3",
        "ipv4": "10.67.0.4",
-       "ipv6": "fd67::4",
+       "ipv6": "2001:db8:67::4",
        "key_created_at": "2026-01-01T00:00:00Z",
        "mode": "home",
        "name": "平板",
@@ -30165,6 +30165,7 @@
      ],
      "enabled": true,
      "endpoint": "vpn.home-gateway.example.net",
+     "ipv6_prefix": "2001:db8:67::/64",
      "key_id": "ra-key-1110a0999abf",
      "listen_port": 51820,
      "public_key": "9fdGcTYujAmtEBwBXC7+9bw16IOVtqr1ISxI6c6jeP/="

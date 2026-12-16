@@ -857,6 +857,11 @@ func writeGuardTable(sb *strings.Builder, lan string, tunnelIfaces []string, las
 	}
 	fmt.Fprintf(sb, "    iifname %s meta l4proto { tcp, udp } th dport { 53, 853 } drop comment \"DNS is answered locally, never forwarded\"\n", in)
 	if rp != nil {
+		// Only the pools are translated on the way out. While the pool
+		// changes, this table is loaded before WireGuard takes the new peer
+		// addresses: a device's old address must not leave as it is.
+		fmt.Fprintf(sb, "    iifname \"%s\" ip saddr != %s drop comment \"not a device address\"\n", rp.Iface, rp.V4)
+		fmt.Fprintf(sb, "    iifname \"%s\" ip6 saddr != %s drop\n", rp.Iface, rp.V6)
 		fmt.Fprintf(sb, "    iifname \"%s\" oifname \"%s\" ip daddr %s return comment \"LAN and direct replies to remote-access devices\"\n", lan, rp.Iface, rp.V4)
 		fmt.Fprintf(sb, "    iifname \"%s\" oifname \"%s\" ip6 daddr %s return\n", lan, rp.Iface, rp.V6)
 		if rp.AllowPeers {

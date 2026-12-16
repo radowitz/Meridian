@@ -38,9 +38,15 @@ var (
 		netip.MustParsePrefix("192.168.0.0/16"),
 	}
 	ulaRange = netip.MustParsePrefix("fc00::/7")
-	hostRe   = regexp.MustCompile(`^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
-	deviceRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,40}$`)
-	storeRe  = regexp.MustCompile(`^[a-z][a-z0-9-]{1,63}$`)
+	// documentationV6 is never routed on the Internet, and devices treat an
+	// address in it as a public one (model.RecommendedRemoteV6Prefix).
+	documentationV6 = netip.MustParsePrefix("2001:db8::/32")
+	// verifyProbeV6 holds the destinations meridian-verify.sh asks the
+	// kernel to route (compile: domestic6, foreign6).
+	verifyProbeV6 = netip.MustParsePrefix("2001:db8:ffff::/48")
+	hostRe        = regexp.MustCompile(`^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+	deviceRe      = regexp.MustCompile(`^[a-z][a-z0-9-]{1,40}$`)
+	storeRe       = regexp.MustCompile(`^[a-z][a-z0-9-]{1,63}$`)
 )
 
 // GatewayPorts lists every UDP/TCP port the compiler makes the gateway bind
@@ -307,15 +313,15 @@ func checkRemoteV6(t model.Topology, ra *model.RemoteAccess, add addFn) (netip.P
 		add("remote_prefix", "ipv6_prefix", "", "设备 IPv6 地址池长度必须在 /48 到 /120 之间（建议 /64）。")
 		return netip.Prefix{}, false
 	}
-	if !ulaRange.Contains(p.Addr()) {
-		add("remote_prefix", "ipv6_prefix", "", "设备 IPv6 地址池必须是 ULA（fc00::/7）；网关对它做地址改写，不占用运营商前缀。")
+	if !ulaRange.Contains(p.Addr()) && !documentationV6.Contains(p.Addr()) {
+		add("remote_prefix", "ipv6_prefix", "", "设备 IPv6 地址池只能用 2001:db8::/32（建议 %s，设备会优先使用 IPv6）或 fc00::/7 里的网段；网关会改写成家里的地址再出去，不能占用真实的公网网段。", model.RecommendedRemoteV6Prefix)
 		return netip.Prefix{}, false
 	}
 	type named struct {
 		p    netip.Prefix
 		what string
 	}
-	others := []named{{remoteTunnelV6, "隧道 ULA fd66::/48"}, {remoteTransit6, "中转前缀 fd66:0:0:ff::/64"}}
+	others := []named{{verifyProbeV6, "自检用的测试地址 2001:db8:ffff::/48"}, {remoteTunnelV6, "隧道 ULA fd66::/48"}, {remoteTransit6, "中转前缀 fd66:0:0:ff::/64"}}
 	for _, v := range []struct{ s, what string }{
 		{t.Settings.ULAPrefix, "隧道 ULA"},
 		{t.Settings.LANIPv6Prefix, "局域网 IPv6 前缀"},

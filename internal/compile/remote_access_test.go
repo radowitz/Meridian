@@ -105,6 +105,11 @@ func parseGuard(t *testing.T, guard string) []guardRule {
 		if !strings.HasPrefix(line, "iifname") {
 			continue
 		}
+		// The packets below come from a device address; the test of the
+		// source check itself is TestRemoteGuardSourceCheck.
+		if strings.HasPrefix(line, `iifname "mra" ip`) && strings.Contains(line, " saddr != ") && strings.Contains(line, " drop") {
+			continue
+		}
 		r := guardRule{text: line}
 		for _, m := range reIfSet.FindAllStringSubmatch(line, -1) {
 			var names []string
@@ -241,6 +246,20 @@ func TestRemoteGuardIngress(t *testing.T) {
 	for _, c := range cases {
 		if got := verdict(rules, c.p); got != c.want {
 			t.Errorf("%s: %+v got %s want %s", c.why, c.p, got, c.want)
+		}
+	}
+}
+
+// A packet from mra whose source is outside the pools is dropped ahead of
+// every accept: an address the gateway does not translate never leaves.
+func TestRemoteGuardSourceCheck(t *testing.T) {
+	topo, _ := raExample(t)
+	topo.RemoteAccess.AllowPeers = true
+	guard := nftBlock(t, mustCompile(t, topo).File("nodes/gw/etc/nftables.d/meridian.nft"), "meridian_guard")
+	accept := strings.Index(guard, " return")
+	for _, l := range []string{`iifname "mra" ip saddr != 10.67.0.0/24 drop`, `iifname "mra" ip6 saddr != fd67::/64 drop`} {
+		if i := strings.Index(guard, l); i < 0 || i > accept {
+			t.Errorf("%q is not ahead of the accepts:\n%s", l, guard)
 		}
 	}
 }
@@ -554,4 +573,80 @@ esac
 			t.Errorf("configured address removed: %s", keep)
 		}
 	}
+}
+
+// The recommended IPv6 pool is outside fc00::/7, where the classifier, the
+// forwarder and the checks have rules of their own. Every gateway file must
+// treat it exactly like a ULA pool: the same text but for the addresses,
+// and the forwarder's skip list, which names the pool once no fc00::/7
+// covers it.
+func TestRemoteAccessRecommendedPoolSameDataPlane(t *testing.T) {
+	ula, _ := raExample(t)
+	ula = sniffOn(ula)
+	ula.RemoteAccess.AllowPeers = true
+	doc := ula
+	doc.RemoteAccess = ula.RemoteAccess.Clone()
+	doc.RemoteAccess.IPv6Prefix = model.RecommendedRemoteV6Prefix
+	if err := remoteaccess.RenumberV6(doc.RemoteAccess, netip.MustParsePrefix("fd67::/64")); err != nil {
+		t.Fatal(err)
+	}
+	pool := strings.TrimSuffix(model.RecommendedRemoteV6Prefix, "/64")
+	a, b := mustCompile(t, ula), mustCompile(t, doc)
+	covered, skipped := 0, 0
+	for path, body := range a.Files {
+		got := b.File(path)
+		if strings.Contains(body, "fd67::") && !strings.Contains(got, pool) {
+			t.Errorf("%s: the new pool is missing", path)
+		}
+		if strings.Contains(got, "fd67::") {
+			t.Errorf("%s: the old pool is left", path)
+		}
+		covered += strings.Count(got, pool)
+		want := strings.Split(strings.ReplaceAll(body, "fd67::", pool), "\n")
+		have := strings.Split(got, "\n")
+		if len(want) != len(have) {
+			t.Errorf("%s: %d lines, want %d", path, len(have), len(want))
+			continue
+		}
+		for i := range want {
+			if want[i] == have[i] {
+				continue
+			}
+			if without := strings.Replace(have[i], pool+"/64, ", "", 1); without == want[i] && strings.Contains(have[i], "fc00::/7") {
+				skipped++
+				continue
+			}
+			t.Errorf("%s:%d:\n got %s\nwant %s", path, i+1, have[i], want[i])
+		}
+	}
+	if covered == 0 || skipped == 0 {
+		t.Fatalf("pool in %d places, %d skip lists", covered, skipped)
+	}
+}
+
+// withoutRemoteSourceCheck removes the guard's source check on mra (added
+// after the pinned outputs): exactly its two lines, in both guard copies.
+func withoutRemoteSourceCheck(t *testing.T, topo model.Topology, b *Bundle) *Bundle {
+	t.Helper()
+	rp := planRemote(topo)
+	if rp == nil {
+		return b
+	}
+	out := *b
+	out.Files = make(map[string]string, len(b.Files))
+	for p, body := range b.Files {
+		if strings.HasSuffix(p, "/meridian.nft") && strings.Contains(body, "table inet meridian_guard {") || strings.HasSuffix(p, "/meridian-guard.nft") {
+			for _, l := range []string{
+				fmt.Sprintf("    iifname \"mra\" ip saddr != %s drop comment \"not a device address\"\n", rp.V4),
+				fmt.Sprintf("    iifname \"mra\" ip6 saddr != %s drop\n", rp.V6),
+			} {
+				if strings.Count(body, l) != 1 {
+					t.Fatalf("%s: want exactly one %q", p, l)
+				}
+				body = strings.Replace(body, l, "", 1)
+			}
+		}
+		out.Files[p] = body
+	}
+	return &out
 }

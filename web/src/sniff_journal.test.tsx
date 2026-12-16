@@ -13,7 +13,7 @@
 import { App as AntApp } from "antd";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ConnectionLogsPage from "./ConnectionLogsPage";
 import { layoutChecks } from "./demo/testkit";
 import { NAMES_OFF_TEXT, NAMES_ON_TEXT, SniffSection } from "./Sniff";
@@ -35,6 +35,10 @@ const isDisabled = (el: HTMLElement) => el.getAttribute("aria-disabled") === "tr
 afterEach(() => vi.restoreAllMocks());
 
 const AT = "2026-11-14T00:00:00Z";
+// "Today" for these fixtures: past 30 days a time shows as a full date, so
+// with the real clock the width checks failed from 2026-12-14 on.
+beforeEach(() => void vi.setSystemTime(new Date("2026-11-20T00:00:00Z")));
+afterEach(() => void vi.useRealTimers());
 
 function btn(text: string) {
   return new RegExp(`^\\s*${text.split("").join("\\s*")}\\s*$`);

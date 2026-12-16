@@ -601,8 +601,9 @@ func TestRemoteAccessConflicts(t *testing.T) {
 		{"v6 in fd66", func(t *model.Topology) { t.RemoteAccess.IPv6Prefix = "fd66:0:0:5::/64" }, "remote_prefix_conflict", "ipv6_prefix"},
 		{"v6 covers fd66", func(t *model.Topology) { t.RemoteAccess.IPv6Prefix = "fd00::/48" }, "", ""},
 		{"v6 transit", func(t *model.Topology) { t.RemoteAccess.IPv6Prefix = "fd66:0:0:ff::/64" }, "remote_prefix_conflict", "ipv6_prefix"},
-		{"v6 LAN", func(t *model.Topology) { t.RemoteAccess.IPv6Prefix = "2001:db8:100::/64" }, "remote_prefix", "ipv6_prefix"},
-		{"v6 not ULA", func(t *model.Topology) { t.RemoteAccess.IPv6Prefix = "2001:db8:5::/64" }, "remote_prefix", "ipv6_prefix"},
+		{"v6 LAN", func(t *model.Topology) { t.RemoteAccess.IPv6Prefix = "2001:db8:100::/64" }, "remote_prefix_conflict", "ipv6_prefix"},
+		{"v6 self-check probe", func(t *model.Topology) { t.RemoteAccess.IPv6Prefix = "2001:db8:ffff::/64" }, "remote_prefix_conflict", "ipv6_prefix"},
+		{"v6 public", func(t *model.Topology) { t.RemoteAccess.IPv6Prefix = "240e:391:e2d:1::/64" }, "remote_prefix", "ipv6_prefix"},
 		{"v6 NAT64", func(t *model.Topology) {
 			t.Settings.NAT64.Prefix = "fd67::/96"
 		}, "remote_prefix_conflict", "ipv6_prefix"},
@@ -652,6 +653,18 @@ func TestRemoteAccessConflicts(t *testing.T) {
 		if !found {
 			t.Errorf("%s: want %s/%s, got %+v", c.name, c.code, c.field, errs)
 		}
+	}
+}
+
+// The recommended IPv6 pool is accepted although it is not a ULA.
+func TestRemoteAccessRecommendedV6Pool(t *testing.T) {
+	topo := raTopo()
+	topo.RemoteAccess.IPv6Prefix = model.RecommendedRemoteV6Prefix
+	for i, a := range []string{"2001:db8:67::2", "2001:db8:67::3"} {
+		topo.RemoteAccess.Devices[i].IPv6 = a
+	}
+	if errs := remoteErrs(topo); len(errs) != 0 {
+		t.Fatalf("%+v", errs)
 	}
 }
 

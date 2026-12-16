@@ -8,8 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/radowitz/meridian/internal/model"
 )
 
 type raResp struct {
@@ -18,6 +21,7 @@ type raResp struct {
 		Endpoint   string   `json:"endpoint"`
 		ListenPort int      `json:"listen_port"`
 		PublicKey  string   `json:"public_key"`
+		IPv6Prefix string   `json:"ipv6_prefix"`
 		DNS        []string `json:"dns"`
 	} `json:"settings"`
 	RouterForward struct {
@@ -40,6 +44,7 @@ type raDevice struct {
 	ID              string `json:"id"`
 	PublicKey       string `json:"public_key"`
 	IPv4            string `json:"ipv4"`
+	IPv6            string `json:"ipv6"`
 	Enabled         bool   `json:"enabled"`
 	PresharedKey    bool   `json:"preshared_key"`
 	ConfigAvailable bool   `json:"config_available"`
@@ -95,7 +100,7 @@ func TestRemoteAccessLifecycleAndSecrets(t *testing.T) {
 	raErr(t, s, http.MethodPut, "/api/remote-access", `{"endpoint":"home.example.net","listen_port":51999,"ipv4_prefix":"10.66.5.0/24"}`, "remote_prefix_conflict", "ipv4_prefix")
 	set := raCall(t, s, http.MethodPut, "/api/remote-access", `{"enabled":true,"endpoint":"home.example.net","listen_port":51999}`, 200)
 	if !set.ApplyRequired || set.Settings.PublicKey == "" || set.RouterForward.ExternalPort != 51999 || set.RouterForward.Protocol != "udp" ||
-		set.RouterForward.InternalAddress != "192.0.2.88" || strings.Join(set.Settings.DNS, ",") != "10.67.0.1,fd67::1" {
+		set.RouterForward.InternalAddress != "192.0.2.88" || strings.Join(set.Settings.DNS, ",") != "10.67.0.1,2001:db8:67::1" {
 		t.Fatalf("%+v", set)
 	}
 
@@ -198,7 +203,36 @@ func TestRemoteAccessLifecycleAndSecrets(t *testing.T) {
 	if d := raCall(t, s, http.MethodGet, "/api/remote-access/devices/"+phone.Device.ID, "", 200).Device; !d.ConfigOutdated {
 		t.Fatal("port change must mark the delivered config outdated")
 	}
-	// Pools cannot change under existing devices.
+	// The IPv6 pool can: every device keeps its host number, its key and
+	// its IPv4 address, and its delivered configuration is outdated.
+	for _, p := range []string{"fd67::/64", "2001:db8:67::/64"} {
+		moved := raCall(t, s, http.MethodPut, "/api/remote-access", `{"ipv6_prefix":"`+p+`"}`, 200)
+		if moved.Settings.IPv6Prefix != p || len(moved.Devices) != 2 {
+			t.Fatalf("%s: %+v", p, moved)
+		}
+		for i, d := range moved.Devices {
+			want := strings.TrimSuffix(p, "/64") + strconv.Itoa(i+2)
+			if d.IPv6 != want || d.IPv4 != "10.67.0."+strconv.Itoa(i+2) || !d.ConfigOutdated {
+				t.Fatalf("%s: device %d: %+v", p, i, d)
+			}
+		}
+	}
+	if _, err := s.Store.Update(func(t *model.Topology) (bool, error) {
+		t.Rules = append(t.Rules, model.Rule{ID: "by-device", Name: "某台设备", Manual: true, Enabled: true, MatchType: model.MatchDomain,
+			MatchValue: "device.example.com", SourceIPv6: "2001:db8:67::2", TargetAction: model.ActionReject})
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raErr(t, s, http.MethodPut, "/api/remote-access", `{"ipv6_prefix":"fd67::/64"}`, "invalid_field", "ipv6_prefix")
+	if _, err := s.Store.Update(func(t *model.Topology) (bool, error) {
+		t.Rules = t.Rules[:len(t.Rules)-1]
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raErr(t, s, http.MethodPut, "/api/remote-access", `{"ipv6_prefix":"240e:1:2:3::/64"}`, "remote_prefix", "ipv6_prefix")
+	// The IPv4 pool cannot change under existing devices.
 	raErr(t, s, http.MethodPut, "/api/remote-access", `{"ipv4_prefix":"10.68.0.0/24"}`, "in_use", "ipv4_prefix")
 
 	// A failed install is compensated and its error carries no secret.

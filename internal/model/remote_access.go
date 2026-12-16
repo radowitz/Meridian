@@ -18,10 +18,21 @@ const RemoteAccessIface = "mra"
 
 // Defaults of the remote-access settings.
 const (
-	DefaultRemoteV4Prefix  = "10.67.0.0/24"
-	DefaultRemoteV6Prefix  = "fd67::/64"
-	DefaultRemoteMTU       = 1380
-	DefaultRemoteKeepalive = 25
+	DefaultRemoteV4Prefix = "10.67.0.0/24"
+	// DefaultRemoteV6Prefix is what an empty IPv6Prefix means. Entrances
+	// set up before RecommendedRemoteV6Prefix existed are stored that way,
+	// and their devices carry its addresses, so it stays.
+	DefaultRemoteV6Prefix = "fd67::/64"
+	// RecommendedRemoteV6Prefix is what a new entrance gets. A device whose
+	// only IPv6 address is a ULA prefers IPv4 for every dual-stack site
+	// (RFC 6724: the ULA label differs from a public destination's), so it
+	// hardly ever uses the home line's IPv6. An address outside fc00::/7
+	// is preferred like a public one. The documentation range is never
+	// routed on the Internet, and the gateway translates it on every way
+	// out, as it does a ULA pool.
+	RecommendedRemoteV6Prefix = "2001:db8:67::/64"
+	DefaultRemoteMTU          = 1380
+	DefaultRemoteKeepalive    = 25
 	// MaxRemoteDevices bounds the device list.
 	MaxRemoteDevices = 64
 )

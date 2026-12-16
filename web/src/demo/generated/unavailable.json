@@ -8770,7 +8770,7 @@
      "allow_peers": false,
      "defaults": {
       "ipv4_prefix": "10.67.0.0/24",
-      "ipv6_prefix": "fd67::/64",
+      "ipv6_prefix": "2001:db8:67::/64",
       "keepalive": 25,
       "mode": "full",
       "mtu": 1380
@@ -8778,15 +8778,15 @@
      "device_count": 0,
      "dns": [
       "10.67.0.1",
-      "fd67::1"
+      "2001:db8:67::1"
      ],
      "enabled": false,
      "endpoint": "",
      "gateway_ipv4": "10.67.0.1",
-     "gateway_ipv6": "fd67::1",
+     "gateway_ipv6": "2001:db8:67::1",
      "interface": "mra",
      "ipv4_prefix": "10.67.0.0/24",
-     "ipv6_prefix": "fd67::/64",
+     "ipv6_prefix": "2001:db8:67::/64",
      "keepalive": 25,
      "listen_port": 0,
      "max_devices": 64,

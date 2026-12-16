@@ -27,7 +27,6 @@
 116feef6142e7228f30372613bf7c10b02024f823d3309613a88266646e3b017 nodes/v6-exit/etc/systemd/system/meridian-smartdns.service
 116feef6142e7228f30372613bf7c10b02024f823d3309613a88266646e3b017 nodes/v6-v4out/etc/systemd/system/meridian-smartdns.service
 11d2ea8ce6053008c0acce72e0ee2e4137643911a5568927aa8877efa449c39e nodes/gw/etc/meridian/wss/client-gw-hub-wss.trust.pem
-136b1d33e7175996da1d33291e43f6e61c2c6a4acfadca8b58dc0a1ad3593058 nodes/gw/etc/nftables.d/meridian-guard.nft
 1619d435cba3ac2c49c191b1b7d33b775ae5149009f2a3f6ec4fdb9604e268e1 nodes/tw/usr/local/sbin/meridian-routes.sh
 1a027c422350d9363368dc312545289bd9ea46e0d5ef30770b95a6909f1a93a4 nodes/gw/etc/meridian/forwarding.conf
 1a2309681e083827986ae5fcfed137a72f667f135590a6ac4811fec9a9289174 nodes/access/usr/local/sbin/meridian-fwcompat.sh
@@ -70,6 +69,7 @@
 4467943de092cb6627fcb08a33afa6c17c0d6bd67eac64c9e88eb990c33d4ede nodes/hk-ix/usr/local/sbin/meridian-routes.sh
 4470e0432e4628b5826e04608b6af5e3f3395e0de8861fd7f1f5036e7bc8e160 nodes/hk-hub/etc/iproute2/rt_tables.d/meridian.conf
 456846ab57e15dfa85d178b2bc2c8e76a9a2ef2634f75ec2b6a1ac3ceea5f265 nodes/gw/etc/meridian/wss/client-gw-access.trust.pem
+467259bc37be4fe0203fcb2483ab10db5339b8b067fb02bf0667d842be21a3f7 nodes/gw/etc/nftables.d/meridian-guard.nft
 46992190bc4aba0a3914c9661913dec6e21a452c1b2a9ce28f7f98c198fb7887 nodes/us-2/etc/nftables.d/meridian.nft
 4767ec6cf2ee441afe4d82b88c3869c9e1466c4c849fde85f6c1a576c7277115 nodes/gw/usr/local/sbin/meridian-up.sh
 48094d8ac9bccdc30067921d9103397ed9c737a0593c1694664fc803286ca1a3 nodes/access/etc/systemd/system/meridian-node.service
@@ -136,6 +136,7 @@
 71d6a9a7706209d25786c24c82c2a39f0659368709f20a2d319a6d831bb728f8 nodes/v6-exit/etc/systemd/system/meridian-unlock.service
 71d6a9a7706209d25786c24c82c2a39f0659368709f20a2d319a6d831bb728f8 nodes/v6-v4out/etc/systemd/system/meridian-unlock.service
 71fa5e173cb650b140863e46c93fdd67e890daaef0e60b0e9039f759395660ea nodes/hk-hub/etc/wireguard/m14.conf
+76257d8193e2718537438a2e751609010644a341f6dde20192371a697a5d1740 nodes/gw/etc/nftables.d/meridian.nft
 7782e87aca130a0bdfb0baa4bc68af5cca27d5c1b09695806e2e46a714d157d5 nodes/ds-relay/usr/local/sbin/meridian-routes.sh
 786a185d348929ffb9b1795b7372c9d8ca3cc902502f5362a8a02190a3e933d3 nodes/hk-hub/etc/wireguard/m11.conf
 7911ed178053cee688da4e9a2188f1c68c5598183633c66a8a3197ead12a04c4 nodes/us/etc/smartdns/smartdns.conf
@@ -155,7 +156,6 @@
 9187230c0bb8a6790c646a3126a17d674d278e697097c9991e9a170cdb076f32 nodes/hk-hub/etc/wireguard/m03.conf
 921292d42f2bf105ee124318ac81dbe050476e829cde51c370db741a8c98c986 nodes/ds-relay/usr/local/sbin/meridian-up.sh
 938bcd77ab8f2bf8128c040bfe5b95aae06a1b49d8dfdd5fb14fe8f093d7a1f8 nodes/hk-2/usr/local/sbin/meridian-fwcompat.sh
-96ac349dedc7907cc4b48bbee57df739b64ee84acfeb530b0d82734307ee684b nodes/gw/etc/nftables.d/meridian.nft
 96cc09862fb8ffb40e568d16a718e2684c309e4e6791df07dc13640f4e2ccf89 nodes/access/etc/meridian/wss/client-access-hub-wss.trust.pem
 96df68283c66adfd9333b641005aef12bd0611dab3e051f06a55c8224779c98f nodes/access/etc/meridian/forwarding.conf
 96df68283c66adfd9333b641005aef12bd0611dab3e051f06a55c8224779c98f nodes/ds-relay/etc/meridian/forwarding.conf

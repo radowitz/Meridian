@@ -338,7 +338,9 @@ function SettingsSection({ view, onSaved }: { view: RemoteAccessView; onSaved: (
     if (v.endpoint.trim() !== s.endpoint) body.endpoint = v.endpoint.trim();
     if ((v.listen_port ?? 0) !== s.listen_port) body.listen_port = v.listen_port ?? 0;
     if (v.ipv4_prefix.trim() !== s.ipv4_prefix) body.ipv4_prefix = v.ipv4_prefix.trim();
-    if (v.ipv6_prefix.trim() !== s.ipv6_prefix) body.ipv6_prefix = v.ipv6_prefix.trim();
+    // Cleared means the recommended pool, never a silent return to the old one.
+    const v6 = v.ipv6_prefix.trim() || s.defaults.ipv6_prefix;
+    if (v6 !== s.ipv6_prefix) body.ipv6_prefix = v6;
     if (v.mtu !== s.mtu) body.mtu = v.mtu;
     if (v.keepalive !== s.keepalive) body.keepalive = v.keepalive;
     if (Object.keys(body).length === 0) {
@@ -346,11 +348,24 @@ function SettingsSection({ view, onSaved }: { view: RemoteAccessView; onSaved: (
       setDirty(false);
       return;
     }
-    const r = await act.run(() => api.putRemoteAccess(body), "save", onError);
-    if (r) {
-      setDirty(false);
-      onSaved(r, "远程接入设置已保存");
+    const put = async () => {
+      const r = await act.run(() => api.putRemoteAccess(body), "save", onError);
+      if (r) {
+        setDirty(false);
+        onSaved(r, "远程接入设置已保存");
+      }
+    };
+    if (body.ipv6_prefix && view.devices.length > 0) {
+      confirm({
+        title: "更换设备的 IPv6 地址池？",
+        consequence: `${view.devices.length} 台设备的 IPv6 地址都会换到新地址池。安装到网关后，设备照常能连、IPv4 不受影响，但要更新设备上的配置才能用 IPv6：重新生成后扫码，或在设备的 WireGuard 里把地址和 DNS 里的 IPv6 改成新的。`,
+        okText: "更换",
+        danger: false,
+        onOk: put,
+      });
+      return;
     }
+    await put();
   };
   // Turning it off cuts every device's access: ask first when devices exist.
   const toggle = (enabled: boolean) =>
@@ -411,8 +426,8 @@ function SettingsSection({ view, onSaved }: { view: RemoteAccessView; onSaved: (
           <Form.Item name="ipv4_prefix" label="设备 IPv4 地址池" extra={<Note>{`默认 ${s.defaults.ipv4_prefix}；有设备时不能修改。`}</Note>}>
             <Input className="mono" disabled={view.devices.length > 0} />
           </Form.Item>
-          <Form.Item name="ipv6_prefix" label="设备 IPv6 地址池" extra={<Note>{`默认 ${s.defaults.ipv6_prefix}；有设备时不能修改。`}</Note>}>
-            <Input className="mono" disabled={view.devices.length > 0} />
+          <Form.Item name="ipv6_prefix" label="设备 IPv6 地址池" extra={<Note>{`建议 ${s.defaults.ipv6_prefix}：设备访问国内网站时会优先走家里的 IPv6。fd 开头的地址池也能用，但手机和电脑会把它当内部地址，优先走 IPv4。`}</Note>}>
+            <Input className="mono" />
           </Form.Item>
           <Form.Item name="mtu" label="MTU" extra={<Note>{`默认 ${s.defaults.mtu}。`}</Note>}>
             <InputNumber min={1280} max={1500} style={{ width: "100%" }} />
@@ -435,7 +450,7 @@ function SettingsSection({ view, onSaved }: { view: RemoteAccessView; onSaved: (
             保存设置
           </Button>
           {outdated > 0 ? <Typography.Text type="warning">改动会让已经下发的配置过期（{outdated} 台已过期），需要给这些设备重新生成配置。</Typography.Text> : (
-            <Note inline>改 Endpoint、端口、MTU 或 Keepalive 后，已经下发的设备配置会过期，需要重新生成。</Note>
+            <Note inline>改 Endpoint、端口、IPv6 地址池、MTU 或 Keepalive 后，已经下发的设备配置会过期，需要重新生成。</Note>
           )}
         </Space>
       </Form>

@@ -209,6 +209,7 @@ func TestGatewayDeny(t *testing.T) {
 	s := newTest(t)
 	tp, _ := s.topology()
 	tp.Settings.GatewayLANIP = "192.0.2.1/24"
+	tp.RemoteAccess = &model.RemoteAccess{IPv6Prefix: model.RecommendedRemoteV6Prefix}
 	deny := gatewayDeny(tp)
 	in := func(a string) bool {
 		ad := netip.MustParseAddr(a)
@@ -219,7 +220,7 @@ func TestGatewayDeny(t *testing.T) {
 		}
 		return false
 	}
-	for _, a := range []string{"192.0.2.1", "10.66.1.1", "10.66.200.10", "10.67.0.5", "fd67::5"} {
+	for _, a := range []string{"192.0.2.1", "10.66.1.1", "10.66.200.10", "10.67.0.5", "fd67::5", "2001:db8:67::5"} {
 		if !in(a) {
 			t.Errorf("%s not refused", a)
 		}

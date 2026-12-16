@@ -259,7 +259,7 @@
       },
       {
        "action": "create",
-       "detail": "10.67.0.1/24, fd67::1/64",
+       "detail": "10.67.0.1/24, 2001:db8:67::1/64",
        "kind": "interface",
        "resource": "mra"
       },
@@ -357,13 +357,13 @@
        "action": "add",
        "detail": "main 表",
        "kind": "route",
-       "resource": "fd67::/64 dev mra"
+       "resource": "2001:db8:67::/64 dev mra"
       },
       {
        "action": "add",
        "detail": "main 表",
        "kind": "route",
-       "resource": "blackhole fd67::/64"
+       "resource": "blackhole 2001:db8:67::/64"
       },
       {
        "action": "add",
@@ -1160,7 +1160,7 @@
        {
         "addresses": [
          "10.67.0.1/24",
-         "fd67::1/64"
+         "2001:db8:67::1/64"
         ],
         "listen_port": 51820,
         "mtu": 1380,
@@ -1409,12 +1409,12 @@
        },
        {
         "dev": "mra",
-        "dst": "fd67::/64",
+        "dst": "2001:db8:67::/64",
         "family": 6
        },
        {
         "blackhole": true,
-        "dst": "fd67::/64",
+        "dst": "2001:db8:67::/64",
         "family": 6,
         "metric": 32767
        },
@@ -1433,13 +1433,13 @@
        },
        {
         "dev": "mra",
-        "dst": "fd67::/64",
+        "dst": "2001:db8:67::/64",
         "family": 6,
         "table": 100
        },
        {
         "blackhole": true,
-        "dst": "fd67::/64",
+        "dst": "2001:db8:67::/64",
         "family": 6,
         "metric": 32767,
         "table": 100

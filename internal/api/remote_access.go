@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -203,6 +204,21 @@ func remoteOf(t model.Topology) model.RemoteAccess {
 	return *t.RemoteAccess
 }
 
+// sourcePrefix parses a rule's source restriction (an address or a prefix).
+func sourcePrefix(s string) (netip.Prefix, bool) {
+	if a, err := netip.ParseAddr(s); err == nil {
+		return netip.PrefixFrom(a, a.BitLen()), true
+	}
+	p, err := netip.ParsePrefix(s)
+	return p.Masked(), err == nil
+}
+
+// unconfiguredRemote: the entrance was never set up (its key is made by the
+// first save) and no pool was chosen, so it gets the recommended IPv6 pool.
+func unconfiguredRemote(ra model.RemoteAccess) bool {
+	return ra.KeyID == "" && ra.IPv6Prefix == "" && len(ra.Devices) == 0
+}
+
 func viewRemoteSettings(t model.Topology) remoteSettingsView {
 	ra := remoteOf(t)
 	v := remoteSettingsView{
@@ -215,6 +231,10 @@ func viewRemoteSettings(t model.Topology) remoteSettingsView {
 			model.RemoteModeHome: remoteaccess.ModeExplanation(model.RemoteModeHome),
 		},
 	}
+	if unconfiguredRemote(ra) {
+		v.IPv6Prefix = model.RecommendedRemoteV6Prefix
+		ra.IPv6Prefix = v.IPv6Prefix
+	}
 	if a, _, ok := ra.GatewayV4(); ok {
 		v.GatewayIPv4 = a.String()
 	}
@@ -225,7 +245,7 @@ func viewRemoteSettings(t model.Topology) remoteSettingsView {
 	if v.GatewayIPv4 != "" && v.GatewayIPv6 != "" {
 		v.DNS = []string{v.GatewayIPv4, v.GatewayIPv6}
 	}
-	v.Defaults.IPv4Prefix, v.Defaults.IPv6Prefix = model.DefaultRemoteV4Prefix, model.DefaultRemoteV6Prefix
+	v.Defaults.IPv4Prefix, v.Defaults.IPv6Prefix = model.DefaultRemoteV4Prefix, model.RecommendedRemoteV6Prefix
 	v.Defaults.MTU, v.Defaults.Keepalive, v.Defaults.Mode = model.DefaultRemoteMTU, model.DefaultRemoteKeepalive, model.RemoteModeFull
 	return v
 }
@@ -399,6 +419,10 @@ func (s *Server) putRemoteAccess(w http.ResponseWriter, r *http.Request) {
 		if in.AllowPeers != nil {
 			ra.AllowPeers = *in.AllowPeers
 		}
+		if in.IPv6Prefix == nil && unconfiguredRemote(*ra) {
+			ra.IPv6Prefix = model.RecommendedRemoteV6Prefix
+		}
+		_, oldV6, _ := ra.GatewayV6()
 		for _, p := range []struct {
 			in   *string
 			cur  *string
@@ -412,7 +436,9 @@ func (s *Server) putRemoteAccess(w http.ResponseWriter, r *http.Request) {
 			if v == p.def {
 				v = ""
 			}
-			if v != *p.cur && len(ra.Devices) > 0 {
+			// The IPv6 pool can change under the devices (RenumberV6 below);
+			// another IPv4 address would cut every one of them off.
+			if v != *p.cur && len(ra.Devices) > 0 && p.cur == &ra.IPv4Prefix {
 				var refs []credentials.Ref
 				for _, d := range ra.Devices {
 					refs = append(refs, credentials.Ref{Kind: "remote_device", ID: d.ID, Name: d.Name})
@@ -421,6 +447,19 @@ func (s *Server) putRemoteAccess(w http.ResponseWriter, r *http.Request) {
 					Msg: "地址池里还有设备；设备地址写在它们的配置里，先删除设备再改地址池"}
 			}
 			*p.cur = v
+		}
+		// A pool that does not parse is left to validation.
+		if _, p, ok := ra.GatewayV6(); ok && p != oldV6 && oldV6.IsValid() {
+			// A rule for one device by its IPv6 address would silently stop
+			// matching it.
+			for _, r := range t.Rules {
+				if src, ok := sourcePrefix(r.SourceIPv6); ok && src.Overlaps(oldV6) && len(ra.Devices) > 0 {
+					return invalid("ipv6_prefix", "规则「%s」按设备现在的 IPv6 地址（%s）限定来源，换地址池后会失效：先改成按设备的 IPv4 地址，或删除这条规则", r.Name, r.SourceIPv6)
+				}
+			}
+			if err := remoteaccess.RenumberV6(ra, oldV6); err != nil {
+				return invalid("ipv6_prefix", "现有设备的地址放不进这个 IPv6 地址池，请用 /64")
+			}
 		}
 		if in.Enabled != nil {
 			ra.Enabled = *in.Enabled

@@ -2,6 +2,7 @@ package remoteaccess
 
 import (
 	"encoding/base64"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -120,5 +121,32 @@ func TestClientConfig(t *testing.T) {
 	topo.RemoteAccess.ListenPort = 51998
 	if Fingerprint(topo, d) == before {
 		t.Fatal("port change not reflected")
+	}
+}
+
+// Devices keep their host number through pools of any length, and back.
+func TestRenumberV6(t *testing.T) {
+	ra := model.RemoteAccess{IPv6Prefix: "fd67::/64", Devices: []model.RemoteDevice{{ID: "a", IPv6: "fd67::2"}, {ID: "b", IPv6: "fd67::40"}}}
+	for _, p := range []string{"2001:db8:67::/64", "2001:db8:67:0:1::/80", "2001:db8:67:0:2::/80", "2001:db8:68::/48", "2001:db8:67::100/120", "fd67::/64"} {
+		_, old, _ := ra.GatewayV6()
+		ra.IPv6Prefix = p
+		if err := RenumberV6(&ra, old); err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		_, pool, _ := ra.GatewayV6()
+		for i, h := range []uint64{0x2, 0x40} {
+			a := netip.MustParseAddr(ra.Devices[i].IPv6)
+			if a != addHost6(pool, h) || !pool.Contains(a) || hostNum6(pool, a) != h {
+				t.Errorf("%s: device %d is %s", p, i, a)
+			}
+		}
+		if a4, a6, err := AllocateAddresses(model.RemoteAccess{IPv4Prefix: "10.67.0.0/24", IPv6Prefix: p, Devices: ra.Devices}); err != nil || a4.String() != "10.67.0.3" || hostNum6(pool, a6) != 3 {
+			t.Errorf("%s: next device %s %s %v", p, a4, a6, err)
+		}
+	}
+	// A number the new pool has no room for is an error, not another address.
+	ra = model.RemoteAccess{IPv6Prefix: "2001:db8:67::/120", Devices: []model.RemoteDevice{{ID: "a", IPv6: "fd67::1:2"}}}
+	if err := RenumberV6(&ra, netip.MustParsePrefix("fd67::/64")); err == nil {
+		t.Errorf("accepted: %s", ra.Devices[0].IPv6)
 	}
 }

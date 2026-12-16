@@ -189,6 +189,11 @@ func gatewayDeny(t model.Topology) []netip.Prefix {
 			out = append(out, v4, ula, c4, cula)
 		}
 	}
+	// The whole documentation range and the old default pool, not only the
+	// saved pool: until the next install the gateway still has the pool it
+	// was installed with.
+	nets("2001:db8::/32")
+	nets(model.DefaultRemoteV6Prefix)
 	v4, v6 := model.DefaultRemoteV4Prefix, model.DefaultRemoteV6Prefix
 	if ra := t.RemoteAccess; ra != nil {
 		if ra.IPv4Prefix != "" {

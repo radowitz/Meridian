@@ -84,7 +84,7 @@ func AllocateAddresses(ra model.RemoteAccess) (netip.Addr, netip.Addr, error) {
 			used[hostNum4(p4, a)] = true
 		}
 		if a, err := netip.ParseAddr(d.IPv6); err == nil && p6.Contains(a) {
-			used[hostNum6(a)] = true
+			used[hostNum6(p6, a)] = true
 		}
 	}
 	max4 := uint64(1)<<(32-p4.Bits()) - 2 // last usable host number
@@ -101,16 +101,44 @@ func AllocateAddresses(ra model.RemoteAccess) (netip.Addr, netip.Addr, error) {
 	return netip.Addr{}, netip.Addr{}, ErrPoolFull
 }
 
+// RenumberV6 gives every device the host number it had in the IPv6 pool old
+// in the one ra now has. Keys and IPv4 addresses stay, so a device whose configuration
+// still has its old IPv6 address keeps its tunnel and its IPv4.
+func RenumberV6(ra *model.RemoteAccess, old netip.Prefix) error {
+	gw, p, ok := ra.GatewayV6()
+	if !ok {
+		return errors.New("设备 IPv6 地址池无法解析")
+	}
+	for i, d := range ra.Devices {
+		cur, err := netip.ParseAddr(d.IPv6)
+		if err != nil {
+			return fmt.Errorf("设备 %s 的 IPv6 地址无法解析", d.ID)
+		}
+		h := hostNum6(old, cur)
+		a := addHost6(p, h)
+		if !p.Contains(a) || hostNum6(p, a) != h || a == gw || a == p.Addr() {
+			return ErrPoolFull
+		}
+		ra.Devices[i].IPv6 = a.String()
+	}
+	return nil
+}
+
 func hostNum4(p netip.Prefix, a netip.Addr) uint64 {
 	x, y := a.As4(), p.Masked().Addr().As4()
 	return uint64(be32(x) - be32(y))
 }
 
-func hostNum6(a netip.Addr) uint64 {
+// hostNum6 is a's number in pool p: its bits after the prefix, the low 64
+// of them at most.
+func hostNum6(p netip.Prefix, a netip.Addr) uint64 {
 	b := a.As16()
 	var v uint64
 	for _, c := range b[8:] {
 		v = v<<8 | uint64(c)
+	}
+	if p.Bits() > 64 {
+		v &= uint64(1)<<(128-p.Bits()) - 1
 	}
 	return v
 }
