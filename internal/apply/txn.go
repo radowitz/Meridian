@@ -19,6 +19,7 @@ import (
 
 	"github.com/radowitz/meridian/internal/compile"
 	"github.com/radowitz/meridian/internal/hostexec"
+	"github.com/radowitz/meridian/internal/lists"
 )
 
 // Runtime is the host execution boundary. In production it is a
@@ -918,12 +919,7 @@ func (t *txn) converge(from, to Manifest, toFiles map[string]string, tag string)
 		return t.call(hostexec.ActionWithdraw, tag+"-guard", hostexec.Resources{})
 	}
 	r := to.resources()
-	// Restart the resolver only when its config is new or changed.
-	if to.DNS {
-		h, _ := to.fileHash("etc/smartdns/smartdns.conf")
-		old, ok := from.fileHash("etc/smartdns/smartdns.conf")
-		r.DNS = !ok || old != h
-	}
+	r.DNS = resolverRestart(from, to)
 	// The name-sniffing forwarder keeps its connections across an install
 	// that changed only its rule pair: with the same unit files and account
 	// script it is reloaded (SIGHUP after meridian-up.sh loaded the new
@@ -942,6 +938,32 @@ func (t *txn) converge(from, to Manifest, toFiles map[string]string, tag string)
 		return t.checkSniff(res, to, tag)
 	}
 	return nil
+}
+
+// resolverFiles are what SmartDNS reads only at start: its config, and the
+// rule manifest the host derives its domain-sets from. A rule whose name or
+// match type changed can leave the config as it was and change only the
+// manifest; without a restart the resolver keeps answering, and filling the
+// rules' address sets, by the old list.
+var resolverFiles = []string{
+	compile.RuleDNSFile,
+	strings.TrimPrefix(lists.ManifestPath, "/"),
+}
+
+// resolverRestart: to runs the resolver and one of resolverFiles is new,
+// gone or changed.
+func resolverRestart(from, to Manifest) bool {
+	if !to.DNS {
+		return false
+	}
+	for _, p := range resolverFiles {
+		h, ok := to.fileHash(p)
+		old, was := from.fileHash(p)
+		if ok != was || old != h {
+			return true
+		}
+	}
+	return false
 }
 
 // sniffFiles are the files whose change restarts the forwarder; the rule
