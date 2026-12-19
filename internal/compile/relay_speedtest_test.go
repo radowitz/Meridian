@@ -24,7 +24,7 @@ func TestSpeedEndpointOnSharingRelaysOnly(t *testing.T) {
 		t.Errorf("socket binds a wildcard:\n%s", sock)
 	}
 	svc := b.File("nodes/access/etc/systemd/system/" + SpeedServiceUnit)
-	if !strings.Contains(svc, "ExecStart=/usr/bin/head -c 20971520 /dev/zero\n") || !strings.Contains(svc, "DynamicUser=yes") || !strings.Contains(svc, "RuntimeMaxSec=") {
+	if !strings.Contains(svc, "ExecStart=/usr/bin/head -c 20971520 /dev/zero\n") || !strings.Contains(svc, "DynamicUser=yes") || !strings.Contains(svc, "RuntimeMaxSec=") || !strings.Contains(svc, "CollectMode=inactive-or-failed\n") {
 		t.Errorf("service:\n%s", svc)
 	}
 	// Only the fixed size, no input: no %i / $ / arguments from the connection.

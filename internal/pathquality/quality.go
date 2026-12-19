@@ -291,6 +291,9 @@ type RelayState struct {
 	OuterNextTry int64  `json:"outer_next_try,omitempty"`
 	OuterProbing bool   `json:"outer_probing,omitempty"`
 	OuterLastTry int64  `json:"outer_last_try,omitempty"`
+	// OuterRetried: this try of IPv4 was undone before it was measured and
+	// has been applied once more (outerStep).
+	OuterRetried bool `json:"outer_retried,omitempty"`
 }
 
 // StateVersion is the controller state's format. Version 1 states (RTT and

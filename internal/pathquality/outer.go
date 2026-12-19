@@ -17,6 +17,9 @@ package pathquality
 //     (outerBackoffs). IPv6 not answering two passes also tries IPv4 once
 //     the backoff has passed.
 //   - IPv4 failing again soon after it came back counts as a failed try.
+//   - The kernel back on IPv6 under an IPv4 choice is IPv4 not answering:
+//     the relay still sends to our IPv6 address, and WireGuard follows it.
+//     A try undone while IPv6 is silent too is applied once more.
 const (
 	outerFailsNeed = 2
 	outerWSSNeed   = 6
@@ -80,7 +83,7 @@ func outerStep(r RelayConfig, rs *RelayState, sample PathSample, ok bool, now in
 		rs.Outer, rs.OuterReason, rs.OuterFails = family, reason, 0
 	}
 	try := func(reason string) {
-		rs.OuterProbing, rs.OuterLastTry = true, now
+		rs.OuterProbing, rs.OuterRetried, rs.OuterLastTry = true, false, now
 		set("v4", reason)
 	}
 	if rs.OuterBackoff == 0 {
@@ -99,7 +102,20 @@ func outerStep(r RelayConfig, rs *RelayState, sample PathSample, ok bool, now in
 	} else {
 		rs.OuterWSSOKs = 0
 	}
-	if ok && sample.Outer != "" && sample.Outer != rs.Outer {
+	// On IPv6 under an IPv4 choice: WireGuard followed the relay's IPv6
+	// packets (it still sends to our IPv6 address), or the shell put the
+	// IPv6 endpoint back (a failed set or switch; an install keeping a leg
+	// that was on IPv6). IPv4 did not hold this pass: counted as IPv4 not
+	// answering (a failed try, or one more IPv4 failure) — re-applying it
+	// every pass would only fight the roaming. One exception: a try undone
+	// while IPv6 is silent too was never measured on IPv4; it is applied
+	// once more and this pass does not count.
+	roamed := ok && rs.Outer == "v4" && sample.Outer == "v6"
+	if roamed && rs.OuterProbing && !rs.OuterRetried && !answered(udp) {
+		rs.OuterRetried = true
+		return true
+	}
+	if ok && !roamed && sample.Outer != "" && sample.Outer != rs.Outer {
 		// The kernel was reset under us (an install re-applied the file's
 		// IPv4 endpoint): this pass measured the other family. Re-apply
 		// ours; the measurement says nothing about it — once: a leg that
@@ -108,10 +124,10 @@ func outerStep(r RelayConfig, rs *RelayState, sample PathSample, ok bool, now in
 		rs.OuterReason = OuterKernelDrift
 		return !again
 	}
-	up := answered(udp)
+	up := answered(udp) && !roamed
 	switch {
 	case rs.OuterProbing:
-		rs.OuterProbing = false
+		rs.OuterProbing, rs.OuterRetried = false, false
 		if up {
 			set("v4", OuterV4Recovered)
 			return false

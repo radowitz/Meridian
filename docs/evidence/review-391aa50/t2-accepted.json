@@ -98,5 +98,20 @@
     "from_sha256": "fcb95c2cb0585a88c65aec2fb957940aa572e4d59138e56f65a5bfe7dd8358b3",
     "to_sha256": "d6ffccb04598769d18ad3b86e76591b86009842a3f8e2f39038144f5202f5de6",
     "reason": "networkd incident (2026-11): meridian-up.sh writes /etc/systemd/networkd.conf.d/90-meridian.conf (ManageForeignRoutingPolicyRules=no, ManageForeignRoutes=no) where systemd-networkd exists, so a networkd restart (unattended systemd upgrade) no longer deletes Meridian's ip rules; the failover loop re-runs meridian-routes.sh when its first policy rule priority is missing on two checks in a row"
+  },
+  "nodes/access/etc/systemd/system/meridian-speedtest@.service": {
+    "from_sha256": "76cb21faa5209772aabae78e4bdb784f9447d91318786cfb7f1e04fd30ac8b71",
+    "to_sha256": "09be7c98c63fc57d1371f9bf91b7d609e668a990ed8873f011f8780f6a16f416",
+    "reason": "speed-test instances (2026-12): a throttled test closes the connection early, head exits 1 on the broken pipe and each failed per-connection instance stayed listed in systemctl --failed on the relays (14 on one relay); the service template adds CollectMode=inactive-or-failed so finished instances are unloaded either way. Only this file changes."
+  },
+  "nodes/bk1/etc/systemd/system/meridian-speedtest@.service": {
+    "from_sha256": "76cb21faa5209772aabae78e4bdb784f9447d91318786cfb7f1e04fd30ac8b71",
+    "to_sha256": "09be7c98c63fc57d1371f9bf91b7d609e668a990ed8873f011f8780f6a16f416",
+    "reason": "speed-test instances (2026-12): a throttled test closes the connection early, head exits 1 on the broken pipe and each failed per-connection instance stayed listed in systemctl --failed on the relays (14 on one relay); the service template adds CollectMode=inactive-or-failed so finished instances are unloaded either way. Only this file changes."
+  },
+  "nodes/bk2/etc/systemd/system/meridian-speedtest@.service": {
+    "from_sha256": "76cb21faa5209772aabae78e4bdb784f9447d91318786cfb7f1e04fd30ac8b71",
+    "to_sha256": "09be7c98c63fc57d1371f9bf91b7d609e668a990ed8873f011f8780f6a16f416",
+    "reason": "speed-test instances (2026-12): a throttled test closes the connection early, head exits 1 on the broken pipe and each failed per-connection instance stayed listed in systemctl --failed on the relays (14 on one relay); the service template adds CollectMode=inactive-or-failed so finished instances are unloaded either way. Only this file changes."
   }
 }

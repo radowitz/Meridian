@@ -89,6 +89,10 @@ func renderSpeedSocket(legs []speedLeg) string {
 func renderSpeedService(bytes int64) string {
 	return fmt.Sprintf(`[Unit]
 Description=Meridian relay speed test: a fixed %d MiB download, no input
+# One instance per connection. A client that stops reading (a throttled
+# test ends early) fails it with a broken pipe: unloaded either way, failed
+# instances do not pile up.
+CollectMode=inactive-or-failed
 
 [Service]
 Type=simple

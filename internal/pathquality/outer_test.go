@@ -12,6 +12,13 @@ type outerSim struct {
 	gsim
 	v4, v6 bool
 	kernel string
+	// roam: WireGuard follows the relay's source address. Set to IPv4 that
+	// does not reach the relay, the kernel is back on IPv6 by the next
+	// measurement (the relay still sends there).
+	roam bool
+	// roamOnce: the next set to IPv4 is undone once by a packet from the
+	// relay's IPv6 that was already on its way.
+	roamOnce bool
 }
 
 func newOuterSim(t *testing.T) *outerSim {
@@ -45,6 +52,12 @@ func (o *outerSim) pass() {
 	}
 	if f := s.d.Relays[0].Outer; f != "" {
 		o.kernel = f
+	}
+	if o.roam && o.kernel == "v4" && !o.v4 && o.v6 {
+		o.kernel = "v6"
+	}
+	if o.roamOnce && o.kernel == "v4" {
+		o.kernel, o.roamOnce = "v6", false
 	}
 }
 
@@ -165,6 +178,110 @@ func TestOuterKernelDrift(t *testing.T) {
 	o.passes(3)
 	if o.kernel != "v6" || o.access().Status != StatusActive {
 		t.Fatalf("after the drift: %+v", o.access())
+	}
+}
+
+// IPv4 blocked both ways, IPv6 fine, the relay still sending to our IPv6:
+// each set to IPv4 is undone by roaming before the next pass. A blind try
+// fails in one pass and IPv4 is not set again until the next try — not
+// re-applied every pass (the gateway did that every 8 s for hours) — and
+// the relay keeps carrying on IPv6.
+func TestOuterRoamedBackIsAFailedTry(t *testing.T) {
+	o := newOuterSim(t)
+	o.roam = true
+	o.passes(6)
+	o.v4 = false
+	o.passes(4)
+	if o.kernel != "v6" {
+		t.Fatalf("not on IPv6: %+v", o.access())
+	}
+	sets := 0
+	day := 24 * 3600 / PassInterval
+	for i := 0; i < day; i++ {
+		o.pass()
+		if o.d.Relays[0].Outer == "v4" {
+			sets++
+		}
+		if r := o.access(); r.Status != StatusActive || o.st.Upstream != UpstreamMain {
+			t.Fatalf("pass %d: the relay stopped carrying: %+v %s", i, r, o.st.Upstream)
+		}
+	}
+	if sets == 0 || sets > 24*3600/outerBlindSec+1 {
+		t.Fatalf("IPv4 set %d times in a day (one blind try per %d s expected)", sets, outerBlindSec)
+	}
+	if r := o.access(); r.Outer != "v6" || r.OuterProbing || r.OuterReason != OuterV4ProbeFailed {
+		t.Fatalf("after the tries: %+v", r)
+	}
+}
+
+// Confirmed IPv4, then two passes read the kernel on IPv6 with IPv6
+// answering (the relay sends there): IPv4 down, switched to IPv6; neither
+// pass counts against the relay.
+func TestOuterRoamOnConfirmedIPv4(t *testing.T) {
+	o := newOuterSim(t)
+	o.passes(6)
+	o.v4 = false
+	for i := 0; i < 2; i++ {
+		o.kernel = "v6" // roamed before this pass's measurement
+		o.pass()
+		if r := o.access(); r.Status != StatusActive || r.LegFails[0] > 0 {
+			t.Fatalf("pass %d: the roam counted against the relay: %+v", i, r)
+		}
+	}
+	if r := o.access(); r.Outer != "v6" || r.OuterReason != OuterV4Down {
+		t.Fatalf("not switched to IPv6: %+v", r)
+	}
+}
+
+// IPv4 just back, then the kernel roams to a silent IPv6: two passes switch
+// to IPv6 as IPv4 down, and coming so soon after the recovery the wait
+// before the next try grows (a flap), as without the roam.
+func TestOuterRoamAfterRecoveryKeepsFlapBackoff(t *testing.T) {
+	o := newOuterSim(t)
+	o.passes(6)
+	o.v4 = false
+	o.passes(4)
+	o.v4 = true
+	o.passes(outerBackoffs[0]/PassInterval + outerWSSNeed + 2)
+	if r := o.access(); o.kernel != "v4" || r.OuterReason != OuterV4Recovered {
+		t.Fatalf("not back on IPv4: %+v", r)
+	}
+	before := o.access().OuterBackoff
+	o.v4, o.v6 = false, false
+	for i := 0; i < 2; i++ {
+		o.kernel = "v6"
+		o.pass()
+	}
+	if r := o.access(); r.Outer != "v6" || r.OuterReason != OuterV4Down || r.OuterBackoff != nextBackoff(before) {
+		t.Fatalf("flap backoff lost: before %d %+v", before, r)
+	}
+}
+
+// On IPv6, IPv6 stops answering while IPv4 is back; the try of IPv4 is
+// undone once by an IPv6 packet already on its way. IPv6 silent too: IPv4
+// was never measured, so it is applied once more — it answers, and the
+// relay is neither evicted nor the backup hub used.
+func TestOuterTryUndoneWhileIPv6Silent(t *testing.T) {
+	o := newOuterSim(t)
+	o.passes(6)
+	o.v4 = false
+	o.passes(4)
+	if o.kernel != "v6" {
+		t.Fatalf("not on IPv6: %+v", o.access())
+	}
+	o.v4, o.v6 = true, false
+	o.roamOnce = true
+	for i := 0; i < 8; i++ {
+		o.pass()
+		if r := o.access(); r.Status == StatusEvicted || o.st.Upstream != UpstreamMain {
+			t.Fatalf("pass %d: evicted while IPv4 was never measured: %+v %s", i, r, o.st.Upstream)
+		}
+	}
+	if o.roamOnce {
+		t.Fatal("the try was never undone (the test did not exercise the roam)")
+	}
+	if r := o.access(); o.kernel != "v4" || r.OuterReason != OuterV4Recovered {
+		t.Fatalf("not on IPv4: kernel %s %+v", o.kernel, r)
 	}
 }
 
