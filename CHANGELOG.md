@@ -6,11 +6,16 @@ notes and refuses a version without one.
 
 ## Unreleased
 
+## v1.0.13
+
+本版加入局域网双栈分流、分时段流量统计和中继故障恢复改进。已有部署请先确认备份与备用管理通道。安装网关规则或重启透明转发服务时，现有连接可能短暂中断。
+
 ### 网关与分流
 
 - 新增动态 LAN IPv6 前缀支持、RouterOS 双栈切换说明和用户态 RA 预检。可将识别到的境外 UDP STUN/TURN 连接指定到双栈地区组。
 - 多中继控制器常驻运行，稳定时定期核对路由和 nftables。TCP 长期无回包会触发故障处理，恢复后先试流。业务下载持续达标时可暂缓主动测速。
 - IPv4、IPv6 地址库分别从 misakaio/chnroutes2 和 mayaxcn/china-ip-list 更新。名单骤减时支持针对单一来源确认覆盖。
+- 改善 WireGuard 在 IPv4 与 IPv6 端点间切换时的退避，回收已退出的测速实例。只修改规则域名或匹配方式时，也会刷新解析服务。
 
 ### 面板与日志
 
@@ -21,7 +26,13 @@ notes and refuses a version without one.
 ### 运维与兼容
 
 - 修复 WSS 预览和并发读取可能改写已保存凭据的问题。链路、监听端、拨号端必须匹配，材料不全时拒绝安装。
-- 增加离线镜像构建与无引用镜像检查工具。升级后按[升级与回滚指南](docs/user/upgrade-rollback.md)核对待部署差异和运行进程，旧版计数器无法补出历史协议占比。
+- 增加离线镜像构建与无引用镜像检查工具。升级后按[升级与回滚指南](https://github.com/radowitz/Meridian/blob/v1.0.13/docs/user/upgrade-rollback.md)核对待部署差异和运行进程，旧版计数器无法补出历史协议占比。
+- 先确认客户端的 IPv6 默认路由经过 Meridian，再启用「客户端 IPv6 经本网关」。参阅 [RouterOS 双栈指南](https://github.com/radowitz/Meridian/blob/v1.0.13/docs/user/lan-dual-stack.md)。
+- 同一份拓扑仍应避免多标签同时编辑。WebRTC 分流仅覆盖能识别的连接，浏览器的本地候选地址仍需单独核对。
+
+### 源码与许可
+
+镜像基于 Debian 13，系统包源码可从 [Debian 源码库](https://sources.debian.org/) 和 [Debian 快照归档](https://snapshot.debian.org/) 查阅。随镜像分发的 SmartDNS 使用 [Release48.4](https://github.com/pymumu/smartdns/tree/21c940edc65520849ba03544c5cf8d9cf326e680)。对应源码与 GPL-3.0 全文见本次发布附件。其他组件见[第三方声明](https://github.com/radowitz/Meridian/blob/v1.0.13/THIRD_PARTY_NOTICES.md)。
 
 ## v1.0.12
 

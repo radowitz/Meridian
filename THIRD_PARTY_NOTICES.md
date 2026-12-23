@@ -1,6 +1,6 @@
 # 第三方组件与许可
 
-Meridian 自身的代码以 **AGPL-3.0-only** 发布（仓库根目录 `LICENSE`）。本文列出面板**打包进镜像**、**下发到主机**、**在主机上安装或拉取**的第三方组件，以及构建时链接的依赖。整理日期 2026-11-18，以仓库里锁定的版本为准（`internal/artifacts/artifacts.lock`、`go.mod`、`web/package-lock.json`、`deploy/Dockerfile`、`deploy/docker-compose.yml`）。
+Meridian 自身的代码以 **AGPL-3.0-only** 发布（仓库根目录 `LICENSE`）。本文列出面板**打包进镜像**、**下发到主机**、**在主机上安装或拉取**的第三方组件，以及构建时链接的依赖。整理日期 2026-12-23，以仓库里锁定的版本为准（`internal/artifacts/artifacts.lock`、`go.mod`、`web/package-lock.json`、`deploy/Dockerfile`、`deploy/docker-compose.yml`）。
 
 本文是整理结果，不是法律意见；标 **待确认** 的条目在首次发布镜像前要由维护者核对。
 
@@ -77,9 +77,15 @@ Go 标准库：BSD-3-Clause。全部宽松许可，要求在分发二进制时�
 
 ## 兼容性要点
 
-1. **SmartDNS 是 GPL-3.0，而镜像会再分发它的二进制。** Meridian 只把它作为独立程序传到主机、经命令行和配置文件使用，不链接，属于「聚合」，与 Meridian 的 AGPL-3.0-only 兼容。但发布镜像时必须：附上 GPL-3.0 全文；提供与二进制完全对应的源码（Release48.4 的源码包，最好随 GitHub Release 一起作为附件上传，或附带书面源码提供）；不对用户加额外限制。**这是首次发布前必须完成的事。**
+1. **SmartDNS 是 GPL-3.0，而镜像会再分发它的二进制。** Meridian 只把它作为独立程序传到主机、经命令行和配置文件使用，不链接，属于「聚合」，与 Meridian 的 AGPL-3.0-only 兼容。但发布镜像时必须：附上 GPL-3.0 全文；提供与二进制完全对应的源码（Release48.4 的源码包，最好随 GitHub Release 一起作为附件上传，或附带书面源码提供）；不对用户加额外限制。
 2. **镜像里的 Debian GPL 软件包**（wireguard-tools、nftables、iproute2、procps）同样是再分发：在发布说明里写明对应的 Debian 版本和源码来源（Debian 归档）。
 3. **wstunnel（BSD-3-Clause）和 gost（MIT）**：随镜像附上版权声明和许可全文；BSD-3 的第三条禁止用其作者名为 Meridian 背书。
 4. **Cloudflare WARP 与 `cloudflare/mesh`** 是专有软件，Meridian 不分发，只让用户的主机从 Cloudflare 官方源安装；文档里要说明使用即接受 Cloudflare 条款。
 5. **名单数据**由网关在运行时下载。若将来在镜像中附带名单快照，需重新核对数据许可和署名要求。
-6. **建议的落实方式**（尚未实现）：镜像构建时把上面二进制的 LICENSE 文件和本文件复制到 `/usr/share/meridian/licenses/`，并在 Release 附件里上传 SmartDNS 对应源码包。见 [docs/open-source-checklist.md](docs/open-source-checklist.md)。
+6. **发布文件。** 标准镜像的 `/usr/share/meridian/licenses/` 包含项目许可、本文件和下列上游许可原文。离线更新沿用参考镜像的运行层。发布时需按[发布检查表](docs/open-source-checklist.md)附上对应 SmartDNS 源码。
+
+| 许可文件 | 上游版本 |
+|---|---|
+| [smartdns.LICENSE](deploy/licenses/smartdns.LICENSE) | [Release48.4](https://github.com/pymumu/smartdns/blob/21c940edc65520849ba03544c5cf8d9cf326e680/LICENSE) |
+| [wstunnel.LICENSE](deploy/licenses/wstunnel.LICENSE) | [v11.1.0](https://github.com/erebe/wstunnel/blob/d1bc22c48a26f29d87d2c8de1d09a018e602b7fa/LICENSE) |
+| [gost.LICENSE](deploy/licenses/gost.LICENSE) | [v3.2.6](https://github.com/go-gost/gost/blob/340ba32ef0bebc7293908007cc423dd5f33dd88c/LICENSE) |

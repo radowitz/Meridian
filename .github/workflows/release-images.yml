@@ -111,6 +111,17 @@ jobs:
           case "$VERSION" in *-*) ;; *) tags="${tags},${{ steps.name.outputs.image }}:latest" ;; esac
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
 
+      - name: SmartDNS upstream digest
+        run: |
+          digest="$(docker buildx imagetools inspect pymumu/smartdns:latest --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+          {
+            echo "image=pymumu/smartdns:latest"
+            printf 'digest=%s\n' "$digest"
+            date -u +checked=%Y-%m-%dT%H:%M:%SZ
+          } > smartdns-image.txt
+          cat smartdns-image.txt
+
       # The artifacts stage downloads the pinned wstunnel/SmartDNS/gost
       # binaries and fails on any digest or size mismatch with
       # internal/artifacts/artifacts.lock, for both architectures.
@@ -129,15 +140,6 @@ jobs:
             org.opencontainers.image.licenses=AGPL-3.0-only
           provenance: true
           sbom: true
-
-      - name: SmartDNS upstream digest
-        run: |
-          {
-            echo "image=pymumu/smartdns:latest"
-            docker buildx imagetools inspect pymumu/smartdns:latest --format '{{json .Manifest.Digest}}' | tr -d '"' | sed 's/^/digest=/'
-            date -u +checked=%Y-%m-%dT%H:%M:%SZ
-          } > smartdns-image.txt
-          cat smartdns-image.txt
 
       - name: Release notes
         run: |

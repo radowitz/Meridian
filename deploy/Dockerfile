@@ -40,6 +40,8 @@ RUN apt-get update \
 COPY --from=build /out/meridian /usr/local/bin/meridian
 COPY --from=web /src/web/dist /usr/share/meridian/web
 COPY --from=artifacts /out/artifacts /usr/share/meridian/artifacts
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/meridian/licenses/
+COPY deploy/licenses/ /usr/share/meridian/licenses/
 RUN chmod 0555 /usr/share/meridian/artifacts
 ENV MERIDIAN_WEB_DIR=/usr/share/meridian/web \
     MERIDIAN_DATA=/var/lib/meridian \

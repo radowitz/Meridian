@@ -21,7 +21,7 @@
 - [ ] 为正式版本准备匹配的 `## vX.Y.Z` 变更记录。未发版的项目保留在 `Unreleased`。
 - [ ] 履行第三方许可（[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)「兼容性要点」）：
   - [ ] 把 SmartDNS Release48.4 的源码包作为 Release 附件上传（或在 Release 说明里给出书面源码提供），附 GPL-3.0 全文；
-  - [ ] 让镜像带上 wstunnel（BSD-3-Clause）、gost（MIT）、SmartDNS（GPL-3.0）的许可全文和 `THIRD_PARTY_NOTICES.md`（建议放 `/usr/share/meridian/licenses/`，**尚未实现**）；
+  - [ ] 让镜像带上 wstunnel（BSD-3-Clause）、gost（MIT）、SmartDNS（GPL-3.0）的许可全文和 `THIRD_PARTY_NOTICES.md`（核对标准镜像的 `/usr/share/meridian/licenses/`）；
   - [ ] 如需随包分发地址库，核对 `misakaio/chnroutes2` 数据许可版本和 `mayaxcn/china-ip-list` 引用的 APNIC 数据使用条件。
 - [ ] Actions → Release images → Run workflow：先不勾 `publish` 跑一次，确认两种架构都能构建；再勾 `publish` 推送 `ghcr.io/<owner>/meridian:<版本>` 并生成 Release 草稿。
 - [ ] 检查 Release 草稿（附件里 SmartDNS 镜像摘要文件等），补发布说明后发布。
