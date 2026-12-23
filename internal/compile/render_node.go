@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/radowitz/meridian/internal/artifacts"
+	"github.com/radowitz/meridian/internal/hostra"
 	"github.com/radowitz/meridian/internal/lists"
 	"github.com/radowitz/meridian/internal/model"
 	"github.com/radowitz/meridian/internal/validate"
@@ -74,7 +75,11 @@ func renderSysctl(t model.Topology, n model.Node) string {
 		// forwarding=1 ignores accept_ra unless it is 2. This host is a
 		// SLAAC client of ROS and must not advertise its own prefix.
 		fmt.Fprintf(&sb, "net.ipv6.conf.%s.accept_ra=2\n", ifName)
-		sb.WriteString("# Do not run radvd or a DHCP server on this LAN.\n")
+		if t.Settings.DynamicLANIPv6 {
+			sb.WriteString("# ROS advertises the delegated prefix. Meridian may advertise only a default router.\n")
+		} else {
+			sb.WriteString("# Do not run radvd or a DHCP server on this LAN.\n")
+		}
 	}
 	return sb.String()
 }
@@ -157,6 +162,9 @@ func renderRTTables(t model.Topology, n model.Node, exits []ExitPlan, groups []G
 	var sb strings.Builder
 	sb.WriteString("100\tmeridian_domestic\n")
 	sb.WriteString("102\tmeridian_foreign\n")
+	if n.Role == model.RoleGateway && t.Settings.DynamicLANIPv6 {
+		fmt.Fprintf(&sb, "%d\tmeridian_lan6_domestic\n", tableDynamicLANDomestic)
+	}
 	sb.WriteString("150\tmeridian_east\n")
 	meshReturn := n.Role == model.RoleExit && exitMeshReturn(t, n)
 	if meshReturn {
@@ -391,6 +399,9 @@ func renderUp(t model.Topology, n model.Node, tunnels []Tunnel, meshSeal bool, e
 		if forwards6In(t, n) {
 			// Before the IPv6 forwarding switch: interfaces whose IPv6
 			// comes from router advertisements keep accepting them.
+			if n.OS != model.OSAlpine {
+				sb.WriteString(hostra.NetworkdCheck)
+			}
 			sb.WriteString(raKeepCommands)
 		}
 	}
@@ -767,19 +778,41 @@ done
 // table now (ip -6 route … proto ra), or that an earlier run recorded in
 // RAState (so a late RA at boot is covered too), gets accept_ra=2 when it
 // is 1. An interface with RA routes and accept_ra 0 is served by a
-// userspace RA client (systemd-networkd, NetworkManager) whose behaviour
-// with forwarding on is not known here: the script stops before forwarding
-// (fail closed: the host keeps its IPv6), as the preflight already refuses.
+// userspace RA client. Keep explicit networkd RA and DHCPv6 configuration
+// intact. Block observed RA routes when their manager cannot be verified.
 // Values are written with the slash form so interface names with dots work.
 const raKeepCommands = `MERIDIAN_RA_STATE=` + RAState + `
-ra_now=$(ip -6 route show table main proto ra 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="dev") print $(i+1)}' | sort -u) || ra_now=""
+MERIDIAN_RA_NETWORKD_STATE=` + RANetworkdState + `
+ra_now=$(ip -6 route show table main proto ra 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="dev") print $(i+1)}' | sort -u) || { echo "meridian-ra: cannot inspect IPv6 routes" >&2; exit 1; }
 ra_old=""
 if [ -f "$MERIDIAN_RA_STATE" ]; then ra_old=$(cat "$MERIDIAN_RA_STATE"); fi
-for ra_if in $(printf '%s\n%s\n' "$ra_now" "$ra_old" | sort -u); do
-  case "$ra_if" in ''|*[!A-Za-z0-9_.@-]*) continue ;; esac
+ra_networkd=""
+if [ -f "$MERIDIAN_RA_NETWORKD_STATE" ]; then ra_networkd=$(cat "$MERIDIAN_RA_NETWORKD_STATE"); fi
+ra_remove_record() {
+  if ! grep -Fxq -- "$2" "$1" 2>/dev/null; then return 0; fi
+  local next
+  next=$(mktemp "$1.XXXXXX")
+  awk -v iface="$2" '$0 != iface' "$1" > "$next"
+  if [ -s "$next" ]; then mv -f -- "$next" "$1"; else rm -f -- "$next" "$1"; fi
+}
+for ra_if in $(printf '%s\n%s\n%s\n' "$ra_now" "$ra_old" "$ra_networkd" | sort -u); do
+  case "$ra_if" in ''|*[!A-Za-z0-9_.@-]*) exit 1 ;; esac
   ra_f=/proc/sys/net/ipv6/conf/$ra_if/accept_ra
-  [ -r "$ra_f" ] || continue
-  ra_cur=$(head -c 8 "$ra_f")
+  ra_cur=$(head -c 8 "$ra_f" 2>/dev/null) || ra_cur=""
+  if [ "$ra_cur" = 0 ] && command -v meridian_networkd_ra >/dev/null && meridian_networkd_ra "$ra_if"; then
+    install -d -m 700 "${MERIDIAN_RA_NETWORKD_STATE%/*}"
+    grep -Fxq -- "$ra_if" "$MERIDIAN_RA_NETWORKD_STATE" 2>/dev/null || printf '%s\n' "$ra_if" >> "$MERIDIAN_RA_NETWORKD_STATE"
+    ra_remove_record "$MERIDIAN_RA_STATE" "$ra_if"
+    echo "meridian-ra: $ra_if retains systemd-networkd RA and DHCPv6"
+    continue
+  fi
+  if printf '%s\n' "$ra_networkd" | grep -Fxq -- "$ra_if"; then
+    if ! { [ "$ra_cur" = 1 ] || [ "$ra_cur" = 2 ]; } ||
+       ! printf '%s\n' "$ra_now" | grep -Fxq -- "$ra_if"; then
+      echo "meridian-ra-unmanaged: previously verified networkd RA configuration for $ra_if is missing or disabled and kernel RA is not verified" >&2
+      exit 1
+    fi
+  fi
   case "$ra_cur" in
     2) ;;
     1)
@@ -797,7 +830,8 @@ for ra_if in $(printf '%s\n%s\n' "$ra_now" "$ra_old" | sort -u); do
       continue ;;
   esac
   install -d -m 700 "${MERIDIAN_RA_STATE%/*}"
-  grep -qx -- "$ra_if" "$MERIDIAN_RA_STATE" 2>/dev/null || printf '%s\n' "$ra_if" >> "$MERIDIAN_RA_STATE"
+  grep -Fxq -- "$ra_if" "$MERIDIAN_RA_STATE" 2>/dev/null || printf '%s\n' "$ra_if" >> "$MERIDIAN_RA_STATE"
+  ra_remove_record "$MERIDIAN_RA_NETWORKD_STATE" "$ra_if"
 done
 `
 
@@ -805,6 +839,9 @@ done
 // (host state, not a bundle file; removed by withdraw and by a failed first
 // install's compensation).
 const RAState = "/var/lib/meridian/node/ra-accept"
+
+// RANetworkdState records verified userspace-managed RA interfaces across boots.
+const RANetworkdState = "/var/lib/meridian/node/ra-networkd"
 
 // fwCompatCommands runs meridian-fwcompat.sh apply when the bundle has it.
 const fwCompatCommands = `if [ -x ` + FWCompatPath + ` ]; then

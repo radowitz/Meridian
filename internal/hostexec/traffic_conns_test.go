@@ -3,11 +3,14 @@ package hostexec
 import (
 	"context"
 	"errors"
+	"io"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 // Gateway: LAN 192.168.50.5, transit 10.66.200.1 (local on wg), WAN-side none.
@@ -60,16 +63,55 @@ func TestConnStatusSources(t *testing.T) {
 	if c.Source != "proc" || *c.Total != 5 || len(r.cmds) != 0 {
 		t.Fatalf("%+v %v", c, r.cmds)
 	}
+	if err := os.WriteFile(conntrackPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c = a.ConnStatus(context.Background())
+	if c.Source != "proc" || c.Total == nil || *c.Total != 0 || c.Domestic == nil || *c.Domestic != 0 ||
+		c.Foreign == nil || *c.Foreign != 0 || c.Redirected == nil || *c.Redirected != 0 || c.Error != "" || len(r.cmds) != 0 {
+		t.Fatalf("readable empty table: %+v %v", c, r.cmds)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if c := a.cachedTrafficConnections(ctx); c.Total != nil || c.Error == "" || len(r.cmds) != 0 {
+		t.Fatalf("cancelled scan should not start a fallback: %+v %v", c, r.cmds)
+	}
+	if c := a.cachedTrafficConnections(context.Background()); c.Total == nil || *c.Total != 0 || c.Error != "" {
+		t.Fatalf("the next scan reused a canceled result: %+v", c)
+	}
+	// An open that succeeds but cannot be read still uses the fallback.
+	conntrackPath = dir
+	r.out = sampleConntrack
+	if c = a.ConnStatus(context.Background()); c.Source != "conntrack" || c.Total == nil || *c.Total != 5 || len(r.cmds) != 1 {
+		t.Fatalf("proc read error fallback: %+v %v", c, r.cmds)
+	}
 	conntrackPath = filepath.Join(dir, "absent")
 	r.out = sampleConntrack
 	c = a.ConnStatus(context.Background())
-	if c.Source != "conntrack" || *c.Foreign != 2 || len(r.cmds) != 1 || r.cmds[0] != "conntrack -L -o extended" {
+	if c.Source != "conntrack" || *c.Foreign != 2 || len(r.cmds) != 2 || r.cmds[1] != "conntrack -L -o extended" {
 		t.Fatalf("%+v %v", c, r.cmds)
 	}
 	r.err = errors.New("not found")
 	c = a.ConnStatus(context.Background())
 	if c.Error == "" || c.Total != nil || c.Domestic != nil {
 		t.Fatalf("%+v", c)
+	}
+}
+
+func TestConntrackStreamKeepsFullLinesAndDiscardsPartialReads(t *testing.T) {
+	line, _, _ := strings.Cut(sampleConntrack, "\n")
+	// A line can cross any read boundary, and the last line may have no newline.
+	text := sampleConntrack + line + " secctx=" + strings.Repeat("a", 66<<10)
+	local := sampleLocal()
+	d, f, r := CountConntrack(text, local)
+	reader := iotest.HalfReader(strings.NewReader(text))
+	if got, err := countConntrackStream(context.Background(), reader, local); err != nil || got != (conntrackCounts{d, f, r}) {
+		t.Fatalf("stream changed classification: got %+v, %v", got, err)
+	}
+	readErr := errors.New("lost proc read")
+	source := io.MultiReader(strings.NewReader(sampleConntrack), iotest.ErrReader(readErr))
+	if got, err := countConntrackStream(context.Background(), source, local); !errors.Is(err, readErr) || got != (conntrackCounts{}) {
+		t.Fatalf("partial dump was accepted: got %+v, %v", got, err)
 	}
 }
 
@@ -155,4 +197,21 @@ func TestInstallScriptInstallsConntrack(t *testing.T) {
 		}
 	}
 	t.Fatal("no apt-get install line")
+}
+
+func TestConntrackCommandDiscardsFailedDump(t *testing.T) {
+	text := strings.Repeat(sampleConntrack+"\n", 90)
+	d, f, r := CountConntrack(text, sampleLocal())
+	for _, exit := range []string{"0", "1"} {
+		cmd := exec.Command("sh", "-c", `cat; echo diagnostic >&2; exit "$1"`, "test", exit)
+		cmd.Stdin = strings.NewReader(text)
+		got, err := countConntrackCommand(context.Background(), cmd, sampleLocal())
+		if exit == "0" {
+			if err != nil || got != (conntrackCounts{d, f, r}) {
+				t.Fatal(err, got)
+			}
+		} else if err == nil || got != (conntrackCounts{}) {
+			t.Fatalf("partial dump counted: %+v, %v", got, err)
+		}
+	}
 }

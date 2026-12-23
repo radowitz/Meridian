@@ -5,6 +5,8 @@
 // refused with a clear "not executed in the demo" error, which the panel's
 // shared error display shows. The production panel never imports this.
 
+import { remoteAccessOverviewOf } from "../api";
+import type { LinkLogAnswer, LinkLogObjectState, LinkLogOverview, RemoteAccessView } from "../types";
 import type { DemoResponse } from "./fixtures";
 
 export const DEMO_REFUSAL_CODE = "demo_read_only";
@@ -54,6 +56,7 @@ export const DEMO_ROUTES: DemoRoute[] = [
   R("GET", "/api/artifacts", "read"),
   R("POST", "/api/rollback", "refuse"),
   R("GET", "/api/status", "read"),
+  R("GET", "/api/overview", "read"),
   R("GET", "/api/traffic", "special"),
   R("GET", "/api/rules/auto-apply", "special"),
   R("GET", "/api/host", "read"),
@@ -117,6 +120,7 @@ export const DEMO_ROUTES: DemoRoute[] = [
   R("PUT", "/api/lists/policy", "refuse"),
   R("PUT", "/api/lists/schedule", "refuse"),
   R("POST", "/api/lists/update", "refuse"),
+  R("POST", "/api/lists/force-update", "refuse"),
   R("GET", "/api/lists/job", "read"),
   R("GET", "/api/lists/status", "read"),
   // region groups
@@ -436,23 +440,125 @@ export function demoTraffic(responses: Record<string, DemoResponse>, now: number
   if (!st?.agent?.ok) {
     return { status: 200, body: { available: false, reset: false, counters: {}, code: "agent_unavailable", message: "演示：没有宿主执行通道" } };
   }
+  const upstream = responses["GET /api/upstream"]?.body as { path?: string } | undefined;
+  const degraded = upstream?.path === "backup";
   const s = now / 1000;
   // bytes(t) = a·t − b·p·cos(t/p): rate a + b·sin(t/p) ≥ 0 since a > b.
   const c = (mbit: number, swing: number, p: number) => {
     const a = (mbit * 1e6) / 8, b = (swing * 1e6) / 8;
     return { bytes: Math.round(a * s - b * p * Math.cos(s / p) + b * p), packets: Math.round((a * s) / 1200) };
   };
+  const downDom = c(42, 18, 23);
+  const upDom = c(4, 2, 17);
+  const downFor = c(85, 40, 31);
+  const upFor = c(6, 3, 13);
+  const totalCounterBytes = downDom.bytes + upDom.bytes + downFor.bytes + upFor.bytes;
+  const ipv4Counter = { bytes: Math.round(totalCounterBytes * 0.68), packets: Math.round((totalCounterBytes * 0.68) / 1200) };
+  const ipv6Counter = { bytes: Math.max(0, totalCounterBytes - ipv4Counter.bytes), packets: Math.round((totalCounterBytes * 0.32) / 1200) };
+  const until = new Date(now).toISOString();
+  const ago = (sec: number) => new Date(now - sec * 1000).toISOString();
+  const liveSwing = Math.round(8_000_000 * Math.sin(s / 19));
+  const windows = degraded
+    ? {
+        live: {
+          since: ago(38),
+          until,
+          covered_sec: 38,
+          complete: false,
+          domestic_bytes: 185_000_000 + Math.max(0, liveSwing),
+          foreign_bytes: 340_000_000 + Math.max(0, liveSwing),
+          proto: { available: false, code: "warming_up", covered_sec: 0, complete: false },
+        },
+        "24h": {
+          since: ago(20 * 3600),
+          until,
+          covered_sec: 14 * 3600 + 20 * 60,
+          complete: false,
+          domestic_bytes: 29_400_000_000,
+          foreign_bytes: 74_800_000_000,
+          proto: {
+            available: true,
+            since: ago(20 * 3600),
+            covered_sec: 14 * 3600 + 20 * 60,
+            complete: false,
+            ipv4_bytes: 76_100_000_000,
+            ipv6_bytes: 28_100_000_000,
+          },
+        },
+        "7d": {
+          since: ago(5 * 86400),
+          until,
+          covered_sec: 4 * 86400 + 6 * 3600,
+          complete: false,
+          domestic_bytes: 192_000_000_000,
+          foreign_bytes: 618_000_000_000,
+          proto: { available: false, code: "not_installed", covered_sec: 0, complete: false },
+        },
+      }
+    : {
+        live: {
+          since: ago(60),
+          until,
+          covered_sec: 60,
+          complete: true,
+          domestic_bytes: 345_000_000 + liveSwing,
+          foreign_bytes: 682_000_000 + liveSwing,
+          proto: {
+            available: true,
+            since: ago(60),
+            covered_sec: 60,
+            complete: true,
+            ipv4_bytes: 698_000_000 + liveSwing,
+            ipv6_bytes: 329_000_000 + liveSwing,
+          },
+        },
+        "24h": {
+          since: ago(86400),
+          until,
+          covered_sec: 86400,
+          complete: true,
+          domestic_bytes: 48_600_000_000,
+          foreign_bytes: 136_400_000_000,
+          proto: {
+            available: true,
+            since: ago(86400),
+            covered_sec: 86400,
+            complete: true,
+            ipv4_bytes: 126_200_000_000,
+            ipv6_bytes: 58_800_000_000,
+          },
+        },
+        "7d": {
+          since: ago(7 * 86400),
+          until,
+          covered_sec: 7 * 86400,
+          complete: true,
+          domestic_bytes: 312_000_000_000,
+          foreign_bytes: 1_180_000_000_000,
+          proto: {
+            available: true,
+            since: ago(7 * 86400),
+            covered_sec: 7 * 86400,
+            complete: true,
+            ipv4_bytes: 1_040_000_000_000,
+            ipv6_bytes: 452_000_000_000,
+          },
+        },
+      };
   return {
     status: 200,
     body: {
       available: true,
-      read_at: new Date(now).toISOString(),
+      read_at: until,
       reset: false,
-      counters: { down_domestic: c(42, 18, 23), up_domestic: c(4, 2, 17), down_foreign: c(85, 40, 31), up_foreign: c(6, 3, 13) },
+      counters: { down_domestic: downDom, up_domestic: upDom, down_foreign: downFor, up_foreign: upFor, ipv4: ipv4Counter, ipv6: ipv6Counter },
+      usage_bytes: { domestic: 312_000_000_000, foreign: 1_180_000_000_000 },
+      usage_since: { domestic: ago(7 * 86400), foreign: ago(7 * 86400) },
+      windows,
       connections: (() => {
         const w = (base: number, swing: number, p: number) => Math.round(base + swing * Math.sin(s / p));
         const domestic = w(120, 30, 41), foreign = w(260, 60, 53), redirected = w(18, 6, 29);
-        return { available: true, read_at: new Date(now).toISOString(), scope: "lan_and_remote_access", split: true, domestic, foreign, redirected, total: domestic + foreign + redirected };
+        return { available: true, read_at: until, scope: "lan_and_remote_access", split: true, domestic, foreign, redirected, total: domestic + foreign + redirected };
       })(),
     },
   };
@@ -475,6 +581,12 @@ export function makeDemoApi(responses: Record<string, DemoResponse>) {
       case "read":
       case "post": {
         const r = responses[key];
+        // Project the existing generated detail responses for the overview.
+        if (r?.status === 200 && u.searchParams.get("view") === "overview") {
+          if (key === "GET /api/remote-access") return { ...r, body: remoteAccessOverviewOf(r.body as RemoteAccessView) };
+          if (key === "GET /api/link-log/current" && u.searchParams.size === 1)
+            return { ...r, body: linkLogOverviewOf(r.body as LinkLogAnswer) };
+        }
         if (r) return r;
         return route.path.includes(":") ? notFound(path) : missing(method, path);
       }
@@ -578,6 +690,18 @@ export function makeDemoApi(responses: Record<string, DemoResponse>) {
       return { status: r.status, body: { ...b, results: rows } };
     }
     return missing(method, path);
+  };
+}
+
+function linkLogOverviewOf({ available, code, message, summary }: LinkLogAnswer): LinkLogOverview {
+  const row = ({ class: c, kind, id, label, stale }: LinkLogObjectState) => ({ class: c, kind, id, label, stale });
+  return {
+    available, code, message,
+    summary: summary && {
+      objects: summary.objects,
+      abnormal: summary.abnormal.map((o) => ({ ...row(o), state: o.state, reason: o.reason, evidence: o.evidence })),
+      unknown: summary.unknown.map(row),
+    },
   };
 }
 

@@ -398,6 +398,7 @@ type Agent struct {
 	DNSReloadWindow, DNSReloadMinGap time.Duration
 	dnsReload                        dnsReloader
 	trafficConnections               trafficConnectionsCache
+	trafficNative                    trafficNativeState
 
 	// PreflightRoot replaces "/" for the files the install pre-check, the
 	// upstream status read and the forwarder's self-check (its target file)

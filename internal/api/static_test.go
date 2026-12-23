@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -110,9 +111,12 @@ func TestStaticConditional304(t *testing.T) {
 func TestStaticHashedAssetImmutable(t *testing.T) {
 	s := staticServer(t)
 	for _, p := range []string{"/assets/index-AbC123.js", "/assets/index-AbC123.css"} {
-		rr := staticGet(t, s, p, nil)
-		if rr.Code != 200 || rr.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
-			t.Fatalf("%s: %d %v", p, rr.Code, rr.Header())
+		// Older builds have a manifest but no compressed files.
+		for _, accept := range []string{"", "br, gzip"} {
+			rr := staticGet(t, s, p, map[string]string{"Accept-Encoding": accept})
+			if rr.Code != 200 || rr.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" || rr.Header().Get("Content-Encoding") != "" {
+				t.Fatalf("%s: %d %v", p, rr.Code, rr.Header())
+			}
 		}
 	}
 }
@@ -187,5 +191,108 @@ func TestStaticAPIUnaffected(t *testing.T) {
 	// The static files need no token (the login page loads before one exists).
 	if rr := staticGet(t, s, "/version.json", nil); rr.Code != 200 {
 		t.Fatalf("version.json: %d", rr.Code)
+	}
+}
+
+func TestStaticPrecompressedAssets(t *testing.T) {
+	s := staticServer(t)
+	h := s.Handler()
+	const js = "/assets/index-AbC123.js"
+	const css = "/assets/index-AbC123.css"
+	// Equal sizes and timestamps force validators to distinguish encodings.
+	stamp := time.Unix(1700000000, 0)
+	for name, content := range map[string]string{
+		js + ".br":                   "brotli",
+		js + ".gz":                   "gzip!!",
+		css + ".gz":                  "style",
+		"/assets/gone.js.br":         "orphan",
+		"/assets/Stale-Old999.js.br": "stale",
+	} {
+		p := filepath.Join(s.WebDir, name)
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(method, url, accept string, headers ...string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, url, nil)
+		if accept != "" {
+			req.Header.Set("Accept-Encoding", accept)
+		}
+		for i := 0; i < len(headers); i += 2 {
+			req.Header.Add(headers[i], headers[i+1])
+		}
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rr
+	}
+	for _, tc := range []struct{ accept, encoding, body string }{
+		{"", "", "console.log(1)"},
+		{"deflate", "", "console.log(1)"},
+		{"gzip, br", "br", "brotli"},
+		{"GZIP; Q=0.8, Br;q=0.3", "gzip", "gzip!!"},
+		{"br;q=0, *;q=0.2", "gzip", "gzip!!"},
+		{"gzip;q=0, br;q=0", "", "console.log(1)"},
+		{"br;q=bad, gzip;q=1.2", "", "console.log(1)"},
+		{"br;q=0.5, identity;q=0.8", "", "console.log(1)"},
+		{"*;q=0, identity;q=1", "", "console.log(1)"},
+		{"*", "br", "brotli"},
+	} {
+		rr := get("GET", js, tc.accept)
+		hdr := rr.Header()
+		if rr.Code != 200 || rr.Body.String() != tc.body || hdr.Get("Content-Encoding") != tc.encoding ||
+			!strings.Contains(hdr.Get("Content-Type"), "javascript") || hdr.Get("Content-Length") != strconv.Itoa(len(tc.body)) ||
+			hdr.Get("Vary") != "Accept-Encoding" || hdr.Get("Cache-Control") != cacheImmutable {
+			t.Errorf("Accept-Encoding %q: %d %v %q", tc.accept, rr.Code, hdr, rr.Body.String())
+		}
+	}
+	br := get("GET", js, "gzip", "Accept-Encoding", "br")
+	tag := br.Header().Get("ETag")
+	if br.Header().Get("Content-Encoding") != "br" || tag == "" {
+		t.Fatalf("multiple headers: %v", br.Header())
+	}
+	for _, enc := range []string{"", "gzip", "br"} {
+		rr := get("GET", js, enc, "If-None-Match", tag)
+		if enc == "br" {
+			if rr.Code != 304 || rr.Body.Len() != 0 || rr.Header().Get("Vary") != "Accept-Encoding" || rr.Header().Get("ETag") != tag || rr.Header().Get("Cache-Control") != cacheImmutable {
+				t.Errorf("revalidation: %d %v", rr.Code, rr.Header())
+			}
+		} else if rr.Code != 200 || rr.Header().Get("ETag") == tag {
+			t.Errorf("validator reused for %q: %d %v", enc, rr.Code, rr.Header())
+		}
+	}
+	head := get("HEAD", js, "br")
+	if head.Code != 200 || head.Body.Len() != 0 || head.Header().Get("Content-Length") != "6" || head.Header().Get("Content-Encoding") != "br" || head.Header().Get("ETag") != tag {
+		t.Errorf("HEAD: %d %v %q", head.Code, head.Header(), head.Body.String())
+	}
+	part := get("GET", js, "br", "Range", "bytes=1-3")
+	if part.Code != 206 || part.Body.String() != "ons" || part.Header().Get("Content-Range") != "bytes 1-3/14" || part.Header().Get("Content-Encoding") != "" {
+		t.Errorf("range: %d %v %q", part.Code, part.Header(), part.Body.String())
+	}
+	full := get("GET", js, "br, identity;q=0", "Range", "bytes=1-3")
+	if full.Code != 200 || full.Body.String() != "brotli" || full.Header().Get("Content-Encoding") != "br" {
+		t.Errorf("range without identity: %d %v %q", full.Code, full.Header(), full.Body.String())
+	}
+	if rr := get("GET", js, "br", "If-Match", `"old"`); rr.Code != 412 || rr.Header().Get("Content-Encoding") != "" || rr.Header().Get("Content-Length") != "" {
+		t.Errorf("failed precondition: %d %v", rr.Code, rr.Header())
+	}
+	style := get("GET", css, "br, gzip")
+	if style.Code != 200 || style.Body.String() != "style" || style.Header().Get("Content-Encoding") != "gzip" || !strings.HasPrefix(style.Header().Get("Content-Type"), "text/css") {
+		t.Errorf("secondary encoding: %d %v %q", style.Code, style.Header(), style.Body.String())
+	}
+	if rr := get("GET", css, "br, identity;q=0"); rr.Code != 406 || rr.Header().Get("Cache-Control") != cacheNone {
+		t.Errorf("identity refused: %d %v", rr.Code, rr.Header())
+	}
+	for _, path := range []string{js + ".br", js + ".gz", "/assets/gone.js", "/assets/gone.js.br"} {
+		if rr := get("GET", path, "br, gzip"); rr.Code != 404 || rr.Header().Get("Cache-Control") != cacheNone {
+			t.Errorf("%s: %d %v", path, rr.Code, rr.Header())
+		}
+	}
+	for _, path := range []string{"/api/health", "/version.json", "/assets/Stale-Old999.js"} {
+		if rr := get("GET", path, "br, gzip"); rr.Code != 200 || rr.Header().Get("Content-Encoding") != "" || rr.Header().Get("Cache-Control") == cacheImmutable {
+			t.Errorf("%s: %d %v", path, rr.Code, rr.Header())
+		}
 	}
 }

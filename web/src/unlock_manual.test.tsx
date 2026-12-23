@@ -2,12 +2,12 @@
 // and order), the two-step impact confirmation, 409 refresh and the
 // automatic-apply line after a save. Synthetic data only.
 
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { fakeApi, panelStatus, renderAt, reply } from "./testing";
 import type { UnlockCellState, UnlockMatrixService, UnlockMatrixView } from "./types";
-import { OK_AGENT, topology } from "./pages_fixtures";
+import { OK_AGENT, topology, btn, group, THRESHOLDS } from "./pages_fixtures";
 import { currentLabel, pickGroups, pickOptions } from "./UnlockPage";
 
 const cell = (exit_id: string, state: UnlockCellState) => ({ exit_id, state });
@@ -228,4 +228,75 @@ describe("unlock: 确认 and 手动", () => {
     const row = await screen.findByTestId("rule-row-auto-netflix");
     await waitFor(() => expect(row).toHaveTextContent("香港 IX"));
   });
+});
+
+it.each(["failed", "delayed"])("never restores a stale target when the read after adoption is %s", async (mode) => {
+  let finishOld!: (v: unknown) => void;
+  let finishSync!: (v: unknown) => void;
+  const first = new Promise(resolve => { finishOld = resolve; });
+  const sync = new Promise(resolve => { finishSync = resolve; });
+  const old = topology();
+  const fresh = topology();
+  fresh.rules[0].target_group = undefined;
+  fresh.rules[0].target_exit = "hk-ix";
+  let reads = 0;
+  const api = fakeApi({
+    ...base(() => view([svc("auto-netflix", "Netflix", { cells: [cell("hk-ix", "unlocked")] })])),
+    "GET /api/topology": () => {
+      reads++;
+      if (reads === 1) return first;
+      if (reads === 2) return mode === "failed" ? reply(503, { error: "稍后重试" }) : sync;
+      return fresh;
+    },
+    "POST /api/unlock/adopt": ({ body }) => (body as { preview?: boolean }).preview
+      ? { preview: true, other_rules: 0 }
+      : { updated: 1, kind: "exit", group: "", exit: "hk-ix", manual: true, rules: ["auto-netflix"], apply_required: true },
+  });
+  renderAt("#/unlock");
+  const table = await screen.findByTestId("unlock-table-global");
+  await userEvent.click(within(table).getByRole("button", { name: "手动 Netflix" }));
+  const box = await screen.findByTestId("manual-global-auto-netflix");
+  await choose(box, "Netflix 出口", "香港 IX · 解锁");
+  await userEvent.click(within(box).getByRole("button", { name: "保存 Netflix → 香港 IX" }));
+  await waitFor(() => expect(api.find("GET /api/topology")).toHaveLength(2));
+  await act(async () => finishOld(old));
+  window.location.hash = "#/rules";
+  const row = await screen.findByTestId("rule-row-auto-netflix");
+  await waitFor(() => expect(row).toHaveTextContent("香港 IX"));
+  await act(async () => finishSync(fresh));
+  expect(row).toHaveTextContent("香港 IX");
+});
+
+it("blocks a whole document exit save after adoption sync fails and retries with the pinned target", async () => {
+  let reads = 0;
+  const fresh = topology();
+  fresh.rules[0].target_group = undefined;
+  fresh.rules[0].target_exit = "hk-ix";
+  const api = fakeApi({
+    ...base(() => view([svc("auto-netflix", "Netflix", { cells: [cell("hk-ix", "unlocked")] })])),
+    "GET /api/topology": () => ++reads === 1 ? topology() : reads === 2 ? reply(503, { error: "稍后重试" }) : fresh,
+    "GET /api/region-groups": () => ({ groups: [group()], default_group: "hk", thresholds: THRESHOLDS }),
+    "PUT /api/topology": ({ body }) => ({ topology: body }),
+    "POST /api/unlock/adopt": ({ body }) => (body as { preview?: boolean }).preview
+      ? { preview: true, other_rules: 0 }
+      : { updated: 1, kind: "exit", group: "", exit: "hk-ix", manual: true, rules: ["auto-netflix"], apply_required: true },
+  });
+  renderAt("#/unlock", { foldsOpen: true });
+  const table = await screen.findByTestId("unlock-table-global");
+  await userEvent.click(within(table).getByRole("button", { name: "手动 Netflix" }));
+  const box = await screen.findByTestId("manual-global-auto-netflix");
+  await choose(box, "Netflix 出口", "香港 IX · 解锁");
+  await userEvent.click(within(box).getByRole("button", { name: "保存 Netflix → 香港 IX" }));
+  await waitFor(() => expect(reads).toBe(2));
+  window.location.hash = "#/exits";
+  await screen.findByTestId("exit-node-us");
+  fireEvent.click(screen.getByRole("button", { name: "设置出口 美国" }));
+  const drawer = await screen.findByRole("dialog");
+  const save = within(drawer).getByRole("button", { name: btn("仅保存") });
+  await userEvent.click(save);
+  await waitFor(() => expect(reads + api.find("PUT /api/topology").length).toBeGreaterThan(2));
+  expect(api.find("PUT /api/topology")).toHaveLength(0);
+  await within(drawer).findByText(/请核对最新规则/);
+  await userEvent.click(save);
+  await waitFor(() => expect(api.find("PUT /api/topology")[0]?.body).toMatchObject({ rules: [{ target_exit: "hk-ix" }] }));
 });

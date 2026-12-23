@@ -3,7 +3,7 @@
 // last read of this hub identity is older than a minute. No polling.
 
 import { useEffect, useRef } from "react";
-import type { GroupHubState, RegionGroupsView } from "./types";
+import type { HubReadHint, GroupHubState, RegionGroupsView } from "./types";
 
 export const AUTO_REFRESH_AFTER_MS = 60_000;
 
@@ -15,20 +15,24 @@ export function hubsOf(d: RegionGroupsView | undefined): GroupHubState[] {
 
 /** Whether an automatic read is due for this view. */
 export function hubReadDue(d: RegionGroupsView | undefined, now = Date.now()): boolean {
-  const hubs = hubsOf(d);
+  return hintsDue(hubsOf(d), now);
+}
+
+function hintsDue(hubs: HubReadHint[], now: number) {
   if (hubs.length === 0 || hubs.some((h) => h.refreshing)) return false;
   // A read of another hub identity says nothing about this one.
-  const last = (h: GroupHubState) => (h.last_read && h.last_read.current_hub !== false ? Date.parse(h.last_read.read_at) : 0);
+  const last = (h: HubReadHint) => (h.last_read && h.last_read.current_hub !== false ? Date.parse(h.last_read.read_at) : 0);
   return hubs.some((h) => h.readable && now - last(h) >= AUTO_REFRESH_AFTER_MS);
 }
 
 /** Calls `read` once, the first time the view arrives and a read is due. */
-export function useHubAutoRead(data: RegionGroupsView | undefined, read: () => void) {
+export function useHubAutoRead(data: RegionGroupsView | HubReadHint[] | undefined, read: () => void) {
   const done = useRef(false);
   useEffect(() => {
-    if (done.current || hubsOf(data).length === 0) return;
+    const hubs = Array.isArray(data) ? data : hubsOf(data);
+    if (done.current || hubs.length === 0) return;
     done.current = true;
-    if (hubReadDue(data)) read();
+    if (hintsDue(hubs, Date.now())) read();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 }

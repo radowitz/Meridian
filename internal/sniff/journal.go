@@ -80,7 +80,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/netip"
 	"net/url"
 	"os"
@@ -93,6 +92,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"github.com/radowitz/meridian/internal/journalread"
 )
 
 // Journal defaults and limits.
@@ -146,6 +147,8 @@ type JournalConfig struct {
 	Now          func() time.Time
 	Queue        int
 	SyncInterval time.Duration
+	// clearRemove injects segment-unlink failures during cleanup in tests.
+	clearRemove func(string) error
 }
 
 // JournalStats describes the journal (Health.Journal and every query).
@@ -169,6 +172,8 @@ type JournalStats struct {
 	TornBytes   int64      `json:"torn_bytes,omitempty"`
 	PurgedNames int        `json:"purged_names,omitempty"`
 	ClearedAt   *time.Time `json:"cleared_at,omitempty"`
+	// ClearResidual files still occupy disk space but are excluded from reads.
+	ClearResidual *JournalClearResidual `json:"clear_residual,omitempty"`
 	// UncleanStop: the previous forwarder stopped without closing the
 	// journal (killed, crashed, power loss); the connections it had open
 	// have no record. Cleared by Clear.
@@ -187,6 +192,7 @@ type UncleanStop struct {
 }
 
 type segment struct {
+	slow         bool // alternate address spelling or incomplete recovery
 	path         string
 	first        uint64
 	size         int64
@@ -198,6 +204,15 @@ type segment struct {
 	firstRecTime time.Time
 }
 
+type journalQueue struct {
+	records chan ConnRecord
+	retired chan struct{}
+}
+
+func newJournalQueue(size int) *journalQueue {
+	return &journalQueue{records: make(chan ConnRecord, size), retired: make(chan struct{})}
+}
+
 // Journal is the connection journal of one forwarder.
 type Journal struct {
 	cfg     JournalConfig
@@ -206,7 +221,7 @@ type Journal struct {
 	segSpan time.Duration
 	budget  int64 // bytes all segments may hold
 
-	ch       chan ConnRecord
+	queue    atomic.Pointer[journalQueue]
 	flushReq chan chan struct{}
 	quit     chan struct{}
 	done     chan struct{}
@@ -215,16 +230,18 @@ type Journal struct {
 	changed  chan struct{}
 	revision uint64
 
-	mu      sync.Mutex // segs, f, w, nextID, dirty, stats below
+	mu      sync.Mutex // segs, f, nextID, syncTimer, stats below
 	segs    []*segment
 	f       *os.File
 	nextID  uint64
-	dirty   bool
 	lastErr time.Time
 	torn    int64
 	purged  int
 	cleared *time.Time
 	unclean *UncleanStop
+
+	clearResidual *JournalClearResidual
+	syncTimer     *time.Timer // armed only for unsynced writes
 
 	dropped, writeErr, oversized atomic.Uint64
 	closed                       atomic.Bool
@@ -256,8 +273,9 @@ func OpenJournal(cfg JournalConfig) (*Journal, error) {
 		cfg.SyncInterval = JournalSyncInterval
 	}
 	j := &Journal{changed: make(chan struct{}), revision: uint64(time.Now().UnixNano()), cfg: cfg, segMax: cfg.MaxBytes / 16, segRecs: (cfg.MaxRecords + 7) / 8, segSpan: cfg.MaxAge / 24}
-	// One block per segment file, the purge's temporary file and the marker.
-	j.budget = cfg.MaxBytes - j.segMax - journalBlockSlack*(JournalMaxSegments+2)
+	// One block per segment file, the purge's temporary file, the running
+	// marker, and the clear marker and its temporary copy.
+	j.budget = cfg.MaxBytes - j.segMax - journalBlockSlack*(JournalMaxSegments+4)
 	if j.segMax < JournalMaxLine || j.budget < 2*j.segMax {
 		return nil, fmt.Errorf("journal byte cap %d too small", cfg.MaxBytes)
 	}
@@ -274,7 +292,7 @@ func OpenJournal(cfg JournalConfig) (*Journal, error) {
 	}
 	j.readMarker()
 	j.writeMarker()
-	j.ch = make(chan ConnRecord, cfg.Queue)
+	j.queue.Store(newJournalQueue(cfg.Queue))
 	j.flushReq = make(chan chan struct{})
 	j.quit = make(chan struct{})
 	j.done = make(chan struct{})
@@ -319,7 +337,7 @@ func (j *Journal) Add(r ConnRecord) {
 		return
 	}
 	select {
-	case j.ch <- r:
+	case j.queue.Load().records <- r:
 	default:
 		j.dropped.Add(1)
 	}
@@ -387,10 +405,14 @@ func segName(first uint64) string {
 var segNameRe = regexp.MustCompile(`^conn-(\d{20})\.jsonl$`)
 
 // recover scans the directory: removes temporary files, cuts a torn tail
-// of the newest segment, rebuilds each segment's counts, enforces the
-// bounds and then, when names are not recorded, rewrites the remaining
-// segments that still hold one. One segment is in memory at a time.
+// of the newest segment, rebuilds counts, strips disabled names and then
+// enforces the bounds. One segment is in memory at a time.
 func (j *Journal) recover() error {
+	before, err := j.recoverClear()
+	if err != nil {
+		return err
+	}
+	j.nextID = before
 	ents, err := os.ReadDir(j.cfg.Dir)
 	if err != nil {
 		return err
@@ -402,7 +424,10 @@ func (j *Journal) recover() error {
 		case strings.HasSuffix(n, ".tmp"):
 			_ = os.Remove(filepath.Join(j.cfg.Dir, n))
 		case segNameRe.MatchString(n) && e.Type().IsRegular():
-			names = append(names, n)
+			first, _ := segmentFirst(n)
+			if first >= before {
+				names = append(names, n)
+			}
 		}
 	}
 	sort.Strings(names)
@@ -432,7 +457,8 @@ func (j *Journal) recover() error {
 	if j.nextID == 0 {
 		j.nextID = 1
 	}
-	j.enforce(0, 0)
+	// Strip names before eviction. Even an expired segment may stay on
+	// disk when unlink fails, and must respect the new privacy setting.
 	if !j.cfg.RecordNames {
 		keep := j.segs[:0]
 		for _, sg := range j.segs {
@@ -455,6 +481,7 @@ func (j *Journal) recover() error {
 		}
 		j.segs = keep
 	}
+	j.enforce(0, 0)
 	return nil
 }
 
@@ -481,6 +508,7 @@ func scanSegment(p string, cut bool) (*segment, scanResult, error) {
 		}
 		var r JournalRecord
 		if json.Unmarshal(b[off:off+nl], &r) == nil && r.ID > 0 {
+			sg.slow = sg.slow || !journalread.PlainAddress(r.Source, b[off:off+nl])
 			sg.note(r)
 			if r.ID > sc.maxID {
 				sc.maxID = r.ID
@@ -494,6 +522,7 @@ func scanSegment(p string, cut bool) (*segment, scanResult, error) {
 	}
 	sg.size = int64(len(b))
 	if good < len(b) {
+		sg.slow = true
 		sc.torn = int64(len(b) - good)
 		if cut {
 			if err := os.Truncate(p, int64(good)); err != nil {
@@ -547,11 +576,14 @@ func (j *Journal) rewriteWithoutNames(sg *segment) (int, error) {
 		buf.Write(out)
 		buf.WriteByte('\n')
 	}
-	tmp := sg.path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if bytes.Equal(b, buf.Bytes()) {
+		return 0, nil
+	}
+	f, err := os.CreateTemp(j.cfg.Dir, "anonymize-*.tmp")
 	if err != nil {
 		return 0, err
 	}
+	tmp := f.Name()
 	_, err = f.Write(buf.Bytes())
 	if err == nil {
 		err = f.Sync()
@@ -582,53 +614,48 @@ func syncDir(dir string) {
 
 func (j *Journal) run() {
 	defer close(j.done)
-	syncT := time.NewTicker(j.cfg.SyncInterval)
-	defer syncT.Stop()
 	prune := time.NewTicker(time.Minute)
 	defer prune.Stop()
 	batch := make([]ConnRecord, 0, 256)
 	for {
+		q := j.queue.Load()
 		select {
-		case r := <-j.ch:
+		case <-q.retired:
+		case r := <-q.records:
 			batch = append(batch[:0], r)
 		drain:
 			for len(batch) < cap(batch) {
 				select {
-				case r := <-j.ch:
+				case r := <-q.records:
 					batch = append(batch, r)
 				default:
 					break drain
 				}
 			}
-			j.writeBatch(batch)
+			j.writeBatch(q, batch)
 		case done := <-j.flushReq:
-			for {
-				select {
-				case r := <-j.ch:
-					j.writeBatch([]ConnRecord{r})
-					continue
-				default:
-				}
-				break
-			}
+			j.drainQueue()
 			close(done)
-		case <-syncT.C:
-			j.mu.Lock()
-			j.syncActive()
-			j.mu.Unlock()
 		case <-prune.C:
 			j.mu.Lock()
 			j.enforce(0, 0)
 			j.mu.Unlock()
 			j.writeMarker()
 		case <-j.quit:
-			for {
-				select {
-				case r := <-j.ch:
-					j.writeBatch([]ConnRecord{r})
-					continue
-				default:
-				}
+			j.drainQueue()
+			return
+		}
+	}
+}
+
+func (j *Journal) drainQueue() {
+	for {
+		q := j.queue.Load()
+		select {
+		case r := <-q.records:
+			j.writeBatch(q, []ConnRecord{r})
+		default:
+			if q == j.queue.Load() {
 				return
 			}
 		}
@@ -636,12 +663,15 @@ func (j *Journal) run() {
 }
 
 // writeBatch encodes and appends a batch, rotating and pruning as needed.
-func (j *Journal) writeBatch(batch []ConnRecord) {
+func (j *Journal) writeBatch(q *journalQueue, batch []ConnRecord) {
 	if j.testHookWrite != nil {
 		j.testHookWrite()
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if q != j.queue.Load() {
+		return // a clear retired this queue, including the batch in hand
+	}
 	var buf bytes.Buffer
 	var pending []JournalRecord
 	flush := func() {
@@ -659,9 +689,10 @@ func (j *Journal) writeBatch(batch []ConnRecord) {
 		} else {
 			sg.size += int64(buf.Len())
 			for _, r := range pending {
+				sg.slow = sg.slow || !journalread.PlainAddress(r.Source, nil)
 				sg.note(r)
 			}
-			j.dirty = true
+			j.scheduleSync()
 			j.notifyChange()
 		}
 		buf.Reset()
@@ -682,8 +713,7 @@ func (j *Journal) writeBatch(batch []ConnRecord) {
 				continue
 			}
 		}
-		j.enforce(int64(buf.Len())+need, len(pending)+1)
-		if j.f == nil {
+		if !j.enforce(int64(buf.Len())+need, len(pending)+1) || j.f == nil {
 			j.writeErr.Add(1)
 			continue
 		}
@@ -719,6 +749,9 @@ func (j *Journal) rotate(id uint64) bool {
 	if j.f != nil {
 		j.closeActive()
 	}
+	if r := j.clearResidual; r != nil && (r.sizeUnknown || r.Segments >= JournalMaxSegments || r.Bytes >= j.budget) {
+		return false
+	}
 	if !j.lastErr.IsZero() && j.now().Sub(j.lastErr) < time.Second {
 		return false // do not hammer a failing disk
 	}
@@ -735,15 +768,42 @@ func (j *Journal) rotate(id uint64) bool {
 		return false
 	}
 	j.f = f
-	j.segs = append(j.segs, &segment{path: p, first: id, size: st.Size(), openedAt: j.now()})
+	j.segs = append(j.segs, &segment{path: p, first: id, size: st.Size(), slow: st.Size() != 0, openedAt: j.now()})
 	syncDir(j.cfg.Dir)
 	return true
 }
 
+// The first unsynced write starts the interval. Later writes share that
+// deadline, so a continuous stream cannot postpone persistence.
+func (j *Journal) scheduleSync() {
+	if j.syncTimer != nil {
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(j.cfg.SyncInterval, func() {
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		// Rotation or clear may have retired this timer while it was
+		// waiting for mu. It must never sync the replacement segment.
+		if j.syncTimer == timer {
+			j.syncActive()
+		}
+	})
+	j.syncTimer = timer
+}
+
+func (j *Journal) cancelSync() bool {
+	if j.syncTimer == nil {
+		return false
+	}
+	j.syncTimer.Stop()
+	j.syncTimer = nil
+	return true
+}
+
 func (j *Journal) syncActive() {
-	if j.f != nil && j.dirty {
+	if j.cancelSync() && j.f != nil {
 		_ = j.f.Sync()
-		j.dirty = false
 	}
 }
 
@@ -766,21 +826,25 @@ func (j *Journal) closeActive() {
 // budget, MaxRecords, the segment count, and age (a segment whose newest record is older than MaxAge). The
 // active segment (the last, when a file is open) is never deleted by the
 // byte or record bounds; it cannot exceed them alone.
-func (j *Journal) enforce(extra int64, extraRecs int) {
+func (j *Journal) enforce(extra int64, extraRecs int) bool {
 	cutoff := j.now().Add(-j.cfg.MaxAge)
+	var residual JournalClearResidual
+	if j.clearResidual != nil {
+		residual = *j.clearResidual
+	}
 	for len(j.segs) > 0 {
 		active := j.f != nil && len(j.segs) == 1
-		var bytes int64
+		bytes := residual.Bytes
 		recs := 0
 		for _, s := range j.segs {
 			bytes += s.size
 			recs += s.count
 		}
 		old := j.segs[0]
-		over := bytes+extra > j.budget || recs+extraRecs > j.cfg.MaxRecords || len(j.segs) > JournalMaxSegments ||
+		over := bytes+extra > j.budget || recs+extraRecs > j.cfg.MaxRecords || len(j.segs)+residual.Segments > JournalMaxSegments ||
 			(old.count > 0 && old.newest.Before(cutoff)) || (old.count == 0 && !active)
 		if !over {
-			return
+			return !residual.sizeUnknown
 		}
 		if active {
 			if old.count > 0 && old.newest.Before(cutoff) {
@@ -788,14 +852,20 @@ func (j *Journal) enforce(extra int64, extraRecs int) {
 				// start afresh.
 				j.closeActiveRemove()
 			}
-			return
+			return false
 		}
-		_ = os.Remove(old.path)
+		remove := j.cfg.clearRemove
+		if remove == nil {
+			remove = os.Remove
+		}
+		_ = remove(old.path)
 		j.segs = j.segs[1:]
 	}
+	return !residual.sizeUnknown
 }
 
 func (j *Journal) closeActiveRemove() {
+	j.cancelSync()
 	if j.f != nil {
 		_ = j.f.Close()
 		j.f = nil
@@ -893,7 +963,7 @@ func (j *Journal) Stats() JournalStats {
 	defer j.mu.Unlock()
 	st := JournalStats{Segments: len(j.segs), Dropped: j.dropped.Load(), WriteErrors: j.writeErr.Load(), Oversized: j.oversized.Load(),
 		MaxRecords: j.cfg.MaxRecords, MaxAgeS: int64(j.cfg.MaxAge / time.Second), MaxBytes: j.cfg.MaxBytes, RecordNames: j.cfg.RecordNames,
-		TornBytes: j.torn, PurgedNames: j.purged, ClearedAt: j.cleared, UncleanStop: j.unclean}
+		TornBytes: j.torn, PurgedNames: j.purged, ClearedAt: j.cleared, UncleanStop: j.unclean, ClearResidual: j.clearResidual}
 	for _, s := range j.segs {
 		st.Records += s.count
 		st.Bytes += s.size
@@ -913,30 +983,6 @@ func (j *Journal) Stats() JournalStats {
 		st.Records = j.cfg.MaxRecords
 	}
 	return st
-}
-
-// Clear deletes every record (the panel's fixed "clear" action) and
-// returns how many there were.
-func (j *Journal) Clear() int {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	n := 0
-	if j.f != nil {
-		_ = j.f.Close()
-		j.f = nil
-	}
-	for _, s := range j.segs {
-		n += s.count
-		_ = os.Remove(s.path)
-	}
-	j.segs = nil
-	j.dirty = false
-	now := j.now()
-	j.cleared = &now
-	j.unclean = nil
-	syncDir(j.cfg.Dir)
-	j.notifyChange()
-	return n
 }
 
 // Flush returns once everything queued before the call is written.
@@ -1054,6 +1100,8 @@ type JournalQuery struct {
 	Before uint64 `json:"before,omitempty"`
 	// Limit is the page size (0: 50; at most JournalPageMax).
 	Limit int `json:"limit,omitempty"`
+	// ActiveOnly requests a live sample for Device (or all clients), without history.
+	ActiveOnly bool `json:"active_only,omitempty"`
 	// PageOnly avoids scanning older records solely to count matches.
 	PageOnly bool `json:"page_only,omitempty"`
 }
@@ -1098,6 +1146,9 @@ func parseRange(from, to string) (time.Time, time.Time, error) {
 
 func (q JournalQuery) parse() (parsedQuery, error) {
 	p := parsedQuery{JournalQuery: q}
+	if q.ActiveOnly && q != (JournalQuery{ActiveOnly: true, Device: q.Device}) {
+		return p, errors.New("active_only: only device may also be specified")
+	}
 	if q.Device != "" {
 		a, err := netip.ParseAddr(q.Device)
 		if err != nil {
@@ -1142,6 +1193,9 @@ func (q JournalQuery) Values() url.Values {
 	set("from", q.From)
 	set("to", q.To)
 	set("text", q.Text)
+	if q.ActiveOnly {
+		v.Set("active_only", "true")
+	}
 	if q.PageOnly {
 		v.Set("page_only", "true")
 	}
@@ -1176,6 +1230,11 @@ func JournalQueryFrom(v url.Values) (JournalQuery, error) {
 			q.To = s
 		case "text":
 			q.Text = s
+		case "active_only":
+			if s != "true" {
+				return q, errors.New("active_only: expected true")
+			}
+			q.ActiveOnly = true
 		case "page_only":
 			if s != "true" {
 				return q, errors.New("page_only: expected true")
@@ -1226,65 +1285,34 @@ const JournalActiveMax = 300
 // ErrNamesNotRecorded refuses a text search when names are not recorded.
 var ErrNamesNotRecorded = errors.New("names are not recorded: a text search has nothing to match")
 
-// segSnap is a segment as a reader sees it.
-type segSnap struct {
-	path string
-	size int64
-}
-
-// snapshot flushes nothing (each batch is one write) and lists the
-// segments with their current sizes, newest last.
-func (j *Journal) snapshot() []segSnap {
+func (j *Journal) snapshot() []journalread.Segment {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	out := make([]segSnap, len(j.segs))
+	out := make([]journalread.Segment, len(j.segs))
 	for i, s := range j.segs {
-		out[i] = segSnap{s.path, s.size}
+		out[i] = journalread.Segment{Path: s.path, Size: s.size, Count: s.count, Slow: s.slow}
 	}
 	return out
 }
 
-// each calls fn for every visible record, newest first (at most
-// MaxRecords, none older than MaxAge), until fn returns false. It reads
-// without holding the writer's lock: closed segments are immutable and the
-// active one is read up to the size it had.
-func (j *Journal) each(fn func(r *JournalRecord) bool) {
+func (j *Journal) each(device netip.Addr, fn func(*JournalRecord) bool) {
 	cutoff := j.now().Add(-j.cfg.MaxAge)
-	seen := 0
 	segs := j.snapshot()
-	for i := len(segs) - 1; i >= 0; i-- {
-		f, err := os.Open(segs[i].path)
-		if err != nil {
-			continue // deleted since (pruned or cleared)
+	seen := 0
+	journalread.Walk(segs, j.cfg.MaxRecords, device, nil, func(line []byte) bool {
+		var r JournalRecord
+		if json.Unmarshal(line, &r) != nil || r.ID == 0 || r.EndTime().Before(cutoff) {
+			return true
 		}
-		b, err := io.ReadAll(io.LimitReader(f, segs[i].size))
-		f.Close()
-		if err != nil {
-			continue
+		seen++
+		if seen > j.cfg.MaxRecords {
+			return false
 		}
-		lines := bytes.Split(b, []byte{'\n'})
-		for k := len(lines) - 1; k >= 0; k-- {
-			if len(lines[k]) == 0 {
-				continue
-			}
-			var r JournalRecord
-			if json.Unmarshal(lines[k], &r) != nil || r.ID == 0 {
-				continue
-			}
-			if r.EndTime().Before(cutoff) {
-				continue
-			}
-			if seen++; seen > j.cfg.MaxRecords {
-				return
-			}
-			if !j.cfg.RecordNames {
-				r.Name = ""
-			}
-			if !fn(&r) {
-				return
-			}
+		if !j.cfg.RecordNames {
+			r.Name = ""
 		}
-	}
+		return fn(&r)
+	})
 }
 
 func (p parsedQuery) match(r *JournalRecord) bool {
@@ -1340,7 +1368,11 @@ func (j *Journal) Query(q JournalQuery) (JournalPage, error) {
 		return JournalPage{}, ErrNamesNotRecorded
 	}
 	page := JournalPage{RecordNames: j.cfg.RecordNames, Records: []JournalRecord{}, PageOnly: p.PageOnly}
-	j.each(func(r *JournalRecord) bool {
+	if q.ActiveOnly {
+		// The server adds the live sample from its in-memory connection set.
+		return page, nil
+	}
+	j.each(p.device, func(r *JournalRecord) bool {
 		if !p.match(r) {
 			return true
 		}
@@ -1417,7 +1449,7 @@ func (j *Journal) Summary(q JournalSummaryQuery) (JournalSummary, error) {
 	}
 	by := map[string]*DeviceSummary{}
 	const maxTracked = 4096 // distinct addresses tracked while scanning
-	j.each(func(r *JournalRecord) bool {
+	j.each(netip.Addr{}, func(r *JournalRecord) bool {
 		end := r.EndTime()
 		if (!from.IsZero() && end.Before(from)) || (!to.IsZero() && !r.Start.Before(to)) {
 			return true

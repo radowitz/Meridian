@@ -116,51 +116,47 @@ chain relay_strip   { type filter hook forward priority -300; meta mark & 0x00ff
 chain share_forward { type filter hook forward priority filter; jump relay_drain }   # 动态：剔除时重置 TCP
 ```
 
-- 连接在**建立时**由五元组哈希落到某台中继，结果存进连接标记（ct mark，网关上别处不用它），之后这个连接的每个包（两个方向都由 conntrack 关联）都从 ct mark 恢复中继位。改权重只影响新连接。
+- 透明转发开启后，只有已重定向到本地 5358 端口、连接标记为空的客户端 SYN 可写入 `ct mark 0x01000000`。该连接原方向已建立的非 SYN 数据包在端点保护后跳过有序分类，由 `sniff_local_data` 计数。重发 SYN、普通转发和上游连接仍执行原策略。网关独立守卫还会丢弃本机经 LAN 发往 `fd66::/48` 的 TCP/UDP 53，防止更低 metric 的外部路由抢走隧道 DNS。
+- 连接在**建立时**由五元组哈希落到某台中继，结果存进连接标记（ct mark，分担位为 0x00ff0000），之后这个连接的每个包（两个方向都由 conntrack 关联）都从 ct mark 恢复中继位。改权重只影响新连接。
 - 中继位在 fwmark 的 `0x00ff0000`（中继 i 是 `i << 16`，备用枢纽 `0xfe << 16`），出口 mark 仍在低位。路由脚本给每台中继一条 `ip rule fwmark <位>/0xff0000 lookup 110+i priority 17150+i`（备用枢纽 `lookup 109 priority 17150`），排在出口规则（17200+）之前；每张表只有「默认 dev <这台中继当前用的腿>」加 metric 32767 的黑洞。
 - 中继位只用来选路由：forward 钩子 -300 处（兜底表 -200 之前）把它清掉，所以兜底表、MSS 钳制、中转 SNAT 看到的还是原来那些出口 mark，规则一个字没改。兜底表允许的接口集合本来就是网关全部隧道接口（每台中继的每条腿和备用枢纽），最后一条仍是 `counter drop`。
 - 没有中继位的出口 mark 包查表 102：网关**自己**的组解析查询（SmartDNS 带 `-set-mark` 的上游）和安装前就存在的连接。表 102 跟着**指定中继**（权重最大的那台，并列取第一台；在备用枢纽上时是备用枢纽），本机到 `10.66.0.0/16`、`fd66::/48` 的路由同理。远程接入设备从 `mra` 进来，和局域网走同一套分类和按连接分担。网关自己的探测用 `ping -I <腿>` 和每条腿的主机路由，确定地走那条腿。
 
 **回程沿来路。** 中继和主枢纽按入接口记连接标记（`ingressReturns`）：中继上每条来自网关的腿、主枢纽上每条来自中继的隧道（含中继待命的 WSS 替代隧道）各有一个 mark（`0x4e00 + j`）和一张表（`174 + j`，优先级 `17070 + j`）。每个从该接口进来的**原方向**包把 ct mark 设成它（跟最近一次进来的接口，网关把连接换腿时回程随之换）；连接的每个回包——转发的，以及本机应答的（`type route hook output`，例如主枢纽回网关的探测）——带上同一个 fwmark，查那张表：表里只有家里的前缀（局域网、`10.66.0.0/16`、`fd66::/48`、局域网 IPv6）指向那条隧道，再加黑洞。所以回包一定从连接进来的那条隧道回去，`rp_filter` 和 NAT 看到的是对称路径。出口一侧不变（有备用枢纽时仍按枢纽分回程，见上）。备用枢纽只由网关直连，没有这部分。
 
-**权重怎么改：一次事务。** 安装时 nft 文件里就带着等权重的映射，所以从加载那一刻起映射就不是空的。之后只有网关的 `meridian-failover.sh` 改它，用路由脚本和切换脚本逐字节共用的 `share_apply`：先按编译出的数组逐项核对（中继名、腿必须是这台中继的编译接口、权重 0–1000 且主链路时和为 1000、标志 0/1、备用枢纽时权重全 0），任何一项不对就拒绝（返回 1，什么都不动）；然后**一次** `nft -f -`：`flush chain relay_assign` + 新映射、`flush chain relay_redirect` + 规则、`flush chain relay_drain` + 规则，内核整批接受或整批拒绝（拒绝返回 2，旧映射留着）；接受后才改各中继表和表 102。同样的决定不重复下发（`/run/meridian/pathq/applied`），但大约每分钟（每 12 轮）无条件重下发一次，被别处改动的映射或路由会自己恢复；切换服务每次启动时也清掉这个标记，所以重新加载 nft 后下一轮就重新下发。
+**权重怎么改：一次事务。** 安装时 nft 文件里就带着等权重的映射，所以从加载那一刻起映射就不是空的。之后只有网关的 `meridian-failover.sh` 改它，用路由脚本和切换脚本逐字节共用的 `share_apply`：先按编译出的数组逐项核对（中继名、腿必须是这台中继的编译接口、权重 0–1000 且主链路时和为 1000、标志 0/1、备用枢纽时权重全 0），任何一项不对就拒绝（返回 1，什么都不动）；然后**一次** `nft -f -`：`flush chain relay_assign` + 新映射、`flush chain relay_redirect` + 规则、`flush chain relay_drain` + 规则，内核整批接受或整批拒绝（拒绝返回 2，旧映射留着）；接受后才改各中继表和表 102。同样的决定不重复下发（`/run/meridian/pathq/applied`），每 12 轮在切换锁内只读核对三条 nft 链、遗留围栏和双栈路由。与目标不符、读超时或输出格式无法确认时，仍通过原保护事务重放；切换服务每次启动时也清掉这个标记，所以重新加载 nft 后下一轮就重新下发。
 
 **测量**（每轮 5 秒，`internal/pathquality` 的 `Measurer`，全部在网关上做）：
 
 - 每台中继的每条腿、以及备用路径，并行发一串 5 个小 ICMP（间隔 0.2 秒）：中继腿的目标是主枢纽在**这台中继**的中继 ↔ 主枢纽隧道上的地址，源地址 `10.66.200.2`（端到端：中继活着而它到 IX 的那段不通也算不通）；备用路径的目标是备用枢纽的隧道地址。得到这一轮的丢包和平均 RTT，再做指数平滑（α = 0.3）。测量和业务流量同时发生，所以有业务时 RTT 反映的就是负载下的情况；另外记一个空闲基线 RTT，用来判断「负载下 RTT 膨胀」。
-- 每条腿的接口字节计数（`/sys/class/net/<腿>/statistics`），算出每台中继的上下行速率和累计流量；nft 计数器 `share_r<i>_new`（分到它的新连接）、`share_r<i>_tcp_out` / `_tcp_in`（它的连接的 TCP 原方向 / 回包数）；WireGuard 最近握手（只作参考）。
+- 每条腿的接口字节计数（`/sys/class/net/<腿>/statistics`），算出每台中继的上下行速率和累计流量；nft 计数器 `share_r<i>_new`（分到它的新连接）、`share_r<i>_tcp_out` / `_tcp_in`（它的连接的 TCP 原方向 / 回包数）；WireGuard 最近握手（只作参考）。多接口时一次读取所有握手时间，缺失项再按接口读取。
 
-**「小包通、没有速率」怎么发现。** 被限速的中继照样握手、小包照样通，所以只看 ping 不够。被动信号：
+**中继的 TCP 交付判断。** 每轮比较同一条腿相邻两次观测的 TCP 发包数与回包数。发送至少 20 包、回包低于 5% 且 ICMP 仍可达时记一次异常，连续三次判为 `no_delivery`。恰好 5% 算有回包。空闲、样本不足、计数缺失或倒退、时钟回拨、间隔超过两个探测周期、换腿都会中断连续异常。UDP 单向流量不参与。部分 ping 丢包和 RTT 只作观测，QoS 限速由测速结果决定。
 
-1. **有业务但 TCP 收不到回包**：一轮里发进这台中继的 TCP 包至少 20 个、回包不到 5%，连续 3 轮 → 低于下限（`no_delivery`）。只看 TCP（单向的 UDP 本来就可能没有回包）；上传时 ACK 也算回包。
-2. **负载下 RTT 膨胀**：这台中继在承载（≥ 64 KB/s）时 RTT 到基线的 3 倍以上且至少高 50 ms → 轻度劣化并标为可疑。
-3. **单位权重的下行量远低于其他中继**：另一台每单位权重的下行速率是它的 4 倍以上（且至少 128 KB/s）→ 可疑。
-4. 平滑后的丢包或 RTT 过了轻度阈值 → 可疑。
+**状态机和新连接分配。** `pathquality.Step` 根据配置、上轮状态、本轮测量和时钟生成下一轮决定。默认参数如下。
 
-可疑且这台中继有业务（≥ 16 KB/s）时，下一轮对它做一次**吞吐探测**作为仲裁：在**隧道里**按设定速率（默认 4000 kbit/s）发一串 1200 字节的 ICMP，共约 `probe_bytes`（默认 512 KiB）。在运营商看来这是普通的 WireGuard UDP，和业务数据受同样的 QoS。送达率低于 `probe_floor_kbps`（默认 1000 kbit/s）或丢包超过 `probe_loss_permille`（默认 30%）→ 这条路径「没有速率」（`no_throughput`），在下一次允许探测之前都算低于下限。限制：同一台中继两次探测至少隔 `probe_min_interval_sec`（默认 900 秒），每台每天不超过 `probe_daily_budget_mb`（默认 64 MB），可以整体关掉（`probe_off`）。**流量开销**（计费）：一次约 1.1 MB（上下行合计，含 IP/ICMP/WireGuard 包头，`pathquality.ProbeCostEstimate`），默认每台中继每天最多 59 次、约 63 MB；面板按设置估算并标明是估算，网关记录每台当天实际用掉的探测字节。因吞吐不足被剔除的中继，在重新加入前要先通过一次探测（探测关掉或预算用完时只按 ping 质量加回，再由业务信号把关）。
+| 状态 | 条件 | 新连接 |
+|---|---|---|
+| `active` | 初始或恢复完成 | 默认等分，可手动指定权重 |
+| `reduced` | QoS 限速或保底 | 限速时暂停分配，承担保底时仍可接收连接 |
+| `evicted` | 持续低交付满 `evict_after_sec`（30 秒），或选中路径持续不通满 `down_after_sec`（15 秒） | 有其他可用中继时停止分配 |
+| `recovering` | 剔除后连续良好满 `recover_after_sec`（120 秒），或解除限速 | 原始权重按 25%、50%、100% 逐步加回，默认每步 30 秒 |
+| `disabled` | 手动停用 | 停止分配 |
 
-**状态机**（`pathquality.Step`，纯函数：编译出的配置 + 上一轮状态 + 本轮测量 + 时钟 → 新状态 + 决定；单元测试用合成测量和注入的时钟）。每轮先给每条路径评级：`down`（这一轮一个回包都没有）、`poor`（低于下限）、`mild`（轻度劣化）、`good`。离开一个等级要低于它阈值的 70%（滞回），所以在阈值附近抖动的路径不会每轮翻等级。
-
-| 状态 | 进入条件（默认值） | 新连接 | 已有连接 |
-|---|---|---|---|
-| `active` 分担中 | 初始；`reduced` 良好满 `recover_after_sec`（120 秒）；`recovering` 爬坡完成 | 质量权重 | 不动 |
-| `reduced` 已降权 | 轻度劣化（丢包 ≥ 3% 或 RTT ≥ 200 ms 或负载下膨胀）满 `reduce_after_sec`（20 秒） | 权重最多 25（/100） | 不动 |
-| `standby` 暂停分配 | 轻度劣化满 `standby_after_sec`（60 秒），且有良好的中继在集合里 | 0 | 不动 |
-| `evicted` 已剔除 | 低于下限（丢包 ≥ 15% 或 RTT ≥ 400 ms 或吞吐探测不达标或 TCP 无回包）满 `evict_after_sec`（30 秒）；或完全不通满 `down_after_sec`（15 秒）；或爬坡中又变差 | 0 | 默认清理（见下） |
-| `recovering` 逐步加回 | `evicted` / `standby` 后良好满 `recover_after_sec`（120 秒）；吞吐原因被剔除的还要先通过一次探测 | 25% → 50% → 100%，每步 `ramp_step_sec`（30 秒） | 不动 |
-| `disabled` 手动停用 | 手动覆盖 | 0 | 不动 |
-
-一直在探测：被剔除的中继每轮照样 ping，满足条件再加回；爬坡中只要一轮不是良好就退回（轻度 → `reduced`，更差 → `evicted`）。
-
-**权重。** 分数 = 平滑 RTT（毫秒）+ 平滑丢包（‰），即 1% 丢包相当于 10 ms（权重用更慢的平滑 α = 0.1，免得追着噪声跑）。分数在最好的那台的 1.3 倍以内、或者只差不到 10 的都给 100（质量相近时等分）；更差的按比例下降、取 5 的倍数、最低 10。再按状态封顶（`reduced` ≤ 25，`recovering` 乘爬坡比例），最后按最大余数法归一到 1000 个桶。只因质量变化的权重至少 30 秒才变一次、且要变动 ≥ 10 才发布；状态变化立即发布。手动覆盖（`overrides`，默认没有）：停用某台，或给某台固定权重 1–100（不通时仍会被剔除）。
+**恢复试流。** 因 TCP 回包不足被剔除后，仅凭 ping 正常和空闲等待只能进入首档。需要同一轮发出至少 20 个 TCP 包且回包达到 5% 才能继续升权。如果同伴只是限速，会继续保底，避免尚未验证的恢复线路独占新连接。两个原始权重相等的中继中，一条以首档试流时，归一化后的分配为 200/800。若持续无回包，达到故障门槛后再次剔除。
 
 **已有连接。** 改权重、降权、暂停分配、恢复、爬坡**从不**迁移已有连接。剔除（`evicted` 且不再分到新连接）时，默认规则（`keep_connections_on_evict` 为假）清理这台中继的已有连接，让应用到健康的中继上重连：`relay_drain` 在 forward 钩子里对从局域网 / `mra` 进来、属于这台中继的 TCP 原方向包 `reject with tcp reset`（RST 发给局域网里的客户端，不会发往公网）；非 TCP 的流（UDP/QUIC）由 `relay_redirect` 在下一个包重新按映射哈希到分担集合里的中继——中继不做地址转换，网关的中转 SNAT 按出口不按中继，主枢纽按最近的入接口回包，所以这些流的地址端到端不变。卡在一条没有速率的路径上比重连更糟，所以默认是清理；打开 `keep_connections_on_evict` 后只停止分配新连接。备用枢纽上的连接在回到主链路后保留，直到备用路径完全不通满 `down_after_sec` 才同样清理。
 
-**保留最佳中继。** 质量剔除（丢包、时延、吞吐探测不达标、TCP 无回包）只在还有别的中继在集合里（或待命）时生效。若剔除会让集合变空，`path-step` 保留分数最好、仍能应答（这一轮不是 `down`，也不是因不通被剔除后仍未好转）且没有被手动停用的那一台：状态 `reduced`、原因 `retained_best`，独占全部 1000 个桶，不设清理、不重置它的连接；已保留的那台只有别的候选分数好过它 `switch_advantage_pct` 才换人。完全不通的中继从不被保留：保留者这一轮完全不通就以 `down` 剔除。别的中继回到集合后保留者被释放（仍低于下限就按自己的原因剔除，否则交回正常状态机）；保留者自己良好满 `recover_after_sec` 直接回到 `active`。告警 `all_relays_poor`（状态 `degraded`）。
+**保留最佳中继。** 同组没有正常承载者时，在未停用且仍有任一条腿可达的中继中，优先保留没有交付故障、无需试流的路径，再比较限速状态和最近测速。保底状态为 `reduced`，原因为 `retained_best`，保底期间不清理连接。仅剩一条可达主路且确认低交付时继续承载并告警。其他中继恢复时，仍在故障等待期的保底线路退出分配。
 
 **主链路与备用枢纽。** 只有所有启用的中继都**完全不通**才切到备用枢纽：这一轮全部不应答且都已被剔除（快速路径，离开不通的主链路不等 `min_dwell_sec`），或者全部完全不通（含因不通被剔除后只偶尔、低于下限地应答）持续 `backup_after_sec`（30 秒）且满足最短间隔。备用路径的分数好过中继**不会**单独触发切换（旧的 `all_relays_poor_backup_not_better` 不再在主链路上产生）；备用路径也不通时告警 `nothing_reachable` 或 `all_relays_poor_backup_unusable`。旧版本持久化的状态（全部中继因质量被剔除、没有 `all_down_since`）下一轮直接进入保留；已因分数优势在备用枢纽上的旧状态按下面的切回规则回来（缺少计数字段时从 0 数起，3 轮后切回）。在备用枢纽上时，**任一启用中继任一腿应答**（`reachable`）连续 3 轮（约 15 秒）且距上次切换满 `min_dwell_sec`（120 秒）就切回，**不要求中继质量良好**——切回后由上面的保留规则决定分担（全部低于下限时保留最好且可达的一台独占承载）；等待期间告警 `on_backup_returning`。备用路径完全不通满 `down_after_sec` 而中继还有能应答的，立即切回。切换原因一行记在状态 `switch_reason`：`all_relays_down`（接管）、`relay_reachable`（可达切回）、`backup_down`（备线不通切回）；`return_after_sec` 不再参与中继切回。在备用枢纽上，所有新连接的映射是 `0-999 : 0x00fe0000`（表 109 指向备用枢纽的接口），已有的中继连接按剔除规则处理。**什么都不通**时不动：各表仍指向隧道（加黑洞兜底），兜底表只允许出口 mark 从隧道出去，记录 `state down`、告警 `nothing_reachable`——失败关闭，不会出现绕过隧道的路径。
 
-**控制程序在哪里运行。** 测量和决定都在网关上，不在面板里：网关的 `meridian-failover.sh`（root，安装事务装的 systemd 服务，开机自启）每轮调用一次宿主机上的 `meridian path-step`（就是 `install.sh` 装的 `/usr/local/bin/meridian`，和 meridian-host 同一个二进制）。它读编译出的 `/etc/meridian/path-quality.json`（严格解码，安装事务下发）、读写 `/run/meridian/pathq/state.json`、测量、决定、写状态记录，然后在标准输出打印决定；shell 核对后用 `share_apply` 执行。面板容器停掉不影响它。
+**网关控制器。** 网关上的 `meridian-failover.sh` 用私有管道驱动常驻的 `meridian path-step --serve`。子进程在事务锁外启动。每轮仍从磁盘加载配置、已应用状态和 QoS，测量后只写本轮候选目录。脚本在持锁期间读取完整决定，验证后才发布。子进程退出时可退回单次调用，超时丢弃候选，下一轮重建管道。更换二进制后，脚本在轮次之间换用新程序。面板停止不影响控制器。
+
+- Linux 使用绑定指定隧道的 ICMP 回显套接字测量和 Netlink 读取命名计数器。套接字不可用或计数器不完整时，沿用原命令。WireGuard 握手仍由固定的 `wg show` 查询读取。
+- 只有同一中继、同一条腿连续三个区间的业务 TCP 下载和接口收包都充分，且 P90 基线及最近两次完整测速健康，才允许暂缓到期测速。扣除另一条腿的收包和估算包头后，每段至少承载一次测速量的三分之一，并达到基线的 60% 或恢复阈值加 10 个百分点中的较高者。每次调度重新核实，最晚四个周期进行完整测速。暂缓不写样本，不改变 QoS。空闲、异常、恢复期和证据不足沿用原调度。
+- 透明 TCP 转发沿用每方向 16 KiB 缓冲，复用读写截止时间。早到期时只按本次操作原定的时限重试，已写部分不重发。Linux 上 DNS 原始日志目录由 inotify 标记变动，安静时每 30 秒复查，通知不可用时恢复逐轮检查。DNS 和连接日志写入器只在存在未同步数据时安排同步。
+- WSS 编译与差异预览仅使用已保存拓扑授权的材料。需要初始化时，在存储锁内重读当前拓扑。预览独有的链接保留未解析标记，正式保存后再初始化。
 
 - **兜底**：`path-step` 不存在、出错、超时（25 秒）或给出的决定被 shell 拒绝时，这一轮改用 shell 自己的应急规则：可达的中继（任一腿能 ping 通）**等权重**分担，只按通断剔除（连续 3 轮不通剔除、连续 5 轮通加回），没有中继能通且备用枢纽能通时走备用，回主链路至少隔 120 秒；记录里 `controller shell`、告警 `controller_unavailable`，面板显示「应急规则在运行」。脚本调用时带 `MERIDIAN_BIND=-`：比 path-step 旧的二进制会在自己的监听地址检查处直接退出，不会打开数据库或做任何别的事。
 - **重启**：状态在 `/run`，重启后从安装时的等权重开始（nft 文件和路由脚本就是这个状态），每台中继重新测量；配置变了（重新安装、改设置、加减中继）也从头开始（配置摘要不同）。
@@ -438,7 +434,7 @@ AAAA 仍先由 SmartDNS 按第 1 节决定（`force-AAAA-SOA`），只有允许 
 
 **真实网关上的结果（2026-11-13，由主会话在用户的网关上测过一次；没有存档的日志）。** 网关运行的是独立分支上的同一套实现（`meridian-dns-split` 加上面的决定时机）：20 个冷的国外名字全部解析到出口给的地址，用时 52–72 ms（上一版时机下每个约 400 ms，因为两个国内解析器里有一个从不回答这类查询）；之前只得到 CNAME 的三个名字解析正确；带国内 CDN 节点的名单外名字由国内解析器回答，约 8 ms，并直连；走隧道的名字没有 AAAA，名单内的国内名字保留 AAAA；关掉设置立即生效，没有旧回答；网关的 `meridian-verify.sh` 通过（`dns_aaaa_tunnelled`、`dns_split_active`）。这是一次人工观测，不是可复现的记录；外部出口、挂靠出口、多中继、Mesh 和远程接入下的这项功能都**没有**在真实环境里用过。iOS 的「无线局域网没有接入互联网」**不知道是否已经解决**，见[测试设备](test-device.md)「iOS 联网检测复测」。
 
-chnroute 来自 gaoyifan/china-operator-ip（MIT），geosite 分类来自 v2fly/domain-list-community（MIT）。GPL 的规则包只作为可选数据源，不放进仓库，也不链进面板。下载、展开和发布见下一节「名单源」。
+国内 IPv4 地址库来自 [misakaio/chnroutes2](https://github.com/misakaio/chnroutes2)，IPv6 地址库来自 [mayaxcn/china-ip-list](https://github.com/mayaxcn/china-ip-list)。geosite 分类来自 v2fly/domain-list-community（MIT）。这些数据在运行时下载。来源说明见 [第三方声明](../THIRD_PARTY_NOTICES.md)。
 
 ## 分流规则：一个有序列表
 
@@ -722,6 +718,8 @@ meta mark 0x00004d72 oifname "lo" ip daddr 127.0.0.1 udp dport <wstunnel 本地�
 
 **读与清空：只经固定的只读状态通道。** 转发服务的状态套接字（0666，只回答 uid 0，见「状态套接字的访问」）上加了三个固定请求：`GET /v1/journal`（一页，参数只有 `device`、`target`、`result`、`from`、`to`、`text`、`before`、`limit`，未知或重复参数拒绝，每个值校验：地址、目标名的字符集、结果类别枚举、RFC 3339 时间、文本 ≤ 64 字节、每页 ≤ 200 条）、`GET /v1/journal/summary`（`from`、`to`；每个设备的总数、按名字 / 按地址、名字解析不到、各结果类别、各去向的次数（最多 24 个去向，其余合计）、首次 / 最近出现、MAC；最多 128 个设备）、`POST /v1/journal/clear`（不接受任何参数；同时清空内存里最近结束的连接记录，它们和日志是同一类数据，可能带名字；正在转发的连接不是记录，结束后照常写入）。回答都小于状态套接字的 1 MiB 上限。宿主代理对应 `POST /v1/sniff/journal`、`/v1/sniff/journal/summary`、`/v1/sniff/journal/clear`：口令认证，请求体有界、拒绝未知字段，参数在问转发服务之前先校验一遍（不合格的请求不会到达转发服务），各自只发一个固定请求、回答检查是 JSON 后原样转交。宿主代理没有新的路径、命令或自由参数，也打不开日志文件；它不记录回答内容（正在转发的连接也经这三个请求的回答带出，没有新请求）。结果类别（`RecordClass`）：`ok`、`rejected`、`resolve_failed`、`dial_failed`、`relay_failed`（含上一版的 `upstream_write_failed`）、`no_response`、`client_closed`、`mark`（`unknown_mark`、`mark_missing`）、`shutdown`、`ended_unknown`、`other`；筛选另有 `failed`（上面「失败」那几类）和 `name_unresolved`（名字解析不到、已按地址处理）。汇总每台设备另有 `failed`、`by_end`（各结束方式的次数）、`bytes_up` / `bytes_down` 合计和 `active`（正在转发的条数，不在其它计数里）。
 
+**实时速率与翻页。** 连接日志页用 `GET /api/sniff/journal?active_only=true` 读取内存中的活动连接，可附加 `device`。速率只依赖 `page.active` 和 `page.active_matched`，最多列出最新的 300 条。该请求跳过历史、设备备注和名称查询。旧版本拒绝参数时，本次订阅退回原查询。已结束连接仍由变更通知触发刷新。连接和 DNS 历史都从分片末尾分块读取，设备地址的字节匹配只用于排除不可能命中的行，候选行仍按原筛选条件核对。恢复时遇到非标准地址或残行会停用这项预筛选。
+
 **面板。** `GET /api/sniff/journal`（同样的筛选参数，未知参数拒绝）、`GET /api/sniff/devices`（汇总加备注名）、`PUT` / `DELETE /api/sniff/devices/{地址}/label`、`POST /api/sniff/journal/clear`（请求体必须是 `{"confirm": true}`，界面先弹确认）；都走面板口令。设备就是局域网地址，能取到时带 MAC（`--neigh-if` 的邻居表）；**备注名是面板数据**，存在面板数据库自己的键 `sniff_device_labels` 下（最多 512 个、每个 1–64 个字符），不在拓扑、快照、导出里，也不写进网关的日志。日志内容只经过这几个处理函数：面板不存、不记日志，不进入拓扑、编译结果、差异、部署记录、状态和诊断读数（`TestSniffJournalNeverLeaves` 检查）。界面在嗅探卡片里按需打开（不打开就不读网关）：设备列表（备注名、地址、MAC、最近出现、连接数和正在转发数、失败数、主要去向）→ 设备详情（备注编辑、汇总（结果各类、结束方式、失败、字节）、按去向 / 结果 / 时间 / 名字筛选；「正在转发」单列；每页 50 条翻页，每条显示开始时间、目的地址、协议、判断依据——按名字时的名字或「未记录名字」、按地址时的原因——规则、去向、结果和结束方式 / 原因；展开看来源和 MAC、实际连接地址（连接失败时是最后尝试的地址）、判断耗时、时长、双向字节、失败原因、名字的判断（解析不到时）、套接字标记）。日志旁边列出「结果怎么算」「什么时候记录」（上面两段的要点）和不在日志里的流量；上次没有正常退出时显示提示。手机宽度下两张表都变成卡片。演示模式有合成的日志（演示局域网里虚构的四台设备、RFC 7042 文档 MAC、文档地址段的目的地址、example 名字），由同一个 `sniff.Journal` 生成；降级场景的那一份是按被强行终止的转发服务留下的磁盘状态重新打开的（带「上次没有正常退出」的提示），另有「没有开启」和「在运行但还没有连接」两个场景。
 
 **生成文件的变化。** 开启嗅探的拓扑：`meridian-sniff.service` 多了 `StateDirectory=meridian-sniff`、`StateDirectoryMode=0700` 和 `ExecStart` 里的 `--journal-dir /var/lib/meridian-sniff`；网关的 `meridian-verify.sh` 多一项 `sniff_journal_dir`（目录 0700、文件 0600、属 uid 65530）。单元文件变了，所以装上这一版的第一次安装会**重启**转发服务（不是重载；已建立的被接管连接随之断开），之后规则变化照旧只重载。嗅探关闭的拓扑逐字节不变。
@@ -882,18 +880,20 @@ Compose 文件里的可写挂载是**静态**的一行，不随开关变化：�
 
 地址写死在 `internal/lists`，请求里没有任何 URL：
 
-| 源 | geosite（`<base>/<分类名>`） | China IP（`<base>/china.txt`、`<base>/china6.txt`） |
+| 源 | geosite（`<base>/<分类名>`） | IPv4 和 IPv6 下载地址 |
 | --- | --- | --- |
-| 国内 | `https://cdn.jsdelivr.net/gh/v2fly/domain-list-community@master/data` | `https://cdn.jsdelivr.net/gh/gaoyifan/china-operator-ip@ip-lists` |
-| 海外 | `https://raw.githubusercontent.com/v2fly/domain-list-community/master/data` | `https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists` |
+| 国内 | `https://cdn.jsdelivr.net/gh/v2fly/domain-list-community@master/data` | [IPv4](https://cdn.jsdelivr.net/gh/misakaio/chnroutes2@master/chnroutes.txt) · [IPv6](https://cdn.jsdelivr.net/gh/mayaxcn/china-ip-list@master/chnroute_v6.txt) |
+| 海外 | `https://raw.githubusercontent.com/v2fly/domain-list-community/master/data` | [IPv4](https://raw.githubusercontent.com/misakaio/chnroutes2/master/chnroutes.txt) · [IPv6](https://raw.githubusercontent.com/mayaxcn/china-ip-list/master/chnroute_v6.txt) |
 
-国内源不经过 `raw.githubusercontent.com`。2026-11-12 从用户网关实测 jsDelivr 这两个路径可达（china.txt 约 97 KB / 0.8 s），GitHub raw 大多超时；这只是一次观测，换线路或换时间要重测。宿主上 `meridian-host.service` 的环境变量 `MERIDIAN_GEOSITE_BASE_URL` / `MERIDIAN_CHNROUTE_BASE_URL`（只接受带主机名的 http/https）可以把**国内**源换成局域网副本；面板和请求改不了它。
+国内镜像可能有缓存。两个地址族分别选择来源。宿主可通过 `meridian-host.service` 的 `MERIDIAN_GEOSITE_BASE_URL` 和 `MERIDIAN_CHNROUTE_BASE_URL` 指定国内源的局域网副本。地址只接受带主机名的 HTTP 或 HTTPS。局域网副本和网关保存的文件名仍为 `china.txt` 和 `china6.txt`。
 
 本轮覆盖的“名单”只有这两类。GeoIP / ASN 规则仍然不写进数据面（校验给 `match_not_enforced` 警告），所以没有 GeoIP 或 ASN 数据要下载。其余联网下载不按名单源处理，原样保留：出口上的 regioncheck 镜像（`docker pull`，由运维在出口上做，属于镜像而非名单）、解锁探测访问的服务首页（探测目标，不是数据）、SmartDNS / Mesh 容器镜像、`install.sh` 的 apt 包。
 
 ### 一次更新
 
-只有手动：面板「立即更新」（`POST /api/lists/update`）或宿主上 root 运行 `meridian-update-geosite.sh` / `meridian-update-chnroute.sh`。两个脚本只是 `exec meridian lists-update …`，走的是同一个 host agent 固定动作 `/v1/lists`。本轮不加定时任务。
+面板支持「立即更新」（`POST /api/lists/update`）和定时更新。宿主上的 root 也可以运行 `meridian-update-geosite.sh` 或 `meridian-update-chnroute.sh`。这些更新都通过宿主的 `/v1/lists` 执行，默认启用条目骤减保护。
+
+如果上一版至少有 200 条，新版条数少于上一版的一半，网关会拒绝这个来源的这份名单。所有来源都未能更新、旧版继续生效时，可以在「名单」页最近一次更新中，点被拦截来源旁的「强制更新」。确认前请核对名单、来源和新旧条数。网关只从对应来源重试这份名单，只放行本次条数骤减。下载失败、文件格式错误、条数低于最低要求等情况仍会拦截。后续定时更新沿用原有保护。
 
 1. 下载与检查（不持锁、不改宿主）：每个名单按策略顺序逐个源尝试。geosite 分类在**同一个源**上把它的 include 闭包整个取齐（并发 6，每个文件连接 10 s、单次 60 s、5xx/网络错误重试 1 次、上限 8 MiB；每个名单在每个源上总共 5 min），展开、校验通过才算这个源成功；任何一个子文件失败，整个名单换下一个源重来，不会把两个源的文件拼在一起。China IP 两个地址族各自独立选源。
 2. 发布（持 host agent 的动作锁，最多等 `LockWait`，和安装/回滚互斥）：geosite / 关键词文件各自写临时文件后 `rename`，一个名单要么全新要么全旧；chnroute 把所有通过的地址族放进**一个** `nft -f` 事务（每族 `flush set` + `add element`），nft 接受后才替换 `/var/lib/meridian/lists/china*.txt` 和重载副本 `lists/chnroute.nft`。发布后不在锁内重启 SmartDNS，而是请求一次自动读入（下面「名单与 SmartDNS 自动读入」）。
@@ -933,7 +933,7 @@ Compose 文件里的可写挂载是**静态**的一行，不随开关变化：�
 
 镜像是第三方，服务的是决定流量走向的数据。内容检查只证明“形状对”，不证明“内容真”：
 
-- 能挡住：HTML 错误页 / 门户页（Content-Type 或内容形状）、二进制、空文件、截断（Content-Length 不符、行不完整、China IP 少于 1000 条 IPv4 / 300 条 IPv6）、比上一版少一半以上（上一版至少 200 条时）、China IP 里与保留地址重叠、短于 /8（v4）或 /16（v6）的前缀、IPv4 总量超过 6 亿地址、https 跳转到 http。
+- 始终拦截 HTML 错误页、二进制数据、空文件、下载不完整、China IP 少于 1000 条 IPv4 或 300 条 IPv6、保留地址重叠、短于 /8（IPv4）或 /16（IPv6）的前缀、IPv4 总量超过 6 亿地址，以及 HTTPS 跳转到 HTTP。
 - 挡不住：恶意或过期镜像给出格式正确但内容错误的数据。往 `cn` 里加境外域名，会让这些名字走国内 DoT 并写入 `direct4/6`，即绕过隧道直连；往 China IP 里加境外网段（在上面的上限之内）同理。删掉条目只会让国内流量绕路。jsDelivr 对分支引用有缓存，不同文件可能来自上游不同的提交，也可能比 GitHub 落后。
 - 所以报告里写的是“来源”，不是“已验证”。需要更强保证时，用自己核对过的局域网副本替换国内源。
 
@@ -943,15 +943,17 @@ Compose 文件里的可写挂载是**静态**的一行，不随开关变化：�
 
 | 方法 路径 | 说明 |
 | --- | --- |
-| `GET /api/lists` | `policy`、`saved`（是否显式保存过）、`policies`、`order`（本策略的尝试顺序）、`sources`（编译进程序的地址；宿主 drop-in 的覆盖只出现在报告的 `attempts[].url` 里）、`lists`（`geosite` 分类名、`keywords`、`chnroute`）、`host_available`、`job`（正在跑或最近一次） |
+| `GET /api/lists` | `policy`、`saved`（是否显式保存过）、`policies`、`order`（本策略的尝试顺序）、`sources`（默认地址 `geosite_base`、`chnroute4_url` 和 `chnroute6_url`；宿主 drop-in 的覆盖只出现在报告的 `attempts[].url` 里）、`lists`（`geosite` 分类名、`keywords`、`chnroute`）、`host_available`、`job`（正在跑或最近一次） |
 | `PUT /api/lists/policy` | `{"policy":"domestic|overseas|automatic"}`，写入拓扑设置并返回同上；422 `invalid_field`/`policy`，400 `bad_request` |
+| `PUT /api/lists/schedule` | `interval_hours` 为 1 至 168 小时，填 0 关闭定时更新。 |
 | `POST /api/lists/update` | 可选 `{"lists":["geosite","chnroute"],"policy":"…"}`（空体 = 两类、已保存的策略）。202 `{"job"}`；409 `update_running`（带当前 job）；503 `host_unavailable`；422 `invalid_field`（`lists`/`policy`）或 `invalid_lists`（拓扑里的名称无法提交） |
+| `POST /api/lists/force-update` | 提交最近任务的 `job_id`、单份名单 `list`、来源 `source`、原条数 `previous` 与新条数 `candidate`。202 返回任务，按普通更新轮询。409 表示已有任务或确认已过期。仅被拦截的尝试提供 `shrink` 数量信息，覆盖成功的结果标注 `forced`。 |
 | `GET /api/lists/job` | `{"job"}`：`state` 为 `running` / `done`（宿主执行了，逐个名单看 `report.lists`）/ `failed`（宿主不可达、忙或拒绝，什么都没改）；最近一次在面板重启后仍可读 |
 | `GET /api/lists/status` | 宿主 `status.json`：`published`（每个名单当前生效的来源、URL、时间、条数）和 `last`（最近一次报告，不论从面板还是脚本发起）；503/502 `host_unavailable` |
 
 报告里每个名单：`list`（`geosite:<名>`、`keyword:<id>`、`chnroute4`、`chnroute6`）、`updated`、`kept`、`source`、`url`、`count`、`files`、`dropped`、`current`、`attempts[]`（源、URL、是否成功、错误、耗时）、`error`；整体还有 `ok`、`partial`、`dns_changed`、`dns_restart`（`scheduled`：已请求 SmartDNS 自动读入）、`warnings`。进度只有 running → done/failed 两段，不报告单个文件的进度。
 
-宿主侧固定动作 `POST /v1/lists`（`request_id`、`policy`、`lists`、`geosite`、`keywords`，未知字段拒绝）与只读的 `POST /v1/lists/status`，同样需要 agent 口令和 uid 0。分类名只能是 `[a-z0-9][a-z0-9!_-]{0,63}`，最多 64 个，落到同一文件的名称拒绝；关键词 id `[a-z0-9_]{1,80}`、值 `[A-Za-z0-9._-]{1,64}`，最多 64 个；整个更新 15 分钟上限，调用方断开也会跑完并记录。
+宿主侧固定动作 `POST /v1/lists`（`request_id`、`policy`、`lists`、`geosite`、`keywords` 和可选的 `force_shrink`，未知字段拒绝）与只读的 `POST /v1/lists/status`，同样需要 agent 口令和 uid 0。分类名只能是 `[a-z0-9][a-z0-9!_-]{0,63}`，最多 64 个，落到同一文件的名称拒绝；关键词 id `[a-z0-9_]{1,80}`、值 `[A-Za-z0-9._-]{1,64}`，最多 64 个；整个更新 15 分钟上限，调用方断开也会跑完并记录。
 
 ### 重载后 chnroute
 
@@ -959,11 +961,15 @@ Compose 文件里的可写挂载是**静态**的一行，不随开关变化：�
 
 ## IPv6 和 ROS
 
-网关是 SLAAC 客户端：`accept_ra=2`，因为开了转发之后只有 2 才会收下 RA。不要在这块网卡上跑 radvd，也不要再开一个 DHCP。
+网关设置 `accept_ra=2`，开启转发后仍能接收 ROS 的前缀通告。静态模式由 ROS 发送路由通告。使用[动态局域网 IPv6](user/lan-dual-stack.md)时，宿主机可单独启用 radvd，仅通告默认路由。不要重复通告前缀或另开 DHCP。
 
-测试设备必须自己把 IPv6 默认路由指到网关的链路本地地址，并关掉路由器发现。否则 ROS 的 RA（生存期 2700 秒）会把默认路由写回去，AAAA 和 WebRTC 都会从运营商前缀漏出去。做不到这一点的设备（手机）靠「客户端 IPv6 经本网关」保持关闭：解析器不给走隧道的域名 AAAA，它们的国外访问只走 IPv4 进隧道（见「客户端 IPv6 与 AAAA」）；WebRTC 和直接用 IPv6 地址的连接仍走本地宽带，这一点网关管不到。
+启用「客户端 IPv6 经本网关」前，先核对设备实际采用的 IPv6 默认路由。静态测试设备可手动指定网关并防止路由器通告覆盖默认路由。动态模式下，设备需要继续接收前缀和默认路由通告。仅过滤 AAAA 无法阻止使用已知 IPv6 地址的连接绕开网关。
 
 国内 IPv6 的下一跳是 ROS 在 bridge 上的链路本地地址。示例里写成 `fe80::1`，上线前改成真实地址。
+
+### WebRTC 出口
+
+拓扑中的 `settings.webrtc_group` 可指定一个双栈地区组，留空沿用原有分流。网关在普通分类之后、分配中继之前识别境外 UDP 连接的 [STUN 报文头](https://www.rfc-editor.org/rfc/rfc8489.html#section-5)，让同一连接的后续数据继续使用指定组。国内直连和拒绝规则保持原行为。加密中继无法从密文识别，可用明确的服务域名补充分流。验证时应同时测试域名和直接指定地址的探测服务，并区分公网映射与浏览器本地候选地址。
 
 ## 下发顺序
 
@@ -1020,24 +1026,32 @@ Compose 文件里的可写挂载是**静态**的一行，不随开关变化：�
 
 `POST /api/diff` 除了与上一次应用的快照逐行比较的 `diff`，还返回 `installed`：安装会让网关的**已安装清单**新增、修改、删除哪些文件和资源（`files_added` / `files_changed` / `files_removed`、接口、unit、nft 表、路由表，按清单里的文件哈希比较；没有安装时为 `null`）。已应用但未安装时 `diff` 为空，面板据此列出安装会改的文件；这种情况下没有逐行内容差分（已安装副本不经 API 读出）。
 
-### 实时吞吐：国内与国外、上行与下行（`GET /api/traffic`）
+### 只读查询与增量汇总
 
-网关的 `table inet meridian` 有四个命名计数器 `traffic_up_domestic`、`traffic_up_foreign`、`traffic_down_domestic`、`traffic_down_foreign`（`compile.writeTrafficCounters`，单/双枢纽、远程接入开或关都有）。它们在单独的 `chain traffic`（forward 钩子，优先级 `filter + 10`，在兜底表的 -200 和 QUIC 链之后）里，只计数：没有判定、不改 mark 或 ct mark，所以分类、路由和防火墙结果不变；纯规则差异判定也不受影响（计数块不随规则变化）。只挂 forward，网关自己的隧道外层包（output/input）不会被算进去。
+概览和节点状态轮询共用一份编译摘要。拓扑、解锁结果、Mesh 宿主检测、ECH 列表、WSS 状态、DNS 或 SOCKS 凭据版本变化都会重新计算。每次请求仍读取实际安装清单和任务状态，写操作独立编译。
 
-开启 `settings.sniff` 时，受管 TCP 被重定向到本机转发器（uid 65530），LAN↔转发器这一段是本机投递（input/output），不经过 forward，所以 `chain traffic` 本身看不到。计数块里于是多两条只计数的链，只算转发器↔互联网那一段（避免重复计数）：`traffic_sniff_out`（output，`filter + 20`，在 `sniff_out` 约束之后）按 `meta skuid 65530`、`ct direction original`、TCP 且目的端口不是 53，`mark & 0xff00ffff == 0x64` 且出 LAN 网卡计国内上行，出口 mark 段（去掉中继位）且进 WireGuard 隧道计国外上行；`traffic_sniff_in`（input，`filter + 10`）按 `ct direction reply`、TCP、源端口不是 53、`meta skuid 65530`（依赖 TCP early demux 找到套接字），来自 LAN 网卡计国内下行、来自隧道计国外下行。WireGuard 外层包虽带转发器 uid，但是 UDP、带底层 mark、出 LAN 网卡或 lo，两条都不匹配；wstunnel、网关自己的 DNS 和探测不是这个 uid。关闭 sniff 时输出与以前逐字节相同；这两条链在计数块里，固定摘要同样把它们剥掉。
+DNS 设备汇总仅复用完整且未过期的无筛选快照。正常追加最多增量读取 512 行。清空、分片淘汰、记录编号越界、时间筛选或名称统计无法精确更新时重新扫描。索引只在内存保留一份，设备数超过 128、键数超过 16,384 或键文本超过 768 KiB 时不保留。
+
+### 实时吞吐与用量统计（`GET /api/traffic`）
+
+网关在 `table inet meridian` 中按方向和地区累计 `traffic_up_domestic`、`traffic_up_foreign`、`traffic_down_domestic` 和 `traffic_down_foreign`，同时用 `traffic_ipv4` 和 `traffic_ipv6` 按协议统计同一批字节。两组数字不可相加。转发流量由 `chain traffic` 在兜底和 QUIC 规则之后统计。计数不改变路由或放行决定，未经过网关的流量不在统计范围内。
+
+开启 `settings.sniff` 时，受管 TCP 被重定向到本机转发器（uid 65530），LAN↔转发器这一段是本机投递（input/output），不经过 forward，所以 `chain traffic` 本身看不到。计数块里于是多两条只计数的链，只算转发器↔互联网那一段（避免重复计数）：`traffic_sniff_out`（output，`filter + 20`，在 `sniff_out` 约束之后）按 `meta skuid 65530`、`ct direction original`、TCP 且目的端口不是 53，`mark & 0xff00ffff == 0x64` 且出 LAN 网卡计国内上行，出口 mark 段（去掉中继位）且进 WireGuard 隧道计国外上行；`traffic_sniff_in`（input，`filter + 10`）按 `ct direction reply`、TCP、源端口不是 53、`meta skuid 65530`（依赖 TCP early demux 找到套接字），来自 LAN 网卡计国内下行、来自隧道计国外下行。WireGuard 外层包虽带转发器 uid，但是 UDP、带底层 mark、出 LAN 网卡或 lo，两条都不匹配；wstunnel、网关自己的 DNS 和探测不是这个 uid。关闭 sniff 时不生成这两条链；这两条链在计数块里，固定摘要同样把它们剥掉。
 
 - **上行**：从入口（局域网网卡，远程接入开时加 `mra`）进来的包；mark `0x64` 记国内，出口标记段 `0x101`–最后一个出口/组标记记国外。
 - **下行**：回程包不经分类、不带 mark，按路径判断：`ct direction reply` 且从入口出去，从 WireGuard 隧道进来的记国外，从局域网网卡进来（ROS 的直连回程）的记国内。只认 reply 方向，局域网内部或局域网到 `mra` 的原始方向不会被算成下行。
 
-读取：宿主代理固定、不带参数的 `POST /v1/traffic`（`hostexec.TrafficStatus`）只执行 `nft -j list counters table inet meridian`，只返回这四个计数器的累计 `bytes`/`packets`/`handle`、采样时间 `read_at` 和缺失的名字。面板 `GET /api/traffic` 返回 `{available, read_at, reset, counters: {up_domestic|up_foreign|down_domestic|down_foreign: {bytes, packets}}, missing, code, message}`。面板不算速率：客户端轮询，用相邻两次 `reset=false` 的样本按 Δbytes / Δread_at 计算。某个计数器变小或 nft handle 变了（安装替换了表，计数归零）时 `reset=true`，这个样本只作新的基线。`code`：`agent_unavailable`、`read_failed`、`not_installed`（还没有计数器）。
+面板通过 `POST /v1/traffic?read=counters` 读取网关计数。Linux 宿主首次将原生 Netlink 与 `nft` 返回的名称、句柄及字节和包计数核对，确认兼容后使用原生读取。回退时若句柄缺失，会丢弃该次不兼容的读数。面板按秒采样，关闭浏览器后继续记录。`GET /api/traffic` 保留原始计数和历史累计，另用 `windows` 返回最近 60 秒、24 小时和 7 天的用量。首页默认显示最近 24 小时。IPv6 占比为该时段 IPv6 上下行字节数除以 IPv4 和 IPv6 上下行总字节数。协议计数缺失时无法推算占比。
 
-**活动连接数**（`connections`）：同一个 `POST /v1/traffic` 另外只读连接跟踪表（`hostexec/traffic_conns.go`）：先读 `/proc/net/nf_conntrack`，内核没有这个兼容文件时执行固定的 `conntrack -L -o extended`，都不接受参数。只统计局域网和远程接入设备经网关的连接，TCP 的 `TIME_WAIT`/`CLOSE` 不算活动。逐条判断（本机地址取自 `net.InterfaceAddrs`）：
+首次采样只建立基线，已有的历史累计不会分摊到新时段。统计起点和覆盖时间以实际采样为准，启动不足一天或中间断采时应按实际覆盖范围解读。计数器被替换、回退或网关重启时，实时速率重新建立基线。连续两次有效读数间隔超过 10 秒时不补算。24 小时和 7 天的历史数据按分钟汇总，窗口起点跨过某一段时，按该段的时间比例估算。正常退出会保存最新读数，异常退出时可能缺失最近约 30 秒。
+
+**活动连接数**（`connections`）：只有面板请求时才异步调用 `POST /v1/traffic?read=connections`。多个页面共用扫描结果，约 5 秒刷新，宿主失联时立即作废。旧代理忽略查询参数时仍同时返回两组数据。`hostexec/traffic_conns.go` 逐行读取连接跟踪表，先读 `/proc/net/nf_conntrack`，内核没有这个兼容文件时执行固定的 `conntrack -L -o extended`，都不接受参数。只统计局域网和远程接入设备经网关的连接，TCP 的 `TIME_WAIT`/`CLOSE` 不算活动。逐条判断（本机地址取自 `net.InterfaceAddrs`）：
 - 原始方向源地址是本机：网关自己的连接（隧道外层、wstunnel、DNS 上游、探测、转发器的出站一段），不计。
 - 回程源地址是本机：连接终止在网关。DNS（53/853，含劫持）、面板、SSH、远程接入 WireGuard 端口不计；原始目的不是本机的被重定向 TCP 是 sniff 转发的局域网连接，计一次 `redirected`（转发器出站那段已按上一条排除，不重复）。它走国内还是国外由转发器决定，conntrack 里没有，所以只进 `total`。
 - 回程目的地址在过境网段（`10.66.200.0/24`、`fd66:0:0:ff::/64`）：`transit_snat` 给了出口/组标记的过境地址，计**国外**。
 - 其余（ROS 直连、局域网内、局域网↔远程接入）计**国内**。
 
-不新增 ct mark 位、不改规则集：包 mark 不进 conntrack，ct mark 只有中继分担位，所以按回程元组区分，分类和转发结果不变，金样不变。面板返回 `connections: {available, read_at, scope: "lan_and_remote_access", split, domestic, foreign, redirected, total, code, message}`，`total = domestic + foreign + redirected`；`split=false` 时只有总数。读取失败时 `available=false`、`code=read_failed`、各计数为 `null`（不会冒充 0），且不影响吞吐计数器；旧版宿主代理没有这项时 `connections` 为 `null`。限制：瞬时快照；UDP 按超时未到期的条目计；只经过网关但不在本机建立 conntrack 的流量（如 ROS 直接转发）看不到。
+连接统计按回程元组区分，不依赖中继或透明转发器的连接标记。面板返回 `connections: {available, read_at, scope: "lan_and_remote_access", split, domestic, foreign, redirected, total, code, message}`，`total = domestic + foreign + redirected`；`split=false` 时只有总数。读取失败时 `available=false`、`code=read_failed`、各计数为 `null`（不会冒充 0），且不影响吞吐计数器；旧版宿主代理没有这项时 `connections` 为 `null`。限制：瞬时快照；UDP 按超时未到期的条目计；只经过网关但不在本机建立 conntrack 的流量（如 ROS 直接转发）看不到。
 
 ### 受管 sysctl：写入、生效与显示
 

@@ -982,6 +982,21 @@ function LiveConnections({ initial, initialMatched, device, target, names, showS
   }, [device]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (paused) return;
+    // Older panels, host agents and forwarders reject unknown fields.
+    // Fall back once for this subscription, only on explicit rejection.
+    let legacy = false;
+    const sample = async () => {
+      const source = device || undefined;
+      if (!legacy) {
+        try {
+          return await api.getSniffJournal({ device: source, active_only: true });
+        } catch (error) {
+          if (stopped || !(error instanceof api.ApiError) || error.status !== 400) throw error;
+          legacy = true;
+        }
+      }
+      return api.getSniffJournal({ device: source, limit: 1, page_only: true });
+    };
     let prev = new Map<string, { up: number; down: number; at: number }>();
     let stopped = false;
     let timer = 0;
@@ -989,7 +1004,7 @@ function LiveConnections({ initial, initialMatched, device, target, names, showS
     const tick = async () => {
       if (!document.hidden) {
         try {
-          const v = await api.getSniffJournal({ device: device || undefined, limit: 1, page_only: true });
+          const v = await sample();
           if (stopped) return;
           const at = performance.now();
           const next = new Map<string, { up: number; down: number; at: number }>();

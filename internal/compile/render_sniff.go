@@ -648,11 +648,14 @@ func writeSniffNFT(sb *strings.Builder, t model.Topology, p *sniffPlan, in strin
 	// repeats its SYN after the forwarder's SYN-ACK was seen and the request
 	// socket is gone) keeps the entry's redirect but gets no takeover bit.
 	// classify has marked that very SYN by its original destination in
-	// prerouting (it runs on every packet), so the bit is put back here,
+	// prerouting (it runs on every SYN), so the bit is put back here,
 	// with the relay bits cleared, before the clearing rule below.
+	// Only a locally delivered, redirected SYN can install the client
+	// marker. Never touch an existing ct mark or the separate upstream leg.
 	fmt.Fprintf(sb, `  chain sniff_input {
     type filter hook input priority -10; policy accept;
     tcp dport %[1]d ct status & dnat == 0 drop comment "the forwarder takes only redirected connections"
+    tcp dport %[1]d ct direction original ct state new ct status dnat tcp flags & (fin | syn | rst | ack) == syn meta mark & %[2]s == %[2]s ct mark 0x00000000 ct mark set %[2]s
     tcp dport %[1]d ct status & dnat != 0 tcp flags & (fin | syn | rst | ack) == syn meta mark & %[2]s == 0x00000000 meta mark & %[3]s != 0x00000000 meta mark set meta mark & %[3]s | %[2]s counter name "sniff_resyn" comment "a redirected SYN that was not its connection's first: its own classification and the takeover bit"
     meta l4proto tcp meta mark & %[2]s == 0x00000000 meta mark set 0x00000000 comment "tcp_fwmark_accept is on: other listeners keep mark 0"
   }

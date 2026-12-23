@@ -202,7 +202,7 @@ func renderVerifyScript(t model.Topology, tunnels []Tunnel, exits []ExitPlan, gr
 	}
 	rp := planRemote(t)
 	chn6 := "0"
-	if t.Settings.LANIPv6Prefix != "" || rp != nil {
+	if t.Settings.LANIPv6Prefix != "" || t.Settings.DynamicLANIPv6 || rp != nil {
 		chn6 = "1"
 	}
 	// Route probes: "ip route get … iif …" runs the kernel's forwarding

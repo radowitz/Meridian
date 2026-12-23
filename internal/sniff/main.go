@@ -237,13 +237,18 @@ func (s *Server) StatusHandler() http.Handler {
 		if noJournal(w) {
 			return
 		}
-		n := s.Journal.Clear()
+		result := s.Journal.clear()
 		// The in-memory ring holds the same kind of records (names
 		// included when recorded): "clear" empties it too. Connections
 		// still open are live state, not records; each gets its record
 		// when it ends.
 		s.recent.clear()
-		write(w, map[string]any{"cleared": n, "stats": s.Journal.Stats()})
+		if reason := result.failure(); reason != "" {
+			// The host agent forwards this status with the response text.
+			http.Error(w, reason, http.StatusBadRequest)
+			return
+		}
+		write(w, map[string]any{"cleared": result.cleared, "stats": s.Journal.Stats()})
 	})
 	mux.HandleFunc("POST /v1/connections/disconnect", func(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength != 0 || r.URL.RawQuery != "" {

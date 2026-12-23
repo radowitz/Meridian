@@ -3,7 +3,7 @@
 // the page cancels it. Fake timers, synthetic data only.
 
 import { act, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeApi, panelStatus, renderAt } from "./testing";
 import type { ListsJob, ListsView } from "./types";
 
@@ -24,6 +24,10 @@ const view = (): ListsView => ({
 const flush = async (ms = 0) => {
   for (let i = 0; i < 5; i++) await act(() => vi.advanceTimersByTimeAsync(ms / 5));
 };
+
+// Module loading uses the real event loop. Resolve the lazy shell and
+// route before starting the fake polling clock, even on a cold test run.
+beforeAll(async () => { await Promise.all([import("./PanelShell"), import("./ListsPage")]); });
 
 afterEach(() => {
   vi.useRealTimers();

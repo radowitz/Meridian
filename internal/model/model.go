@@ -332,8 +332,11 @@ type Settings struct {
 	ROSIPv4       string `json:"ros_ipv4"`
 	ROSv6LLA      string `json:"ros_v6_lla"`
 	LANIPv6Prefix string `json:"lan_ipv6_prefix"`
-	ULAPrefix     string `json:"ula_prefix"`
-	PanelBind     string `json:"panel_bind"`
+	// DynamicLANIPv6 uses the on-link prefix learned from the ROS RA.
+	// Advertising a LAN default route is an independent host operation.
+	DynamicLANIPv6 bool   `json:"dynamic_lan_ipv6,omitempty"`
+	ULAPrefix      string `json:"ula_prefix"`
+	PanelBind      string `json:"panel_bind"`
 
 	DomesticDoT []string `json:"domestic_dot"`
 
@@ -410,6 +413,10 @@ type Settings struct {
 	// DefaultGroup carries foreign traffic no rule matched (formerly the
 	// fixed "hk" pool). MigrateRegionGroups sets it to the hk auto group.
 	DefaultGroup string `json:"default_group,omitempty"`
+
+	// WebRTCGroup selects a dual-stack group for foreign UDP connections
+	// starting with STUN/TURN. Empty keeps the normal classification.
+	WebRTCGroup string `json:"webrtc_group,omitempty"`
 
 	// PathQuality is the relay-sharing policy (pathquality.go). Nil means
 	// the defaults; only used with two or more relays.

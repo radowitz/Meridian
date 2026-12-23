@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/radowitz/meridian/internal/compile"
@@ -55,6 +58,7 @@ func (s *Server) registerLists(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/lists/policy", s.putListsPolicy)
 	mux.HandleFunc("PUT /api/lists/schedule", s.putListsSchedule)
 	mux.HandleFunc("POST /api/lists/update", s.postListsUpdate)
+	mux.HandleFunc("POST /api/lists/force-update", s.postListsForceUpdate)
 	mux.HandleFunc("GET /api/lists/job", s.getListsJob)
 	mux.HandleFunc("GET /api/lists/status", s.getListsStatus)
 }
@@ -197,6 +201,84 @@ func (s *Server) postListsUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	job := s.startListsJobLocked(req, false, time.Now().UTC())
 	s.listsMu.Unlock()
+	writeJSON(w, http.StatusAccepted, map[string]any{"job": job})
+}
+
+// Decode exactly five unique fields. A client cannot supply an evidence
+// digest, a URL, a policy, or a second target.
+func decodeListsForce(w http.ResponseWriter, r *http.Request) (string, lists.ForceShrink, bool) {
+	var id string
+	var f lists.ForceShrink
+	fields := map[string]any{"job_id": &id, "list": &f.List, "source": &f.Source, "previous": &f.Previous, "candidate": &f.Candidate}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
+		return "", f, false
+	}
+	for d.More() {
+		tok, err := d.Token()
+		key, _ := tok.(string)
+		if err != nil || fields[key] == nil || d.Decode(fields[key]) != nil {
+			return "", f, false
+		}
+		delete(fields, key)
+	}
+	if tok, err := d.Token(); err != nil || tok != json.Delim('}') {
+		return "", f, false
+	}
+	return id, f, d.Decode(new(any)) == io.EOF && len(fields) == 0 && id != "" && f.Valid()
+}
+
+func (s *Server) postListsForceUpdate(w http.ResponseWriter, r *http.Request) {
+	id, f, ok := decodeListsForce(w, r)
+	if !ok {
+		writeListsErr(w, http.StatusUnprocessableEntity, codeInvalidField, "", "请指定上次更新任务、一份名单、一个来源和确认的条数")
+		return
+	}
+	if s.Lists == nil {
+		writeListsErr(w, http.StatusServiceUnavailable, codeHostUnavailable, "", hostexec.ErrUnavailable.Error())
+		return
+	}
+	s.listsMu.Lock()
+	defer s.listsMu.Unlock()
+	last := s.currentListsJobLocked()
+	if last != nil && last.State == "running" {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "名单更新已在进行", "code": codeUpdateRunning, "job": last})
+		return
+	}
+	if last == nil || last.State != "done" || last.ID != id || last.Report == nil {
+		writeListsErr(w, http.StatusConflict, "stale_job", "", "上次更新记录已失效，请刷新后重新确认")
+		return
+	}
+	confirmed, ok := last.Report.Confirmation(f)
+	if !ok || !slices.Contains(last.Lists, f.Kind()) {
+		writeListsErr(w, http.StatusUnprocessableEntity, codeInvalidLists, "", "名单、来源或条数与上次拦截的记录不符，请刷新后重新确认")
+		return
+	}
+	t, err := s.topology()
+	if err != nil {
+		writeListsErr(w, http.StatusInternalServerError, "storage_error", "", err.Error())
+		return
+	}
+	req, err := prepareListsRequest(t, lists.Policy(f.Source), []string{f.Kind()})
+	if err != nil {
+		writeListsErr(w, http.StatusUnprocessableEntity, codeInvalidLists, "", err.Error())
+		return
+	}
+	if f.Kind() == lists.KindGeosite {
+		name := strings.TrimPrefix(f.List, "geosite:")
+		if !slices.Contains(req.Geosite, name) {
+			writeListsErr(w, http.StatusConflict, "stale_job", "", "该名单已不在当前配置中，请先正常更新名单")
+			return
+		}
+		req.Geosite = []string{name}
+	}
+	req.Force = &confirmed
+	// Consume the confirmation before dispatch, even across a panel restart.
+	if err := s.Store.Put(listsJobKey, "null"); err != nil {
+		writeListsErr(w, http.StatusInternalServerError, "storage_error", "", err.Error())
+		return
+	}
+	job := s.startListsJobLocked(req, false, time.Now().UTC())
 	writeJSON(w, http.StatusAccepted, map[string]any{"job": job})
 }
 
@@ -348,19 +430,23 @@ func (s *Server) runListsJob(job *listsJob, req hostexec.ListsRequest) {
 // currentListsJob is the running or last finished job (nil if none).
 func (s *Server) currentListsJob() *listsJob {
 	s.listsMu.Lock()
-	if s.listsJob != nil {
-		j := *s.listsJob
-		s.listsMu.Unlock()
-		return &j
-	}
-	s.listsMu.Unlock()
-	raw, ok, err := s.Store.Get(listsJobKey)
-	if err != nil || !ok {
-		return nil
-	}
+	defer s.listsMu.Unlock()
+	return s.currentListsJobLocked()
+}
+
+func (s *Server) currentListsJobLocked() *listsJob {
 	var j listsJob
-	if json.Unmarshal([]byte(raw), &j) != nil {
-		return nil
+	if s.listsJob != nil {
+		j = *s.listsJob
+	} else {
+		raw, ok, err := s.Store.Get(listsJobKey)
+		if err != nil || !ok || json.Unmarshal([]byte(raw), &j) != nil || j.ID == "" {
+			return nil
+		}
+	}
+	if j.State == "done" && j.Report != nil {
+		rep := j.Report.WithShrinks()
+		j.Report = &rep
 	}
 	return &j
 }

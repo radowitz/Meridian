@@ -9,7 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NAV } from "./App";
 import { tabGroupOf } from "./page_tabs";
-import { fakeApi, renderAt } from "./testing";
+import { openPanelMenu, fakeApi, renderAt } from "./testing";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -62,6 +62,7 @@ describe("navigation", () => {
       expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
       const main = screen.getByRole("main");
       expect(main).toContainElement(h1);
+      await openPanelMenu();
       const nav = screen.getByRole("navigation", { name: "主导航" });
       // A page of a tab group (page_tabs.ts) selects its group's one menu entry and shows the tabs.
       const page = hash.slice(2);

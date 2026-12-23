@@ -60,6 +60,7 @@ import (
 	"github.com/radowitz/meridian/internal/hubstate"
 	"github.com/radowitz/meridian/internal/model"
 	"github.com/radowitz/meridian/internal/probe"
+	"github.com/radowitz/meridian/internal/store"
 	"github.com/radowitz/meridian/internal/unlock"
 )
 
@@ -69,7 +70,7 @@ type ProbeRuntime interface {
 }
 
 const (
-	probeJobsKey = "unlock_jobs"
+	probeJobsKey = store.UnlockJobsKey
 	maxProbeJobs = 10
 	// probeExitConcurrency matches the agent's MaxProbes default.
 	probeExitConcurrency = 2
@@ -249,11 +250,15 @@ func newItem(adapter string, owners []unlock.Service, ex compile.ProbeExit, fam 
 
 func (s *Server) loadJobs() probeJobsDoc {
 	raw, ok, err := s.Store.Get(probeJobsKey)
-	if err != nil || !ok || raw == "" {
+	if err != nil || !ok {
 		return probeJobsDoc{}
 	}
+	return decodeProbeJobs(raw)
+}
+
+func decodeProbeJobs(raw string) probeJobsDoc {
 	var doc probeJobsDoc
-	if json.Unmarshal([]byte(raw), &doc) != nil {
+	if raw == "" || json.Unmarshal([]byte(raw), &doc) != nil {
 		return probeJobsDoc{}
 	}
 	return doc
@@ -267,7 +272,14 @@ func (s *Server) saveJobs(doc probeJobsDoc) error {
 	if err != nil {
 		return err
 	}
-	return s.Store.Put(probeJobsKey, string(buf))
+	cache := &s.probeJobsSummary
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	revision, err := s.Store.PutUnlockJobs(string(buf))
+	if err == nil {
+		cache.store, cache.revision, cache.status = s.Store, revision, summarizeProbeJobs(doc)
+	}
+	return err
 }
 
 // updateJob applies f to the stored job. Caller holds s.mu.

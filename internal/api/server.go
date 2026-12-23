@@ -38,6 +38,7 @@ import (
 )
 
 type Server struct {
+	statusCache statusCompileCache
 	deviceNames deviceNameCache
 	Store       *store.Store
 	DataDir     string
@@ -132,6 +133,8 @@ type Server struct {
 	// jobMu guards job, the one probe job that may run at a time.
 	jobMu sync.Mutex
 	job   *jobHandle
+	// probeJobsSummary caches the retained history's projection for status.
+	probeJobsSummary probeJobsSummaryCache
 	// identMu guards the last seen exit identities and their change
 	// generations (exit_identity.go).
 	identMu   sync.Mutex
@@ -237,6 +240,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/rollback", s.postRollback)
 	mux.HandleFunc("GET /api/host", s.getHost)
 	mux.HandleFunc("GET /api/status", s.getStatus)
+	mux.HandleFunc("GET /api/overview", s.getOverview)
 	mux.HandleFunc("GET /api/upstream", s.getUpstream)
 	mux.HandleFunc("GET /api/traffic", s.getTraffic)
 	mux.HandleFunc("GET /api/sniff", s.getSniff)

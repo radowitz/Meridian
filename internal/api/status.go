@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/radowitz/meridian/internal/apply"
@@ -80,9 +81,10 @@ type statusJob struct {
 }
 
 type statusView struct {
-	Agent          statusAgent `json:"agent"`
-	ListsAvailable bool        `json:"lists_available"`
-	ProbeAvailable bool        `json:"probe_available"`
+	Carrying       *carryingView `json:"carrying,omitempty"`
+	Agent          statusAgent   `json:"agent"`
+	ListsAvailable bool          `json:"lists_available"`
+	ProbeAvailable bool          `json:"probe_available"`
 	// ProbeReason says why ProbeAvailable is false: "not_configured" (the
 	// panel was started without a probe channel) or "agent_unreachable"
 	// (the channel is configured but meridian-host did not answer the
@@ -110,9 +112,9 @@ type statusView struct {
 	// (validate.EndpointAccess). Absent when the topology does not compile.
 	EndpointAccess *endpointAccessView `json:"endpoint_access,omitempty"`
 	Jobs           struct {
-		Lists  statusJob `json:"lists"`
-		Unlock statusJob `json:"unlock"`
-		Mesh   statusJob `json:"mesh"`
+		Lists  statusJob       `json:"lists"`
+		Unlock statusUnlockJob `json:"unlock"`
+		Mesh   statusJob       `json:"mesh"`
 	} `json:"jobs"`
 }
 
@@ -143,13 +145,11 @@ func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) {
 	if ver, at, ok := ap.PreviousSnapshot(); ok {
 		v.Previous = &statusPrevious{Version: ver, CreatedAt: at}
 	}
-	var built *compile.Bundle
-	v.Install = s.installState(ap, inst, func() (*compile.Bundle, error) {
-		b, err := s.compileTopo(t)
-		built = b
-		return b, err
-	})
-	v.Nodes = s.nodeStates(t, built, v.Install)
+	// All projections of this response must see the same compilation,
+	// including its validation error on an incomplete draft.
+	built, buildErr := s.compileStatus(t)
+	v.Install = built.installState(ap, inst, buildErr)
+	v.Nodes = s.nodeStatesFor(t, built.nodes, v.Install)
 	if v.Nodes == nil {
 		v.Nodes = []nodeInstallState{}
 	}
@@ -159,14 +159,8 @@ func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	v.DeployRun = s.deployStatusOf()
-	ea := built
-	if ea == nil {
-		if b, err := s.compileTopo(t); err == nil {
-			ea = b
-		}
-	}
-	if ea != nil {
-		v.EndpointAccess = newEndpointAccessView(ea.EndpointAccess)
+	if buildErr == nil {
+		v.EndpointAccess = newEndpointAccessView(slices.Clone(built.endpoints))
 	}
 
 	v.Jobs.Lists = statusJob{State: "none"}
@@ -177,30 +171,7 @@ func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	v.Jobs.Unlock = statusJob{State: "none"}
-	s.jobMu.Lock()
-	running := ""
-	if s.job != nil {
-		running = s.job.id
-	}
-	s.jobMu.Unlock()
-	s.mu.Lock()
-	doc := s.loadJobs()
-	s.mu.Unlock()
-	if n := len(doc.Jobs); n > 0 {
-		j := doc.Jobs[n-1]
-		v.Jobs.Unlock = statusJob{State: j.State, ID: j.ID, StartedAt: j.CreatedAt.Format(time.RFC3339), Error: j.Error}
-		if j.FinishedAt != nil {
-			v.Jobs.Unlock.FinishedAt = j.FinishedAt.Format(time.RFC3339)
-		}
-	}
-	if running != "" {
-		if v.Jobs.Unlock.ID != running {
-			v.Jobs.Unlock = statusJob{ID: running}
-		}
-		v.Jobs.Unlock.State = "running"
-		v.Jobs.Unlock.Running = true
-	}
+	v.Jobs.Unlock = s.unlockJobStatus()
 
 	v.Jobs.Mesh = statusJob{State: "none"}
 	if j, err := (&mesh.Deployer{Dir: s.meshDir()}).Load(); err != nil {
@@ -213,6 +184,16 @@ func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) {
 		if !v.Jobs.Mesh.Running {
 			v.Jobs.Mesh.FinishedAt = j.Updated
 		}
+	}
+	// Opt in only for the shell. Limit the extra agent wait and omit the
+	// field on timeout so the independent upstream read remains available.
+	if r.URL.Query().Get("carrying") == "1" {
+		ctx, cancel := context.WithTimeout(r.Context(), 500*time.Millisecond)
+		c := s.carryingHub(ctx, t)
+		if ctx.Err() == nil {
+			v.Carrying = &c
+		}
+		cancel()
 	}
 	writeJSON(w, http.StatusOK, v)
 }
@@ -250,6 +231,14 @@ func (s *Server) agentStatus(ctx context.Context) statusAgent {
 }
 
 func (s *Server) installState(ap apply.Applier, inst apply.Manifest, build func() (*compile.Bundle, error)) statusInstall {
+	b, err := build()
+	return compareInstall(ap, inst, err, func(applied string) bool { return applied == b.Canonical() }, func() bool {
+		d, err := ap.InstalledDiff(b)
+		return err == nil && d != nil && d.Empty()
+	})
+}
+
+func compareInstall(ap apply.Applier, inst apply.Manifest, err error, matches func(string) bool, inSync func() bool) statusInstall {
 	var out statusInstall
 	if !inst.Empty() {
 		v := inst.Version
@@ -257,7 +246,6 @@ func (s *Server) installState(ap apply.Applier, inst apply.Manifest, build func(
 		out.InstalledAt = inst.CreatedAt
 		out.Origin = inst.Origin
 	}
-	b, err := build()
 	if err != nil {
 		out.State = "invalid"
 		out.Error = err.Error()
@@ -271,10 +259,9 @@ func (s *Server) installState(ap apply.Applier, inst apply.Manifest, build func(
 		}
 		return out
 	}
-	canon := b.Canonical()
 	if applied, ok, err := ap.AppliedCanonical(); err == nil && ok {
 		out.Applied = true
-		out.AppliedMatches = applied == canon
+		out.AppliedMatches = matches(applied)
 	}
 	switch {
 	case inst.Empty():
@@ -289,7 +276,7 @@ func (s *Server) installState(ap apply.Applier, inst apply.Manifest, build func(
 		// the redacted bodies on both sides). Only the gateway's files: a
 		// remote node provisioned on its own changes the canonical text of
 		// the whole topology, never the gateway's install.
-		if d, err := ap.InstalledDiff(b); err == nil && d != nil && d.Empty() {
+		if inSync() {
 			out.State = "in_sync"
 		} else {
 			out.State = "changed"

@@ -392,8 +392,18 @@ function listsView(over: Partial<ListsView> = {}): ListsView {
     policies: ["domestic", "overseas", "automatic"],
     order: ["domestic", "overseas"],
     sources: [
-      { name: "domestic", geosite_base: "https://cdn.jsdelivr.net/gh/v2fly/domain-list-community@master/data", chnroute_base: "https://cdn.jsdelivr.net/gh/x" },
-      { name: "overseas", geosite_base: "https://raw.githubusercontent.com/v2fly/domain-list-community/master/data", chnroute_base: "https://raw.githubusercontent.com/x" },
+      {
+        name: "domestic",
+        geosite_base: "https://cdn.jsdelivr.net/gh/v2fly/domain-list-community@master/data",
+        chnroute4_url: "https://cdn.jsdelivr.net/gh/misakaio/chnroutes2@master/chnroutes.txt",
+        chnroute6_url: "https://cdn.jsdelivr.net/gh/mayaxcn/china-ip-list@master/chnroute_v6.txt",
+      },
+      {
+        name: "overseas",
+        geosite_base: "https://raw.githubusercontent.com/v2fly/domain-list-community/master/data",
+        chnroute4_url: "https://raw.githubusercontent.com/misakaio/chnroutes2/master/chnroutes.txt",
+        chnroute6_url: "https://raw.githubusercontent.com/mayaxcn/china-ip-list/master/chnroute_v6.txt",
+      },
     ],
     lists: { geosite: ["cn", "netflix"], keywords: [], chnroute: ["chnroute4", "chnroute6"] },
     host_available: true,

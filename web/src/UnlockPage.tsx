@@ -327,9 +327,8 @@ export default function UnlockPage() {
         // The Rules page reads the shared topology: take the saved targets
         // (and, for 确认, the group's selection) without dropping local edits.
         try {
-          const fresh = await api.getTopology();
           const ids = new Set(r.rules ?? []);
-          doc.applyServerChange((t) => ({
+          await doc.syncServerChange((t, fresh) => ({
             ...t,
             rules: t.rules.map((x) => {
               const y = ids.has(x.id) ? fresh.rules.find((f) => f.id === x.id) : undefined;
@@ -338,7 +337,7 @@ export default function UnlockPage() {
             region_groups: t.region_groups?.map((g) => (g.id === r.group ? (fresh.region_groups ?? []).find((f) => f.id === g.id) ?? g : g)),
           }));
         } catch {
-          /* the next reload shows it */
+          message.warning("出口已保存，暂时无法同步到编辑器。下次保存拓扑时会重试。");
         }
       },
       s.id,

@@ -59,6 +59,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/radowitz/meridian/internal/journalread"
 )
 
 // Fixed names (compile renders them, the host agent uses them; neither
@@ -341,6 +343,7 @@ func (c clearErrs) list() []ClearError {
 }
 
 type segment struct {
+	slow      bool // alternate address spelling or incomplete recovery
 	path      string
 	first     uint64
 	size      int64
@@ -382,8 +385,11 @@ type Journal struct {
 	quit     chan struct{}
 	done     chan struct{}
 
-	mu   sync.Mutex
-	segs []*segment
+	// summaryMu serializes unfiltered readers only. The writer never takes it.
+	summaryMu sync.Mutex
+	summary   *summaryIndex // under mu, detached while a reader refreshes it
+	mu        sync.Mutex
+	segs      []*segment
 	// stuck: segments whose deletion failed, oldest first; all of them are
 	// older than segs. clearAt: when the clear some of them are left from
 	// was asked (zero: none of them is).
@@ -391,10 +397,11 @@ type Journal struct {
 	clearAt time.Time
 	f       *os.File
 	nextID  uint64
-	dirty   bool
 	lastErr time.Time
 	torn    int64
 	cleared *time.Time
+
+	syncTimer *time.Timer // protected by mu, armed only for unsynced writes
 
 	dropped, writeErr, oversized atomic.Uint64
 	closed                       atomic.Bool
@@ -585,6 +592,7 @@ func scanSegment(p string, cut bool) (*segment, int64, uint64, error) {
 		}
 		var r Record
 		if json.Unmarshal(b[off:off+nl], &r) == nil && r.ID > 0 {
+			sg.slow = sg.slow || !journalread.PlainAddress(r.Client, b[off:off+nl])
 			sg.note(&r)
 			if r.ID > maxID {
 				maxID = r.ID
@@ -596,6 +604,7 @@ func scanSegment(p string, cut bool) (*segment, int64, uint64, error) {
 	sg.size = int64(len(b))
 	var torn int64
 	if good < len(b) {
+		sg.slow = true
 		torn = int64(len(b) - good)
 		if cut {
 			if err := os.Truncate(p, int64(good)); err != nil {
@@ -616,10 +625,14 @@ func syncDir(dir string) {
 
 func (j *Journal) run() {
 	defer close(j.done)
-	syncT := time.NewTicker(j.cfg.SyncInterval)
-	defer syncT.Stop()
-	prune := time.NewTicker(time.Minute)
-	defer prune.Stop()
+	started := time.Now()
+	var prune *time.Timer
+	var pruneC <-chan time.Time
+	defer func() {
+		if prune != nil {
+			prune.Stop()
+		}
+	}()
 	batch := make([]Record, 0, 256)
 	drainAll := func() {
 		for {
@@ -633,6 +646,16 @@ func (j *Journal) run() {
 		}
 	}
 	for {
+		if pruneC == nil {
+			j.mu.Lock()
+			haveSegments := len(j.segs) != 0 || len(j.stuck) != 0
+			j.mu.Unlock()
+			if haveSegments {
+				// Keep the original minute cadence while retention has work.
+				prune = time.NewTimer(time.Minute - time.Since(started)%time.Minute)
+				pruneC = prune.C
+			}
+		}
 		select {
 		case r := <-j.ch:
 			batch = append(batch[:0], r)
@@ -661,11 +684,14 @@ func (j *Journal) run() {
 				break
 			}
 			reply <- j.clearNow()
-		case <-syncT.C:
 			j.mu.Lock()
-			j.syncActive()
+			if pruneC != nil && len(j.segs) == 0 && len(j.stuck) == 0 {
+				prune.Stop()
+				pruneC = nil
+			}
 			j.mu.Unlock()
-		case <-prune.C:
+		case <-pruneC:
+			pruneC = nil
 			j.mu.Lock()
 			j.retryStuck(false)
 			j.enforce(0, 0)
@@ -716,9 +742,10 @@ func (j *Journal) writeBatch(batch []Record) {
 		} else {
 			sg.size += int64(buf.Len())
 			for i := range pending {
+				sg.slow = sg.slow || !journalread.PlainAddress(pending[i].Client, nil)
 				sg.note(&pending[i])
 			}
-			j.dirty = true
+			j.scheduleSync()
 		}
 		buf.Reset()
 		pending = pending[:0]
@@ -791,15 +818,42 @@ func (j *Journal) rotate(id uint64) bool {
 		return false
 	}
 	j.f = f
-	j.segs = append(j.segs, &segment{path: p, first: id, size: st.Size()})
+	j.segs = append(j.segs, &segment{path: p, first: id, size: st.Size(), slow: st.Size() != 0})
 	syncDir(j.cfg.Dir)
 	return true
 }
 
+// The first unsynced write starts the interval. Later writes share that
+// deadline, so a continuous stream cannot postpone persistence.
+func (j *Journal) scheduleSync() {
+	if j.syncTimer != nil {
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(j.cfg.SyncInterval, func() {
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		// Rotation or clear may have retired this timer while it was
+		// waiting for mu. It must never sync the replacement segment.
+		if j.syncTimer == timer {
+			j.syncActive()
+		}
+	})
+	j.syncTimer = timer
+}
+
+func (j *Journal) cancelSync() bool {
+	if j.syncTimer == nil {
+		return false
+	}
+	j.syncTimer.Stop()
+	j.syncTimer = nil
+	return true
+}
+
 func (j *Journal) syncActive() {
-	if j.f != nil && j.dirty {
+	if j.cancelSync() && j.f != nil {
 		_ = j.f.Sync()
-		j.dirty = false
 	}
 }
 
@@ -846,6 +900,7 @@ func (j *Journal) enforce(extra int64, extraRecs int) {
 		if active {
 			if old.count > 0 && old.newest.Before(cutoff) {
 				// The only segment is the active one and wholly too old.
+				j.cancelSync()
 				_ = j.f.Close()
 				j.f = nil
 				j.segs = j.segs[:0]
@@ -870,6 +925,7 @@ func (j *Journal) unlink(sg *segment) error {
 // deletion fails the segment is kept in stuck: still indexed, still
 // queryable, tried again later. cleared: a clear asked for it.
 func (j *Journal) discard(sg *segment, cleared bool) error {
+	j.summary = nil
 	err := j.unlink(sg)
 	if err == nil {
 		return nil
@@ -916,7 +972,8 @@ func (j *Journal) retryStuck(all bool) (int, clearErrs) {
 		j.stuck[i] = nil
 	}
 	j.stuck = keep
-	if changed {
+	if changed && !all {
+		// A clear writes the final mark after it has handled all segments.
 		j.saveClearMark()
 	}
 	return n, errs
@@ -1093,7 +1150,7 @@ func (j *Journal) clearNow() ClearReport {
 		_ = j.f.Close()
 		j.f = nil
 	}
-	j.dirty = false
+	j.cancelSync()
 	now := j.now()
 	n, errs := j.retryStuck(true)
 	rep.Cleared = n
@@ -1158,7 +1215,7 @@ func (j *Journal) sweepUntracked(errs *clearErrs, rep *ClearReport) {
 			continue
 		}
 		first, _ := strconv.ParseUint(segNameRe.FindStringSubmatch(n)[1], 10, 64)
-		sg := &segment{path: p, first: first, size: fi.Size()}
+		sg := &segment{path: p, first: first, size: fi.Size(), slow: true}
 		if scanned, _, _, err := scanSegment(p, false); err == nil {
 			scanned.path, scanned.first = p, first
 			sg = scanned
@@ -1382,59 +1439,69 @@ type Page struct {
 	Stats      Stats  `json:"stats"`
 }
 
-type segSnap struct {
-	path string
-	size int64
-}
-
-func (j *Journal) snapshot() []segSnap {
+// The unfiltered page can count whole segments from the writer's
+// metadata, but only when every row is still visible at this cutoff.
+func (j *Journal) snapshot(cutoff time.Time) ([]journalread.Segment, int) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	all := j.all()
-	out := make([]segSnap, len(all))
-	for i, s := range all {
-		out[i] = segSnap{s.path, s.size}
-	}
-	return out
+	return j.snapshotLocked(cutoff)
 }
 
-// each calls fn for every visible record, newest first (at most
-// MaxRecords, none older than MaxAge), until fn returns false. Closed
-// segments are immutable and the active one is read up to the size it had.
-func (j *Journal) each(fn func(r *Record) bool) {
-	cutoff := j.now().Add(-j.cfg.MaxAge)
-	seen := 0
-	segs := j.snapshot()
-	for i := len(segs) - 1; i >= 0; i-- {
-		f, err := os.Open(segs[i].path)
-		if err != nil {
-			continue
-		}
-		b, err := io.ReadAll(io.LimitReader(f, segs[i].size))
-		f.Close()
-		if err != nil {
-			continue
-		}
-		lines := bytes.Split(b, []byte{'\n'})
-		for k := len(lines) - 1; k >= 0; k-- {
-			if len(lines[k]) == 0 {
-				continue
-			}
-			var r Record
-			if json.Unmarshal(lines[k], &r) != nil || r.ID == 0 {
-				continue
-			}
-			if r.Time.Before(cutoff) {
-				continue
-			}
-			if seen++; seen > j.cfg.MaxRecords {
-				return
-			}
-			if !fn(&r) {
-				return
-			}
+func (j *Journal) snapshotLocked(cutoff time.Time) ([]journalread.Segment, int) {
+	all := j.all()
+	out := make([]journalread.Segment, len(all))
+	exact := len(j.stuck) == 0
+	total := 0
+	for i, s := range all {
+		out[i] = journalread.Segment{Path: s.path, Size: s.size, Count: s.count, Slow: s.slow}
+		total += s.count
+		if s.slow || s.oldest.Before(cutoff) {
+			exact = false
 		}
 	}
+	if !exact || total > j.cfg.MaxRecords {
+		total = -1
+	}
+	return out, total
+}
+
+// Check file availability outside the writer lock. A missing or short
+// segment must not be counted solely because it was in the snapshot.
+func readable(segs []journalread.Segment) bool {
+	for _, s := range segs {
+		f, err := os.Open(s.Path)
+		if err != nil {
+			return false
+		}
+		info, err := f.Stat()
+		f.Close()
+		if err != nil || !info.Mode().IsRegular() || info.Size() < s.Size {
+			return false
+		}
+	}
+	return true
+}
+
+func (j *Journal) each(fn func(*Record) bool) {
+	cutoff := j.now().Add(-j.cfg.MaxAge)
+	segs, _ := j.snapshot(cutoff)
+	j.eachSnapshot(segs, cutoff, netip.Addr{}, nil, fn)
+}
+
+func (j *Journal) eachSnapshot(segs []journalread.Segment, cutoff time.Time, device netip.Addr, onGap func(), fn func(*Record) bool) {
+	seen := 0
+	journalread.Walk(segs, j.cfg.MaxRecords, device, onGap, func(line []byte) bool {
+		var r Record
+		if json.Unmarshal(line, &r) != nil || r.ID == 0 || r.Time.Before(cutoff) {
+			return true
+		}
+		seen++
+		if seen > j.cfg.MaxRecords {
+			return false
+		}
+
+		return fn(&r)
+	})
 }
 
 func (p parsedQuery) match(r *Record) bool {
@@ -1479,8 +1546,21 @@ func (j *Journal) Query(q Query) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
+	cutoff := j.now().Add(-j.cfg.MaxAge)
+	segs, total := j.snapshot(cutoff)
+	if q != (Query{Limit: q.Limit, Before: q.Before}) || total <= p.Limit {
+		total = -1
+	}
+	page := j.readPage(p, segs, cutoff, total)
+	page.Stats = j.Stats()
+	return page, nil
+}
+
+func (j *Journal) readPage(p parsedQuery, segs []journalread.Segment, cutoff time.Time, total int) Page {
 	page := Page{Records: []Record{}}
-	j.each(func(r *Record) bool {
+	// A rotation, clear or I/O failure after the initial checks makes
+	// the cached total unusable. Keep counting the rows actually read.
+	j.eachSnapshot(segs, cutoff, p.device, func() { total = -1 }, func(r *Record) bool {
 		if !p.match(r) {
 			return true
 		}
@@ -1493,11 +1573,14 @@ func (j *Journal) Query(q Query) (Page, error) {
 			page.Records = append(page.Records, *r)
 		case page.NextBefore == 0:
 			page.NextBefore = page.Records[len(page.Records)-1].ID
+			if total >= 0 && readable(segs) {
+				page.Matched = total
+				return false
+			}
 		}
 		return true
 	})
-	page.Stats = j.Stats()
-	return page, nil
+	return page
 }
 
 // NameCount is one name and how often it was asked.
@@ -1555,98 +1638,15 @@ func (j *Journal) Summary(q SummaryQuery) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
-	by := map[string]*DeviceSummary{}
-	const maxTracked = 4096
+	if q == (SummaryQuery{}) {
+		return j.allDevices(), nil
+	}
+	idx := newSummaryIndex()
 	j.each(func(r *Record) bool {
-		if (!from.IsZero() && r.Time.Before(from)) || (!to.IsZero() && !r.Time.Before(to)) {
-			return true
-		}
-		d := by[r.Client]
-		if d == nil {
-			if len(by) >= maxTracked {
-				return true
-			}
-			d = &DeviceSummary{Device: r.Client, FirstSeen: r.Time, LastSeen: r.Time, ByResult: map[string]int{}, ByGroup: map[string]int{}, names: map[string]int{}}
-			by[r.Client] = d
-		}
-		d.Total++
-		if r.Time.Before(d.FirstSeen) {
-			d.FirstSeen = r.Time
-		}
-		if r.Time.After(d.LastSeen) {
-			d.LastSeen = r.Time
-		}
-		switch {
-		case r.MAC == "":
-			d.NoMAC++
-		default:
-			if d.MAC == "" {
-				d.MAC = r.MAC // newest first
-			}
-			known := false
-			for _, m := range d.MACs {
-				known = known || m == r.MAC
-			}
-			if !known && len(d.MACs) < SummaryMACs {
-				d.MACs = append(d.MACs, r.MAC)
-			}
-		}
-		d.ByResult[r.Result]++
-		g := r.Group
-		if g == "" {
-			g = "unknown"
-		}
-		d.ByGroup[g]++
-		if _, ok := d.names[r.Name]; ok || len(d.names) < summaryNameTrack {
-			d.names[r.Name]++
-		} else {
-			d.NamesTruncated = true
+		if (from.IsZero() || !r.Time.Before(from)) && (to.IsZero() || r.Time.Before(to)) {
+			idx.add(r, false)
 		}
 		return true
 	})
-	type kv struct {
-		k string
-		n int
-	}
-	top := func(m map[string]int) []kv {
-		all := make([]kv, 0, len(m))
-		for k, n := range m {
-			all = append(all, kv{k, n})
-		}
-		sort.Slice(all, func(a, b int) bool { return all[a].n > all[b].n || all[a].n == all[b].n && all[a].k < all[b].k })
-		return all
-	}
-	out := Summary{Devices: []DeviceSummary{}}
-	for _, d := range by {
-		if len(d.ByGroup) > SummaryGroups {
-			all := top(d.ByGroup)
-			d.ByGroup = map[string]int{}
-			for i, x := range all {
-				if i < SummaryGroups {
-					d.ByGroup[x.k] = x.n
-				} else {
-					d.OtherGroups += x.n
-				}
-			}
-		}
-		d.DistinctNames = len(d.names)
-		d.TopNames = []NameCount{}
-		for i, x := range top(d.names) {
-			if i >= SummaryNames {
-				break
-			}
-			d.TopNames = append(d.TopNames, NameCount{Name: x.k, Count: x.n})
-		}
-		d.names = nil
-		out.Devices = append(out.Devices, *d)
-	}
-	sort.Slice(out.Devices, func(a, b int) bool {
-		da, db := out.Devices[a], out.Devices[b]
-		return da.LastSeen.After(db.LastSeen) || da.LastSeen.Equal(db.LastSeen) && da.Device < db.Device
-	})
-	if len(out.Devices) > SummaryDevices {
-		out.Devices, out.Truncated = out.Devices[:SummaryDevices], true
-	}
-	out.Stats = j.Stats()
-	return out, nil
+	return idx.result(j.Stats()), nil
 }

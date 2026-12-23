@@ -81,8 +81,16 @@ func TestTrafficCountersPresentAllVariants(t *testing.T) {
 			t.Fatalf("%s: no traffic counters", name)
 		}
 		for _, c := range TrafficCounterNames {
-			if !strings.Contains(blk, "  counter "+c+" {\n") || !strings.Contains(blk, "counter name \""+c+"\"\n") {
-				t.Errorf("%s: counter %s not declared and used", name, c)
+			if strings.Count(blk, "  counter "+c+" {\n") != 1 {
+				t.Errorf("%s: counter %s must be declared exactly once", name, c)
+			}
+		}
+		for _, direction := range []string{"up_domestic", "up_foreign", "down_domestic", "down_foreign"} {
+			for _, family := range []string{"ipv4", "ipv6"} {
+				end := "meta nfproto " + family + " counter name \"traffic_" + direction + "\" counter name \"traffic_" + family + "\"\n"
+				if strings.Count(blk, end) != 1 {
+					t.Errorf("%s: want exactly one matching pair %q", name, end)
+				}
 			}
 		}
 		// Count only: no verdict, no mark or ct mark change.
@@ -132,6 +140,16 @@ func TestTrafficCountersSniff(t *testing.T) {
 			if blk == "" || strings.Count(body, blk) != 1 {
 				t.Fatalf("%s/%v: traffic block missing or repeated", name, on)
 			}
+			// Every existing traffic match must have exactly one rule per
+			// family with both counters in the same rule.
+			for _, direction := range []string{"up_domestic", "up_foreign", "down_domestic", "down_foreign"} {
+				for _, family := range []string{"ipv4", "ipv6"} {
+					pair := "meta nfproto " + family + " counter name \"traffic_" + direction + "\" counter name \"traffic_" + family + "\""
+					if got, want := strings.Count(blk, pair), map[bool]int{false: 1, true: 2}[on]; got != want {
+						t.Errorf("%s/%v: %q occurs %d times, want %d", name, on, pair, got, want)
+					}
+				}
+			}
 			has := strings.Contains(body, "skuid 65530") && strings.Contains(body, "chain sniff_out {")
 			if has != on {
 				t.Fatalf("%s/%v: sniff rendered %v", name, on, has)
@@ -171,8 +189,8 @@ func TestTrafficCountersSniff(t *testing.T) {
 						}
 					}
 				}
-				if lines != 2 {
-					t.Errorf("%s: want domestic+foreign counters, got %d:\n%s", name, lines, sec.s)
+				if lines != 4 {
+					t.Errorf("%s: want domestic+foreign counters for both protocols, got %d:\n%s", name, lines, sec.s)
 				}
 			}
 			if !strings.Contains(out, "meta mark & 0xff00ffff == 0x64") && !strings.Contains(out, "== 0x64 oifname") {

@@ -8,7 +8,7 @@ package compile
 const shareTransactionShell = `
 SH_TXN="${SH_APPLIED%/*}/switch"
 share_lock() {
-  mkdir -p "$SH_TXN" || return 4
+  [ -d "$SH_TXN" ] || mkdir -p "$SH_TXN" || return 4
   chmod 700 "$SH_TXN" || return 4
   exec 8>>"$SH_TXN/lock" || return 4
   flock -w 30 8 || return 4
@@ -49,7 +49,7 @@ SH_GUARD
 share_guard_off() { nft delete table inet meridian_switch; }
 share_atomic_copy() {
   local src="$1" dst="$2"
-  mkdir -p "${dst%/*}" || return 4
+  [ -d "${dst%/*}" ] || mkdir -p "${dst%/*}" || return 4
   cp "$src" "$dst.next" && mv -f "$dst.next" "$dst" || return 4
 }
 share_error() {
@@ -208,18 +208,29 @@ share_candidate() {
 }
 # share_once KEY UP DES ARGS…: the same applied decision is not re-applied
 # (no fence, no kernel change); its fresh status is published onto the current
-# snapshot. Every 12th call re-applies in full (a protected transaction) so a
-# map or route changed behind the loop's back heals. A held or blocked switch
-# never takes the shortcut.
+# snapshot. Every 12th call verifies the kernel under the switch lock.
+# Drift or an inconclusive read takes the full protected transaction.
+# A held or blocked switch never takes the shortcut.
 SH_ONCE=0
 share_once() {
   local key="$1" cur
   shift
   SH_ONCE=$((SH_ONCE + 1))
-  if [ "${SH_LOCKED:-0}" = 1 ] && [ $((SH_ONCE % 12)) -ne 0 ] && [ -f "$SH_APPLIED" ] && [ "$key" = "$(cat "$SH_APPLIED")" ] &&
+  if [ "${SH_LOCKED:-0}" = 1 ] && [ -f "$SH_APPLIED" ] && [ "$key" = "$(<"$SH_APPLIED")" ] &&
     [ ! -e "$SH_TXN/blocked" ] && [ ! -e "$SH_TXN/pending" ] && [ ! -e "$SH_TXN/failed" ] && [ -f "$SH_TXN/current" ]; then
     read -r cur < "$SH_TXN/current" || return 4
+    case "$cur" in *[!A-Za-z0-9-]*|'') return 4 ;; snapshot-*) ;; *) return 4 ;; esac
+    if [ "$(<"$SH_TXN/$cur/version")" != "$SH_VERSION" ] || [ "$(<"$SH_TXN/$cur/args")" != "$key" ] ||
+      { [ $((SH_ONCE % 12)) -eq 0 ] && ! share_plan check "$@"; }; then
+      share_apply "$@"
+      return $?
+    fi
     [ -n "${SH_CANDIDATE:-}" ] && [ -f "$SH_CANDIDATE/status" ] || return 4
+    # A shell handoff has no Go history. Invalidate it before publishing
+    # shell status so a later compensation cannot revive stale measurements.
+    if [ ! -f "$SH_CANDIDATE/state" ] && [ -e "$SH_TXN/$cur/state" ]; then
+      rm -f "$SH_TXN/$cur/state" || return 4
+    fi
     share_publish || return 4
     share_atomic_copy "$SH_CANDIDATE/status" "$SH_TXN/$cur/status" || return 4
     if [ -f "$SH_CANDIDATE/state" ]; then share_atomic_copy "$SH_CANDIDATE/state" "$SH_TXN/$cur/state" || return 4; fi

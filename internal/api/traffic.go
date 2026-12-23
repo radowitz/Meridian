@@ -10,13 +10,14 @@ import (
 	"time"
 
 	"github.com/radowitz/meridian/internal/hostexec"
+	"github.com/radowitz/meridian/internal/store"
 )
 
 // GET /api/traffic: the gateway's cumulative forwarded-throughput counters
 // (domestic / foreign, up / down; compile.writeTrafficCounters), read
 // through the host agent's fixed /v1/traffic. The panel does not compute
 // rates: a client polls, and rate = Δbytes / Δread_at between two samples
-// whose reset is false. reset is true when any counter went backwards or its
+// whose reset is false. reset is true when any directional counter went backwards or its
 // nft handle changed since the previous read the panel served (an apply
 // replaces table inet meridian and zeroes the counters); such a sample is a
 // new baseline, not a rate.
@@ -39,20 +40,29 @@ type TrafficRuntime interface {
 	TrafficStatus(ctx context.Context) (hostexec.TrafficStatus, error)
 }
 
+type splitTrafficRuntime interface {
+	TrafficCounters(context.Context) (hostexec.TrafficStatus, error)
+	TrafficConnections(context.Context) (*hostexec.ConnCounts, error)
+}
+
 type trafficSample struct {
 	Bytes   uint64 `json:"bytes"`
 	Packets uint64 `json:"packets"`
 }
 
 type trafficView struct {
-	Available bool                     `json:"available"`
-	ReadAt    string                   `json:"read_at,omitempty"`
-	Reset     bool                     `json:"reset"`
-	Epoch     uint64                   `json:"counter_epoch,omitempty"`
-	Counters  map[string]trafficSample `json:"counters"`
-	Missing   []string                 `json:"missing,omitempty"`
-	Code      string                   `json:"code,omitempty"`
-	Message   string                   `json:"message,omitempty"`
+	// Transport failures invalidate a concurrent scan. An agent that
+	// answered with an nft error can still supply connection counts.
+	requestFailed bool
+	Windows       map[string]trafficWindow `json:"windows,omitempty"`
+	Available     bool                     `json:"available"`
+	ReadAt        string                   `json:"read_at,omitempty"`
+	Reset         bool                     `json:"reset"`
+	Epoch         uint64                   `json:"counter_epoch,omitempty"`
+	Counters      map[string]trafficSample `json:"counters"`
+	Missing       []string                 `json:"missing,omitempty"`
+	Code          string                   `json:"code,omitempty"`
+	Message       string                   `json:"message,omitempty"`
 	// Connections is null when the agent is unreachable or too old to read them.
 	Connections *connView            `json:"connections"`
 	UsageSince  map[string]time.Time `json:"usage_since,omitempty"`
@@ -88,7 +98,10 @@ func connectionsView(c *hostexec.ConnCounts) *connView {
 	return v
 }
 
-const trafficUsageKey = "gateway_traffic_usage"
+const (
+	trafficUsageKey    = store.TrafficUsageKey
+	trafficConnRefresh = 5 * time.Second
+)
 
 type trafficUsageCounter struct {
 	Total     uint64
@@ -98,42 +111,58 @@ type trafficUsageCounter struct {
 }
 
 type trafficLast struct {
-	mu       sync.Mutex
-	seen     map[string]hostexec.TrafficCounter
-	bootID   string
-	epoch    uint64
-	sampling bool
-	latest   trafficView
-	usage    map[string]trafficUsageCounter
-	savedAt  time.Time
-	dirty    bool
+	mu      sync.Mutex
+	seen    map[string]hostexec.TrafficCounter
+	bootID  string
+	epoch   uint64
+	rateAt  int64
+	history trafficHistory
+	// Serving snapshots must not wait on SQLite or sample computation.
+	snapshotMu     sync.Mutex
+	done           chan struct{}
+	latest         trafficView
+	sampleCtx      context.Context
+	conn           *connView
+	connAt         time.Time
+	connCancel     context.CancelFunc
+	connGeneration uint64
+	usage          map[string]trafficUsageCounter
+	savedAt        time.Time
+	dirty          bool
 }
 
 // StartTrafficSampler shares a single host probe among all dashboard tabs and
 // collects usage even when the dashboard is closed.
-func (s *Server) StartTrafficSampler(ctx context.Context) {
+func (s *Server) StartTrafficSampler(ctx context.Context) <-chan struct{} {
+	t := &s.traffic
+	t.snapshotMu.Lock()
+	defer t.snapshotMu.Unlock()
+	if t.done != nil {
+		return t.done
+	}
 	if s.Traffic == nil {
-		return
+		done := make(chan struct{})
+		close(done)
+		return done
 	}
-	s.traffic.mu.Lock()
-	if s.traffic.sampling {
-		s.traffic.mu.Unlock()
-		return
-	}
-	s.traffic.sampling = true
-	s.traffic.latest = trafficView{Counters: map[string]trafficSample{}}
-	s.traffic.mu.Unlock()
+	t.done = make(chan struct{})
+	t.sampleCtx = ctx
+	t.latest = trafficView{Counters: map[string]trafficSample{}}
 	go s.sampleTraffic(ctx)
+	return t.done
 }
 
 func (s *Server) sampleTraffic(ctx context.Context) {
+	defer close(s.traffic.done)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	read := s.Traffic.TrafficStatus
+	if split, ok := s.Traffic.(splitTrafficRuntime); ok {
+		read = split.TrafficCounters
+	}
 	for ctx.Err() == nil {
-		v := s.readTraffic(ctx)
-		s.traffic.mu.Lock()
-		s.traffic.latest = v
-		s.traffic.mu.Unlock()
+		v := s.readTrafficWith(ctx, read)
+		s.traffic.publishTraffic(v)
 		select {
 		case <-ctx.Done():
 		case <-ticker.C:
@@ -144,22 +173,46 @@ func (s *Server) sampleTraffic(ctx context.Context) {
 	s.traffic.mu.Unlock()
 }
 
-func (s *Server) loadTrafficUsage() {
+func (t *trafficLast) publishTraffic(v trafficView) {
+	t.snapshotMu.Lock()
+	defer t.snapshotMu.Unlock()
+	if v.requestFailed && !t.latest.requestFailed {
+		t.conn, t.connAt = nil, time.Time{}
+		t.connGeneration++
+		if t.connCancel != nil {
+			t.connCancel()
+			t.connCancel = nil
+		}
+	}
+	t.latest = v
+}
+
+func (s *Server) loadTrafficUsage() error {
 	if s.traffic.usage != nil {
-		return
+		return nil
 	}
 	var usage map[string]trafficUsageCounter
 	if s.Store != nil {
-		if raw, ok, err := s.Store.Get(trafficUsageKey); err == nil && ok {
+		raw, ok, err := s.Store.Get(trafficUsageKey)
+		if err != nil {
+			return err
+		}
+		if ok {
 			if err := json.Unmarshal([]byte(raw), &usage); err != nil {
-				log.Printf("load traffic usage: %v", err)
+				return err
 			}
 		}
+		minutes, live, err := s.Store.TrafficHistory()
+		if err != nil {
+			return err
+		}
+		s.traffic.history = trafficHistory{minutes: minutes, live: live, clean: len(minutes)}
 	}
 	if usage == nil {
 		usage = make(map[string]trafficUsageCounter)
 	}
 	s.traffic.usage = usage
+	return nil
 }
 
 func (s *Server) saveTrafficUsage(now time.Time, checkpoint bool) {
@@ -169,12 +222,14 @@ func (s *Server) saveTrafficUsage(now time.Time, checkpoint bool) {
 	s.traffic.savedAt = now
 	raw, err := json.Marshal(s.traffic.usage)
 	if err == nil {
-		err = s.Store.Put(trafficUsageKey, string(raw))
+		h := &s.traffic.history
+		err = s.Store.SaveTraffic(string(raw), h.minutes, h.live, h.clean)
 	}
 	if err != nil {
 		log.Printf("save traffic usage: %v", err)
 		return
 	}
+	s.traffic.history.clean = len(s.traffic.history.minutes)
 	s.traffic.dirty = false
 }
 
@@ -226,24 +281,57 @@ func trafficKey(name string) string {
 }
 
 func (s *Server) getTraffic(w http.ResponseWriter, r *http.Request) {
-	s.traffic.mu.Lock()
-	sampling, v := s.traffic.sampling, s.traffic.latest
-	s.traffic.mu.Unlock()
+	t := &s.traffic
+	t.snapshotMu.Lock()
+	sampling, v := t.done != nil, t.latest
+	if split, ok := s.Traffic.(splitTrafficRuntime); sampling && ok && v.Connections == nil && !v.requestFailed {
+		age := time.Since(t.connAt)
+		if age < 2*trafficConnRefresh {
+			v.Connections = t.conn
+		}
+		if age >= trafficConnRefresh && t.connCancel == nil && t.sampleCtx.Err() == nil {
+			ctx, cancel := context.WithTimeout(t.sampleCtx, 10*time.Second)
+			t.connCancel = cancel
+			go t.readTrafficConnections(ctx, cancel, split, t.connGeneration)
+		}
+	}
+	t.snapshotMu.Unlock()
 	if !sampling {
 		v = s.readTraffic(r.Context())
 	}
-	writeJSON(w, http.StatusOK, v)
+	writeTraffic(w, r, v)
+}
+
+// Only a page poll requests a scan. Keep slow conntrack reads off the byte
+// sampler and share one scan and its result across all polling pages.
+func (t *trafficLast) readTrafficConnections(ctx context.Context, cancel context.CancelFunc, split splitTrafficRuntime, generation uint64) {
+	defer cancel()
+	c, err := split.TrafficConnections(ctx)
+	t.snapshotMu.Lock()
+	defer t.snapshotMu.Unlock()
+	if generation != t.connGeneration {
+		return
+	}
+	t.connCancel, t.connAt = nil, time.Now()
+	t.conn = nil
+	if err == nil && ctx.Err() == nil {
+		t.conn = connectionsView(c)
+	}
 }
 
 func (s *Server) readTraffic(ctx context.Context) trafficView {
-	v := trafficView{Counters: map[string]trafficSample{}}
 	if s.Traffic == nil {
-		v.Code, v.Message = "agent_unavailable", "没有配置 host agent，读不到流量计数"
-		return v
+		return trafficView{Counters: map[string]trafficSample{}, Code: "agent_unavailable", Message: "没有配置 host agent，读不到流量计数"}
 	}
+	return s.readTrafficWith(ctx, s.Traffic.TrafficStatus)
+}
+
+func (s *Server) readTrafficWith(ctx context.Context, read func(context.Context) (hostexec.TrafficStatus, error)) trafficView {
+	v := trafficView{Counters: map[string]trafficSample{}}
 	ctx, cancel := context.WithTimeout(ctx, statusAgentTimeout)
 	defer cancel()
-	st, err := s.Traffic.TrafficStatus(ctx)
+	st, err := read(ctx)
+	v.requestFailed = err != nil
 	v.ReadAt = st.ReadAt
 	if err == nil {
 		v.Connections = connectionsView(st.Connections)
@@ -255,19 +343,36 @@ func (s *Server) readTraffic(ctx context.Context) trafficView {
 		v.Code, v.Message = "read_failed", err.Error()
 	case st.Error != "":
 		v.Code, v.Message = "read_failed", st.Error
+	case st.Counters == nil:
+		v.Code, v.Message = "read_failed", "host agent 未返回流量计数器列表"
 	}
 	s.traffic.mu.Lock()
 	defer s.traffic.mu.Unlock()
-	s.loadTrafficUsage()
-	defer func() { s.saveTrafficUsage(time.Now(), v.Reset) }()
+	checkpoint := false
+	if err := s.loadTrafficUsage(); err != nil {
+		// Preserve raw speed readings without overwriting unread history.
+		log.Printf("load traffic usage: %v", err)
+	} else {
+		defer func() { s.saveTrafficUsage(time.Now(), v.Reset || checkpoint) }()
+	}
 	if v.Code != "" {
+		s.traffic.history.at = 0
+		s.traffic.clearTrafficRate()
 		s.populateTrafficUsage(&v)
 		return v
 	}
+	rateAt := trafficTimestamp(st.ReadAt)
 	for _, m := range st.Missing {
+		if m == "traffic_ipv4" || m == "traffic_ipv6" {
+			continue
+		}
 		v.Missing = append(v.Missing, trafficKey(m))
 	}
 	if len(st.Counters) == 0 {
+		checkpoint = s.traffic.clearMissingTrafficUsage(nil)
+		v.Windows = s.traffic.windows(rateAt, nil, false)
+		s.traffic.seen = nil
+		s.traffic.clearTrafficRate()
 		v.Code, v.Message = "not_installed", "网关还没有流量计数器（还没有按当前版本安装）"
 		s.populateTrafficUsage(&v)
 		return v
@@ -279,12 +384,22 @@ func (s *Server) readTraffic(ctx context.Context) trafficView {
 	for _, c := range st.Counters {
 		next[c.Name] = c
 		v.Counters[trafficKey(c.Name)] = trafficSample{Bytes: c.Bytes, Packets: c.Packets}
+		if c.Name == "traffic_ipv4" || c.Name == "traffic_ipv6" {
+			continue
+		}
 		if p, ok := s.traffic.seen[c.Name]; ok && counterReset(p, c) {
 			v.Reset = true
 		}
+		if s.traffic.usage == nil {
+			continue
+		}
 		p, known := s.traffic.usage[c.Name]
 		delta := c.Bytes
-		if known && !counterReset(p.Sample, c) && (p.BootID == "" || st.BootID == "" || p.BootID == st.BootID) {
+		if known && p.Sample.Name == "" {
+			// An authoritative read saw this counter disappear. A new object
+			// can reuse the same handle and already exceed the old value.
+			v.Reset = true
+		} else if known && !counterReset(p.Sample, c) && (p.BootID == "" || st.BootID == "" || p.BootID == st.BootID) {
 			delta -= p.Sample.Bytes
 		}
 		if !known || p.Sample != c || (st.BootID != "" && p.BootID != st.BootID) {
@@ -302,16 +417,45 @@ func (s *Server) readTraffic(ctx context.Context) trafficView {
 			s.traffic.dirty = true
 		}
 	}
+	checkpoint = s.traffic.clearMissingTrafficUsage(next)
+	if s.traffic.usage != nil {
+		v.Windows = s.traffic.windows(rateAt, next, bootChanged)
+	}
 	s.traffic.seen = next
-	if v.Reset {
+	prevRateAt := s.traffic.rateAt
+	if v.Reset || (prevRateAt > 0 && (rateAt <= prevRateAt || rateAt-prevRateAt > int64(trafficMaxGap))) {
 		s.traffic.epoch++
 	}
+	s.traffic.rateAt = rateAt
 	v.Epoch = s.traffic.epoch
 	if st.BootID != "" {
 		s.traffic.bootID = st.BootID
 	}
 	s.populateTrafficUsage(&v)
 	return v
+}
+
+func (t *trafficLast) clearMissingTrafficUsage(next map[string]hostexec.TrafficCounter) bool {
+	changed := false
+	for name, usage := range t.usage {
+		if _, found := next[name]; found || usage.Sample.Name == "" {
+			continue
+		}
+		// Keep the lifetime total and its start date. An empty sample records
+		// the missing baseline in the existing checkpoint format.
+		usage.Sample = hostexec.TrafficCounter{}
+		t.usage[name] = usage
+		changed = true
+	}
+	t.dirty = t.dirty || changed
+	return changed
+}
+
+func (t *trafficLast) clearTrafficRate() {
+	if t.rateAt != 0 {
+		t.epoch++
+		t.rateAt = 0
+	}
 }
 
 func counterReset(p, c hostexec.TrafficCounter) bool {

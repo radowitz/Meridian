@@ -135,13 +135,21 @@ type Daemon struct {
 	stepMu     sync.Mutex
 	journalDir string
 	fault      Fault
+	rawWatch   rawWatch
+}
+
+// rawWatch reports whether a raw directory needs a full sweep. A failed
+// watch reports changes until it can be installed again.
+type rawWatch interface {
+	changed() bool
+	close()
 }
 
 // NewDaemon opens the journal and builds the reader for cfg; lookup is the
 // MAC lookup (nil: none). A journal that cannot be opened is not fatal.
 func NewDaemon(cfg DaemonConfig, lookup func(netip.Addr) string, now func() time.Time) (*Daemon, error) {
 	b := SplitBudget(cfg.MaxBytes, Queue)
-	d := &Daemon{MACLookup: lookup != nil, started: time.Now(), journalDir: cfg.JournalDir, fault: cfg.Fault}
+	d := &Daemon{MACLookup: lookup != nil, started: time.Now(), journalDir: cfg.JournalDir, fault: cfg.Fault, rawWatch: newRawWatch(cfg.RawDir)}
 	if now != nil {
 		d.started = now()
 	}
@@ -182,7 +190,11 @@ func (d *Daemon) Health() Health {
 func (d *Daemon) Step() {
 	d.stepMu.Lock()
 	defer d.stepMu.Unlock()
-	d.Tail.Step()
+	if d.rawWatch == nil {
+		d.Tail.Step()
+	} else {
+		d.Tail.step(d.rawWatch.changed)
+	}
 }
 
 // ClearResidual is what a clear left behind.
@@ -325,6 +337,12 @@ func (d *Daemon) Clear() ClearResult {
 
 // Close stops the reader and the journal.
 func (d *Daemon) Close() {
+	d.stepMu.Lock()
+	defer d.stepMu.Unlock()
+	if d.rawWatch != nil {
+		d.rawWatch.close()
+		d.rawWatch = nil
+	}
 	d.Tail.Close()
 	d.Journal.Close()
 }

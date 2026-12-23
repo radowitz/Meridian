@@ -57,15 +57,17 @@ type Item struct {
 // CheckBundle inspects a compiled topology. files is the bundle map.
 func CheckBundle(t model.Topology, files map[string]string) []Item {
 	gw := file(files, "nodes/gw/")
+	gwp := gatewayPrefix(t)
 	var auto []Item
 	auto = append(auto, sysctlItems(gw)...)
+	auto = append(auto, noRadvdItem(t, files, gwp))
 	auto = append(auto, sameSubnetItem(t))
 	auto = append(auto, nftItems(gw)...)
 	auto = append(auto, routeItems(t, gw)...)
+	auto = append(auto, iifRuleItem(t, files, gwp))
 	auto = append(auto, meshItems(files)...)
 	auto = append(auto, nat64Item(files))
 	auto = append(auto, pureV6Item(t, files))
-	gwp := gatewayPrefix(t)
 	auto = append(auto, groupMarksItem(files, gwp))
 	auto = append(auto, bootGuardItem(files, gwp))
 	auto = append(auto, chnrouteReaddItem(files, gwp))
@@ -449,12 +451,35 @@ func sysctlItems(gw string) []Item {
 		}
 		out = append(out, Item{ID: c.id, Status: status, Title: c.title, Detail: detail})
 	}
-	if strings.Contains(gw, "radvd") && strings.Contains(gw, "enable radvd") {
-		out = append(out, Item{ID: "no_radvd", Status: Fail, Title: "网关不发 RA", Detail: "出现了启用 radvd 的字样。"})
-	} else {
-		out = append(out, Item{ID: "no_radvd", Status: Pass, Title: "网关不发 RA", Detail: "sysctl 注释要求不要在局域网口跑 radvd，配置里没有启用它。"})
-	}
 	return out
+}
+
+var startRadvd = regexp.MustCompile(`\b(?:enable|start|restart)[ \t]+(?:--[\w-]+[ \t]+)*radvd(?:\.service)?(?:$|[ \t;])`)
+
+func noRadvdItem(t model.Topology, files map[string]string, gwp string) Item {
+	const id, title = "no_radvd", "生成配置不管理 radvd"
+	// Even in dynamic mode, the operator's default-router-only RA is
+	// configured outside the generated bundle.
+	for path, body := range files {
+		rel, gatewayFile := strings.CutPrefix(path, gwp)
+		if !gatewayFile {
+			continue
+		}
+		if rel == "etc/radvd.conf" || strings.HasPrefix(rel, "etc/radvd.conf.d/") || rel == "etc/systemd/system/radvd.service" {
+			return Item{ID: id, Status: Fail, Title: title, Detail: "生成的网关配置含有 radvd 配置或服务文件。"}
+		}
+		for _, line := range strings.Split(body, "\n") {
+			line = strings.TrimSpace(line)
+			if !strings.HasPrefix(line, "#") && startRadvd.MatchString(line) {
+				return Item{ID: id, Status: Fail, Title: title, Detail: "生成的网关配置包含启用或启动 radvd 的命令。"}
+			}
+		}
+	}
+	detail := "生成的网关配置没有配置或启动 radvd。静态模式预期由 ROS 发送路由通告，实际通告需在局域网核对。"
+	if t.Settings.DynamicLANIPv6 {
+		detail = "生成的网关配置没有配置或启动 radvd。动态模式下，ROS 负责通告运营商前缀，Meridian 可在宿主机上单独配置为只通告默认路由。两台设备实际发送的内容需现场核对。"
+	}
+	return Item{ID: id, Status: Pass, Title: title, Detail: detail}
 }
 
 func sameSubnetItem(t model.Topology) Item {
@@ -534,7 +559,6 @@ func routeItems(t model.Topology, gw string) []Item {
 	} else {
 		out = append(out, Item{ID: "fail_closed", Status: Fail, Title: "境外表黑洞且策略优先级从 17000 起", Detail: "缺少 table 102 的黑洞或 17000 优先级。"})
 	}
-	out = append(out, iifRuleItem(gw))
 	if strings.Contains(gw, "send_redirects=0") && strings.Contains(gw, "rp_filter=2") {
 		out = append(out, Item{ID: "redirect_sysctl", Status: Pass, Title: "同网段重定向与 rp_filter 脚本", Detail: "路由脚本会对每个接口再写一次 rp_filter=2 和 send_redirects=0，避免 all 被单口覆盖。"})
 	} else {
@@ -543,32 +567,80 @@ func routeItems(t model.Topology, gw string) []Item {
 	return out
 }
 
-// iifRuleItem: the gateway installs no "iif <interface> unreachable"
-// policy rule. With rp_filter on, the kernel validates the source of a
-// forwarded packet with a lookup whose iif is the OUTPUT interface and
-// whose mark is 0; such a rule fails that lookup, so every IPv4 packet
-// forwarded out of the LAN NIC (or mra) was dropped. Unclassified traffic
-// is dropped by the guard table instead, and classified traffic is kept
-// out of main by the per-mark unreachable rules (group_marks_routed).
-func iifRuleItem(gw string) Item {
-	const id, title = "no_iif_unreachable", "不装 iif … unreachable 策略规则"
+// Global ip options may take a separate argument, as in -family inet.
+// Keep the policy command and its selector within the same shell statement.
+var addIIFRule = regexp.MustCompile(`^ip(?:[ \t]+-[^ \t#;&|]+(?:[ \t]+[^ \t#;&|-][^ \t#;&|]*)?)*` +
+	`[ \t]+rule[ \t]+(?:add|replace)(?:[ \t]+[^ \t#;&|]+)*[ \t]+iif[ \t]+[^ \t#;&|]+`)
+
+// IPv4 reverse-path validation looks up the source with the output NIC as
+// iif and mark zero. Dynamic IPv6 instead needs narrowly scoped rules for
+// domestic forwarding and a non-default lookup followed by a terminal
+// unreachable on each tunnel, so an expired LAN prefix cannot use main's
+// default. The rules below mirror writeDynamicLANIPv6Routes.
+func iifRuleItem(t model.Topology, files map[string]string, gwp string) Item {
+	const id, title = "no_iif_unreachable", "入接口策略规则符合局域网模式"
+	routes := gwp + "usr/local/sbin/meridian-routes.sh"
+	lan := t.Settings.LANInterface
+	if lan == "" {
+		lan = "eth0"
+	}
+	expected := map[string]bool{}
+	if t.Settings.DynamicLANIPv6 {
+		expected[fmt.Sprintf("ip -6 rule add priority 17099 iif '%s' to 2000::/3 fwmark 0x64 lookup 103", lan)] = true
+		wgDir := gwp + "etc/wireguard/"
+		for path := range files {
+			name, ok := strings.CutPrefix(path, wgDir)
+			iface, conf := strings.CutSuffix(name, ".conf")
+			if !ok || !conf || strings.Contains(iface, "/") || iface == model.RemoteAccessIface {
+				continue
+			}
+			expected[fmt.Sprintf("ip -6 rule add priority 17101 iif %q to 2000::/3 lookup main suppress_prefixlength 0", iface)] = true
+			expected[fmt.Sprintf("ip -6 rule add priority 17102 iif %q to 2000::/3 unreachable", iface)] = true
+		}
+	}
 	var bad []string
-	for _, line := range strings.Split(gw, "\n") {
-		l := strings.TrimSpace(line)
-		if strings.HasPrefix(l, "ip ") && strings.Contains(l, " rule add ") && strings.Contains(l, " iif ") {
-			bad = append(bad, l)
+	for path, body := range files {
+		if !strings.HasPrefix(path, gwp) {
+			continue
+		}
+		for _, line := range strings.Split(body, "\n") {
+			line = strings.TrimSpace(line)
+			if !addIIFRule.MatchString(line) {
+				continue
+			}
+			if path != routes || !expected[line] {
+				bad = append(bad, line)
+				continue
+			}
+			delete(expected, line)
 		}
 	}
 	if len(bad) > 0 {
-		return Item{ID: id, Status: Fail, Title: title, Detail: "网关路由脚本装了按入接口的策略规则，内核对经该接口转发出去的 IPv4 做源地址校验时会失败（Invalid cross-device link）：" + strings.Join(bad, "；")}
+		sort.Strings(bad)
+		return Item{ID: id, Status: Fail, Title: title, Detail: "生成的网关配置含有多余或不符合当前模式的入接口策略规则。" + strings.Join(bad, "；")}
 	}
-	if !strings.Contains(gw, "rule del priority 17850 iif") || !strings.Contains(gw, "rule del priority 17851 iif") {
-		return Item{ID: id, Status: Fail, Title: title, Detail: "网关路由脚本没有删除旧版本留下的 17850/17851 iif … unreachable 规则，升级后旧规则会继续丢包。"}
+	if len(expected) > 0 {
+		var missing []string
+		for line := range expected {
+			missing = append(missing, line)
+		}
+		sort.Strings(missing)
+		return Item{ID: id, Status: Fail, Title: title, Detail: "生成的网关路由脚本缺少动态 IPv6 所需的入接口策略规则。" + strings.Join(missing, "；")}
 	}
-	if !strings.Contains(gw, "table inet meridian_guard") {
-		return Item{ID: id, Status: Fail, Title: title, Detail: "没有 iif 规则，也没有兜底表 inet meridian_guard：未分类的转发流量没有任何拦截。"}
+	commands := "\n" + files[routes] + "\n"
+	if !strings.Contains(commands, fmt.Sprintf("\ndel_rule ip -4 rule del priority 17850 iif '%s' unreachable\n", lan)) ||
+		!strings.Contains(commands, "\ndel_rule ip -4 rule del priority 17851 iif "+model.RemoteAccessIface+" unreachable\n") {
+		return Item{ID: id, Status: Fail, Title: title, Detail: "生成的网关路由脚本缺少旧版 IPv4 入接口规则 17850 或 17851 的清理命令。残留的旧规则可能导致 IPv4 转发丢包。"}
 	}
-	return Item{ID: id, Status: Pass, Title: title, Detail: "生成的路由脚本不装 iif … unreachable，并删除旧版本的 17850/17851 两条；未分类的转发流量由兜底表 inet meridian_guard 丢弃（v4/v6 相同）。网关上由 meridian-verify.sh 的 no_stale_iif_rule 和 route_* 路由探测按内核实际结果检查。"}
+	if guardBlock(files[gwp+"etc/nftables.d/meridian.nft"]) == "" {
+		return Item{ID: id, Status: Fail, Title: title, Detail: "生成的网关防火墙配置缺少兜底表 inet meridian_guard，未分类的转发流量缺少这一层拦截。"}
+	}
+	detail := "生成的路由脚本没有添加入接口策略规则。"
+	if t.Settings.DynamicLANIPv6 {
+		detail = "生成的路由脚本只为动态 IPv6 添加入接口策略规则。国内流量按标记查表，隧道回包只查主表的非默认路由，找不到路由时由下一条规则拦截。"
+	}
+	detail += "生成配置含旧版 IPv4 规则 17850、17851 的清理命令及转发兜底表。网关实际路由需用 meridian-verify.sh 核对。"
+	return Item{ID: id, Status: Pass, Title: title, Detail: detail}
 }
 
 func containsAny(s string, subs []string) bool {

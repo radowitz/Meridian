@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -788,5 +789,120 @@ func TestJournalClearReportsReaddirAndMarkFailures(t *testing.T) {
 	res := ClearResult{Errors: rep.Errors}
 	if p := res.Problem(); !strings.Contains(p, "清除标记写入失败") {
 		t.Fatalf("problem %q", p)
+	}
+}
+
+// Compare the metadata count against an exhaustive query with the same
+// matches. The second page still counts rows newer than its cursor.
+func TestJournalFastPages(t *testing.T) {
+	c := newClock()
+	cfg := Config{Dir: t.TempDir(), MaxRecords: 800, Now: c.Now}
+	j := openTest(t, cfg)
+	write := func(n int) {
+		for i := 0; i < n; i++ {
+			j.Add(rec(c.Now(), "192.0.2.1", fmt.Sprintf("host%d.example.test", i)))
+		}
+		j.Flush()
+	}
+	check := func(want int) {
+		t.Helper()
+		var before uint64
+		for {
+			q := Query{Before: before, Limit: 20}
+			page, err := j.Query(q)
+			if err != nil || page.Matched != want {
+				t.Fatalf("matched %d, want %d: %v", page.Matched, want, err)
+			}
+			q.Text = "example.test"
+			full, err := j.Query(q)
+			if err != nil || page.Matched != full.Matched || page.NextBefore != full.NextBefore || !slices.Equal(page.Records, full.Records) {
+				t.Fatalf("page changed at %d", before)
+			}
+			if page.NextBefore == 0 {
+				break
+			}
+			if before != 0 && page.NextBefore >= before {
+				t.Fatal("cursor did not advance")
+			}
+			before = page.NextBefore
+		}
+	}
+	write(107)
+	c.Add(30 * time.Minute)
+	write(123)
+	check(230)
+	j.Close()
+	j = openTest(t, cfg)
+	check(230)
+	c.Add(23*time.Hour + 45*time.Minute)
+	check(123)
+	j.Clear()
+	check(0)
+}
+
+func TestJournalUnscannedPrefixRespectsRecordLimit(t *testing.T) {
+	c := newClock()
+	j := openTest(t, Config{MaxRecords: 1, Now: c.Now})
+	old := rec(c.Now(), "192.0.2.10", "old.example")
+	old.ID = 123
+	b, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(j.cfg.Dir, segName(j.nextID)), append(b, '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+	j.Add(rec(c.Now(), "192.0.2.11", "new.example"))
+	j.Flush()
+	page, err := j.Query(Query{Device: old.Client})
+	if err != nil || page.Matched != 0 {
+		t.Fatalf("record beyond cap returned: %d %v", page.Matched, err)
+	}
+}
+
+func TestJournalFastCountReadFailure(t *testing.T) {
+	for _, fault := range []string{"missing", "unreadable", "short", "older-removed"} {
+		t.Run(fault, func(t *testing.T) {
+			c := newClock()
+			j := openTest(t, Config{Now: c.Now})
+			for batch := 0; batch < 2; batch++ {
+				for i := 0; i < 3; i++ {
+					j.Add(rec(c.Now(), "192.0.2.1", "example.test"))
+				}
+				j.Flush()
+				c.Add(2 * time.Hour)
+			}
+			cutoff := j.now().Add(-j.cfg.MaxAge)
+			segs, total := j.snapshot(cutoff)
+			if len(segs) != 2 || total != 6 || !readable(segs) {
+				t.Fatal("expected two countable segments")
+			}
+			// Simulate a change between the readability check and the actual read.
+			last := &segs[len(segs)-1]
+			switch fault {
+			case "older-removed":
+				segs[0].Path = filepath.Join(t.TempDir(), "removed")
+			case "missing":
+				last.Path = filepath.Join(t.TempDir(), "missing")
+			case "unreadable":
+				last.Path = t.TempDir() // opens, but ReadAt fails
+			case "short":
+				short := filepath.Join(t.TempDir(), "short")
+				b, err := os.ReadFile(last.Path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = os.WriteFile(short, b[:bytes.IndexByte(b, '\n')+1], 0600); err != nil {
+					t.Fatal(err)
+				}
+				last.Path = short
+			}
+			p, _ := (Query{Limit: 1}).parse()
+			fast := j.readPage(p, segs, cutoff, total)
+			full := j.readPage(p, segs, cutoff, -1)
+			if fast.Matched != full.Matched || fast.NextBefore != full.NextBefore || !slices.Equal(fast.Records, full.Records) {
+				t.Fatalf("fast=%d scan=%d", fast.Matched, full.Matched)
+			}
+		})
 	}
 }

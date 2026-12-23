@@ -131,6 +131,12 @@ type remoteRuntimeView struct {
 	ReadAt    string `json:"read_at,omitempty"`
 }
 
+type remoteOverviewRuntime struct {
+	Available bool   `json:"available"`
+	State     string `json:"state"`
+	Reason    string `json:"reason,omitempty"`
+}
+
 // readRemoteRuntime reads the peer table once (bounded to 15 s).
 func (s *Server) readRemoteRuntime(ctx context.Context, t model.Topology) (remoteRuntimeView, map[string]hostexec.WGPeer) {
 	v := remoteRuntimeView{Interface: model.RemoteAccessIface}
@@ -164,12 +170,20 @@ func (s *Server) readRemoteRuntime(ctx context.Context, t model.Topology) (remot
 	return v, peers
 }
 
+func remoteReadTime(rt remoteRuntimeView) time.Time {
+	if t, err := time.Parse(time.RFC3339, rt.ReadAt); err == nil {
+		return t
+	}
+	return time.Now()
+}
+
+func remotePeerOnline(now time.Time, peer hostexec.WGPeer) bool {
+	return peer.LatestHandshake > 0 && now.Sub(time.Unix(peer.LatestHandshake, 0)) <= remoteOnlineWindow
+}
+
 // withRuntime fills the devices' runtime from one read.
 func withRuntime(views []remoteDeviceView, rt remoteRuntimeView, peers map[string]hostexec.WGPeer) []remoteDeviceView {
-	now := time.Now()
-	if t, err := time.Parse(time.RFC3339, rt.ReadAt); err == nil {
-		now = t
-	}
+	now := remoteReadTime(rt)
 	for i := range views {
 		v := &views[i]
 		v.Runtime = nil
@@ -189,7 +203,7 @@ func withRuntime(views []remoteDeviceView, rt remoteRuntimeView, peers map[strin
 				at := time.Unix(p.LatestHandshake, 0).UTC()
 				ts := at.Format(time.RFC3339)
 				r.LastHandshakeAt = &ts
-				r.Online = now.Sub(at) <= remoteOnlineWindow
+				r.Online = remotePeerOnline(now, p)
 			}
 			v.Runtime, v.RuntimeState = r, "ok"
 		}
@@ -285,6 +299,23 @@ func (s *Server) getRemoteAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rt, peers := s.readRemoteRuntime(r.Context(), t)
+	if r.URL.Query().Get("view") == "overview" {
+		ra := remoteOf(t)
+		online := []string{}
+		if rt.Available {
+			now := remoteReadTime(rt)
+			for _, d := range ra.Devices {
+				if d.Enabled && remotePeerOnline(now, peers[d.PublicKey]) {
+					online = append(online, d.Name)
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"enabled": ra.Enabled, "device_count": len(ra.Devices), "online_names": online,
+			"runtime": remoteOverviewRuntime{Available: rt.Available, State: rt.State, Reason: rt.Reason},
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"settings":       viewRemoteSettings(t),
 		"router_forward": remoteaccess.Forward(t),

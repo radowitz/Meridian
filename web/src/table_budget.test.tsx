@@ -300,7 +300,14 @@ describe("table width budget at 1280 with real-size rows", () => {
         saved: false,
         policies: ["domestic", "overseas", "automatic"],
         order: ["domestic", "overseas"],
-        sources: [{ name: "domestic", geosite_base: "https://example.org/a", chnroute_base: "https://example.org/b" }],
+        sources: [
+          {
+            name: "domestic",
+            geosite_base: "https://example.org/a",
+            chnroute4_url: "https://example.org/b/chnroutes.txt",
+            chnroute6_url: "https://example.org/b/chnroute_v6.txt",
+          },
+        ],
         lists: { geosite: ["cn", "a-very-long-geosite-category-name"], keywords: [], chnroute: ["chnroute4", "chnroute6"] },
         host_available: true,
         job: {

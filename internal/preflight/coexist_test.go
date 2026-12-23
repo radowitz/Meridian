@@ -207,7 +207,7 @@ func TestNFTFlushBlocks(t *testing.T) {
 				return
 			}
 			if len(f) != 1 || f[0].Severity != c.sev || !strings.Contains(f[0].Message, c.why) || !strings.Contains(f[0].Action, "systemctl disable nftables.service") ||
-				!strings.Contains(f[0].Action, "不要执行 systemctl stop nftables") || !strings.Contains(f[0].Action, "ExecStop=") {
+				!strings.Contains(f[0].Action, "不要执行 systemctl stop nftables") || !strings.Contains(f[0].Action, "ExecStop=") || strings.Contains(f[0].Message+f[0].Action, "IPv6AcceptRA=") {
 				t.Fatalf("%s: %+v", name, f)
 			}
 		})
@@ -350,9 +350,14 @@ func TestRAPlan(t *testing.T) {
 	// Userspace RA client (accept_ra 0) or unreadable: blocking.
 	for _, v := range []string{"0", "-"} {
 		ev = Evaluate(fixture(t, "clean-debian13.txt", fp, nil, "ra6 eth0 "+v+" default\n"), fp, remote("hk-resi"))
-		if u := find(ev, CodeRAUnmanaged); len(u) != 1 || u[0].Severity != Blocking || !strings.Contains(u[0].Action, "IPv6 出口") {
+		if u := find(ev, CodeRAUnmanaged); len(u) != 1 || u[0].Severity != Blocking || !strings.Contains(u[0].Action, "IPv6 出口") ||
+			!strings.Contains(u[0].Action, "IPv6AcceptRA=yes") || strings.Contains(u[0].Message+u[0].Action, "nftables") {
 			t.Fatalf("accept_ra %s: %+v", v, u)
 		}
+	}
+	ev = Evaluate(fixture(t, "clean-debian13.txt", fp, nil, "ra6 eth0 0 default networkd\n"), fp, remote("hk-resi"))
+	if ev.Blocking || !has(ev, Info, CodeRAKept) || strings.Contains(strings.Join(sysChanges(ev), " "), "accept_ra") {
+		t.Fatalf("networkd RA: %v %v", codes(ev, Blocking), sysChanges(ev))
 	}
 	// tw forwards no IPv6: informational, no change, no IPv6 forwarding.
 	tw := FootprintOf(nodeFiles(t, "tw"))

@@ -365,10 +365,20 @@ func TestAgentSniffJournal(t *testing.T) {
 	if strings.Contains(string(ans.Body), "never.example.com") {
 		t.Fatal("a name was stored with recording off")
 	}
+	code, ans = post("/v1/sniff/journal", `{"active_only":true,"device":"192.0.2.11"}`, true)
+	page = sniff.JournalPage{}
+	if code != 200 || ans.Code != "" || json.Unmarshal(ans.Body, &page) != nil || len(page.Records) != 0 || page.Matched != 0 {
+		t.Fatalf("active-only request returned history: %d %+v", code, ans)
+	}
 	mu.Lock()
 	n := len(asked)
+	last := asked[n-1]
 	mu.Unlock()
+	if last != "GET /v1/journal?active_only=true&device=192.0.2.11" {
+		t.Fatalf("active sample not forwarded: %s", last)
+	}
 	for _, c := range []struct{ path, body string }{
+		{"/v1/sniff/journal", `{"active_only":true,"before":42}`},
 		{"/v1/sniff/journal", `{"path":"/etc/shadow"}`},
 		{"/v1/sniff/journal", `{"device":"not-an-address"}`},
 		{"/v1/sniff/journal", `{"target":"x; rm -rf /"}`},

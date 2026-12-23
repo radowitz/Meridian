@@ -176,6 +176,9 @@ func TestSniffJournalAPI(t *testing.T) {
 	if c := get(fmt.Sprintf("/api/sniff/journal?device=192.0.2.10&limit=2&before=%d", next)); c != 200 || len(v.Page.Records) != 2 || v.Page.Records[0].ID >= next {
 		t.Fatalf("second page %d %+v", c, v.Page)
 	}
+	if c := get("/api/sniff/journal?active_only=true&device=192.0.2.10"); c != 200 || !v.Available || len(v.Page.Records) != 0 || v.Page.Matched != 0 {
+		t.Fatalf("live sample returned history: %d %+v", c, v.Page)
+	}
 	if c := get("/api/sniff/journal?result=failed"); c != 200 || v.Page.Matched != 4 {
 		t.Fatalf("failed %d", v.Page.Matched)
 	}

@@ -1,6 +1,9 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import type { Plugin } from "vite";
 import { vendorChunk } from "./chunks";
 
@@ -22,15 +25,29 @@ function buildVersion(): Plugin {
   };
 }
 
-// Chunking (web/README.md「首屏与拆包」): third-party code is split by a rule
-// on the module graph (chunks.ts): vendor-react, vendor-shell (what the
-// entry needs), vendor-pages (what three or more lazy pages share); the rest
-// travels with its pages. experimentalMinChunkSize folds the tiny shared
-// chunks Rollup would otherwise emit (single icons, small helpers) into a
-// neighbour, because the gateway serves every file over one connection.
+// Compress the final bytes after Rollup writes them. Sidecars stay out of
+// the manifest and the original assets remain usable by older servers.
+function precompressAssets(): Plugin {
+  return {
+    name: "meridian-precompress-assets",
+    apply: "build",
+    writeBundle({ dir }, bundle) {
+      if (!dir) return;
+      for (const name of Object.keys(bundle)) {
+        if (!/^assets\/.*\.(js|css)$/.test(name)) continue;
+        const file = join(dir, name);
+        const raw = readFileSync(file);
+        const br = brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } });
+        const gz = gzipSync(raw, { level: 9 });
+        if (br.length < raw.length) writeFileSync(file + ".br", br);
+        if (gz.length < raw.length) writeFileSync(file + ".gz", gz);
+      }
+    },
+  };
+}
 
 export default defineConfig(({ command }) => ({
-  plugins: [react(), buildVersion()],
+  plugins: [react(), buildVersion(), precompressAssets()],
   define: command === "build" ? { __MERIDIAN_BUILD__: JSON.stringify(BUILD_ID) } : {},
   server: {
     port: 5173,
@@ -44,12 +61,11 @@ export default defineConfig(({ command }) => ({
     // marks only those immutable (internal/api/static.go).
     manifest: true,
     sourcemap: false,
-    // The largest chunk (vendor-pages) is about 600 kB before compression.
-    chunkSizeWarningLimit: 700,
     rollupOptions: {
       output: {
         manualChunks: vendorChunk,
-        experimentalMinChunkSize: 3000,
+        // Keep unrelated dynamic entries out of a cold route, even when a shared chunk is small.
+        onlyExplicitManualChunks: true,
       },
     },
   },
@@ -58,8 +74,8 @@ export default defineConfig(({ command }) => ({
     setupFiles: ["./src/test-setup.ts"],
     include: ["src/**/*.test.tsx", "src/**/*.test.ts"],
     testTimeout: 30000,
-    // CSS is not processed in tests, except the panel's own stylesheet: ui_layout.test.tsx reads it as text
-    // (`styles.css?raw`) to guard the wrapping rules a browser found and jsdom cannot see.
-    css: { include: [/\/src\/styles\.css/] },
+    // Layout tests inspect the rules as text. Leave stylesheet application to
+    // the browser so jsdom tests cover the markup as before.
+    css: { include: [/\/src\/(?:styles|panel|panel_secondary|layout_b|layout_c)\.css\?raw$/] },
   },
 }));

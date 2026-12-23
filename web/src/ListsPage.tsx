@@ -1,7 +1,7 @@
 import { useIslandFact } from "./island";
 import {
   Help,
-  Note, Tip,
+  Note,
 } from "./ui";
 // 名单: where geosite / China IP lists are downloaded from, a manual update,
 // and per-list results (actual source, fallback, kept previous version).
@@ -11,12 +11,23 @@ import {
 
 import { CloudDownloadOutlined } from "@ant-design/icons";
 import { Alert, App as AntApp, Button, Select, Space, Typography } from "antd";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api";
 import ListsRuleSets from "./ListsRuleSets";
 import type { ApiError } from "./api";
 import { href, useRouter, useStatus, useTopologyDoc } from "./state";
-import type { ListAttempt, ListKind, ListResult, ListsJob, ListsPolicy, ListsReport, ListsView } from "./types";
+import type {
+  ListAttempt,
+  ListForceUpdateRequest,
+  ListKind,
+  ListResult,
+  ListShrinkInfo,
+  ListSourceInfo,
+  ListsJob,
+  ListsPolicy,
+  ListsReport,
+  ListsView,
+} from "./types";
 import {
   DataTable,
   ApiErrorAlert,
@@ -30,6 +41,7 @@ import {
   TimeText,
   useAction,
   useApi,
+  type FactItem,
   type StatusKind,
 } from "./ui";
 
@@ -43,14 +55,51 @@ function hostOf(url: string) {
   }
 }
 
+function sourceHostOf(sources: ListSourceInfo[], name: string): string {
+  const s = sources.find((x) => x.name === name);
+  return hostOf(s?.geosite_base || s?.chnroute4_url || s?.chnroute6_url || "");
+}
+
+function sourceUpstreamLabel(url: string | undefined): string {
+  if (!url) return "";
+  try {
+    const u = new URL(url);
+    if (u.host === "cdn.jsdelivr.net") {
+      const m = u.pathname.match(/^\/gh\/([^/@]+)\/([^/@]+)(?:@[^/]+)?/);
+      if (m) return `${m[1]}/${m[2]}`;
+    }
+    if (u.host === "raw.githubusercontent.com") {
+      const m = u.pathname.match(/^\/([^/]+)\/([^/]+)\//);
+      if (m) return `${m[1]}/${m[2]}`;
+    }
+    return u.host || url;
+  } catch {
+    return url;
+  }
+}
+
+function defaultUpstreamItems(sources: ListSourceInfo[] | undefined): Array<{ label: string; value: string }> {
+  const uniq = (pick: (s: ListSourceInfo) => string | undefined) => [
+    ...new Set((sources ?? []).map((s) => sourceUpstreamLabel(pick(s))).filter(Boolean)),
+  ];
+  const items: Array<{ label: string; value: string }> = [];
+  const v4 = uniq((s) => s.chnroute4_url);
+  if (v4.length > 0) items.push({ label: "China IPv4", value: v4.join(" / ") });
+  const v6 = uniq((s) => s.chnroute6_url);
+  if (v6.length > 0) items.push({ label: "China IPv6", value: v6.join(" / ") });
+  const gs = uniq((s) => s.geosite_base);
+  if (gs.length > 0) items.push({ label: "geosite", value: gs.join(" / ") });
+  return items;
+}
+
 const POLICY: Record<ListsPolicy, { title: string; desc: (v: ListsView) => string }> = {
   domestic: {
     title: "国内源",
-    desc: (v) => `只从 ${hostOf(v.sources.find((s) => s.name === "domestic")?.geosite_base ?? "")}（GitHub 内容的国内可达镜像）下载，失败就保留上一版。`,
+    desc: (v) => `只从 ${sourceHostOf(v.sources, "domestic")}（GitHub 内容的国内可达镜像）下载，失败就保留上一版。`,
   },
   overseas: {
     title: "海外源",
-    desc: (v) => `只从 ${hostOf(v.sources.find((s) => s.name === "overseas")?.geosite_base ?? "")} 下载；国内直连常超时。`,
+    desc: (v) => `只从 ${sourceHostOf(v.sources, "overseas")} 下载；国内直连常超时。`,
   },
   automatic: {
     title: "全自动",
@@ -68,8 +117,42 @@ function listName(l: string) {
   return l;
 }
 
+function listDisplayName(l: string) {
+  if (l === "chnroute4") return "China IPv4";
+  if (l === "chnroute6") return "China IPv6";
+  if (l.startsWith("geosite:")) return `geosite ${l.slice(8)}`;
+  if (l.startsWith("keyword:")) return `关键词 ${l.slice(8)}`;
+  return l;
+}
+
+function isForceableList(list: string): boolean {
+  return list === "chnroute4" || list === "chnroute6" || (list.startsWith("geosite:") && list.length > "geosite:".length);
+}
+
+function isValidShrink(s: ListShrinkInfo | undefined): s is ListShrinkInfo {
+  return (
+    !!s &&
+    typeof s.previous === "number" &&
+    typeof s.candidate === "number" &&
+    Number.isSafeInteger(s.previous) &&
+    Number.isSafeInteger(s.candidate) &&
+    s.previous > 0 &&
+    s.candidate >= 0
+  );
+}
+
+function canForceUpdateAttempt(job: ListsJob, r: ListResult, a: ListAttempt): a is ListAttempt & { shrink: ListShrinkInfo } {
+  if (job.state !== "done" || !job.id) return false;
+  if (r.updated || !r.kept || !r.current) return false;
+  if (!isForceableList(r.list)) return false;
+  if (a.ok) return false;
+  if (a.source !== "domestic" && a.source !== "overseas") return false;
+  return isValidShrink(a.shrink);
+}
+
 function resultStatus(r: ListResult): { kind: StatusKind; label: string } {
   if (r.updated) {
+    if (r.forced) return { kind: "ok", label: "已强制更新" };
     const fellBack = (r.attempts ?? []).some((a) => !a.ok);
     return fellBack ? { kind: "ok", label: "已更新（换源后）" } : { kind: "ok", label: "已更新" };
   }
@@ -82,66 +165,269 @@ function noKeywordMatch(r: ListResult) {
   return r.kind === "keyword" && !r.updated && !!r.error?.startsWith("no published geosite domain contains ");
 }
 
-function Attempts({ attempts }: { attempts: ListAttempt[] | undefined }) {
-  if (!attempts || attempts.length === 0) return <Typography.Text type="secondary">—</Typography.Text>;
+function formatCount(n: number) {
+  return n.toLocaleString("en-US");
+}
+
+function formatDuration(ms: number | undefined): string {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return "—";
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
+function stripUrlPrefix(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^(?:Get|Head|Post)\s+"https?:\/\/[^"]+"\s*:\s*/i, "")
+    .replace(/^https?:\/\/\S+?:\s+/i, "")
+    .replace(/^https?:\/\/\S+?\s*:\s*/i, "")
+    .trim();
+}
+
+export function summarizeAttemptError(raw: string | undefined): string {
+  const text = (raw ?? "").trim();
+  if (!text) return "";
+
+  const cleaned = stripUrlPrefix(text);
+  const target = cleaned.replace(/https?:\/\/\S+/gi, "").trim();
+
+  const shrink = target.match(/only\s+(\d+)\s+entries\s+where\s+the\s+published\s+list\s+has\s+(\d+)\s*:\s*refusing a shrink by more than half/i);
+  if (shrink) {
+    return `条目从 ${formatCount(Number(shrink[2]))} 减至 ${formatCount(Number(shrink[1]))}，已拦截`;
+  }
+
+  const tooFew = target.match(/only\s+(\d+)\s+entries\s*\(\s*at least\s+(\d+)\s+expected\s*\)/i);
+  if (tooFew) {
+    return `条目仅 ${formatCount(Number(tooFew[1]))} 条（至少需 ${formatCount(Number(tooFew[2]))} 条），已拦截`;
+  }
+
+  if (/more than mainland China holds/i.test(target)) return "覆盖 IPv4 地址过多，已拦截";
+
+  if (/TLS handshake timeout/i.test(target)) return "安全连接超时";
+
+  if (/incomplete download/i.test(target)) {
+    return /timeout|timed out|deadline exceeded/i.test(target) ? "下载超时" : "下载中断";
+  }
+
+  if (/dial\b[^:]*:\s*.*i\/o timeout/i.test(target)) return "连接超时";
+  if (/timed out after\b|context deadline exceeded|Client\.Timeout|i\/o timeout|\btimeout\b/i.test(target)) return "请求超时";
+
+  const http = target.match(/\bHTTP\s+(\d{3})\b/i);
+  if (http) return `HTTP ${http[1]}`;
+
+  if (/\b(?:x509:|tls:)/i.test(target)) return "安全连接校验失败";
+  if (/no such host/i.test(target)) return "域名解析失败";
+  if (/connection refused/i.test(target)) return "连接被拒绝";
+  if (/connection reset by peer/i.test(target)) return "连接被重置";
+  if (/network is unreachable|no route to host/i.test(target)) return "网络不可达";
+  if (/unexpected EOF|\bEOF\b/.test(target)) return "连接意外断开";
+  if (/too many redirects/i.test(target)) return "重定向次数过多";
+  if (/redirect leaves https/i.test(target)) return "重定向跳出 HTTPS，已拦截";
+
+  if (/\blist\s+\S+\s+not found\b|^not found$/i.test(target)) return "源缺少该名单";
+  if (/\bmissing include\b/i.test(target)) return "缺少引用文件";
+  if (/content type\b.*is not a list/i.test(target)) return "返回内容不是名单";
+  if (/not a text file/i.test(target)) return "返回内容不是文本";
+  if (/larger than \d+ bytes/i.test(target)) return "文件超过大小限制";
+  if (/more than \d+ entries/i.test(target)) return "条目超过上限，已拦截";
+  if (/more than \d+ files/i.test(target)) return "引用文件过多，已拦截";
+  if (/include depth over/i.test(target)) return "引用层级过深，已拦截";
+  if (/include cycle/i.test(target)) return "存在循环引用，已拦截";
+  if (/not a v2fly list/i.test(target)) return "名单格式无效";
+  if (/line \d+:\s*(?:not an address or prefix|wrong address family|host bits set|prefix \/\d+ is implausibly large|overlaps reserved)/i.test(target)) {
+    return "地址格式校验未通过";
+  }
+  if (/no domain a SmartDNS domain-set can hold/i.test(target)) return "无可用域名条目";
+  if (/no published geosite domain contains/i.test(target)) return "未匹配到域名";
+
+  if (cleaned && !/https?:\/\//i.test(cleaned) && /[\u4e00-\u9fff]/.test(cleaned) && cleaned.length <= 24) {
+    return cleaned;
+  }
+
+  return "下载或校验失败";
+}
+
+function isAttemptsErrorJoin(r: ListResult): boolean {
+  if (!r.error || !r.attempts || r.attempts.length === 0) return false;
+  const joined = r.attempts
+    .filter((a) => a.error)
+    .map((a) => `${a.source}: ${a.error}`)
+    .join("; ");
+  return r.error === joined;
+}
+
+function Attempts({
+  job,
+  result,
+  attempts,
+  fallbackError,
+  forceDisabled,
+  onForceUpdate,
+}: {
+  job: ListsJob;
+  result: ListResult;
+  attempts: ListAttempt[] | undefined;
+  fallbackError?: string;
+  forceDisabled: boolean;
+  onForceUpdate?: (req: ListForceUpdateRequest, displayName: string) => void;
+}) {
+  if (!attempts || attempts.length === 0) {
+    if (fallbackError) {
+      return <span className="list-attempt-summary">{summarizeAttemptError(fallbackError)}</span>;
+    }
+    return <Typography.Text type="secondary">—</Typography.Text>;
+  }
   return (
-    <Space direction="vertical" size={2}>
-      {attempts.map((a, i) => (
-        <Tip key={i} title={<span className="mono-small">{a.url}</span>}>
-          <Space size={4}>
-            <StatusTag kind={a.ok ? "ok" : "failed"}>{`${SOURCE_LABEL[a.source] ?? a.source} ${a.ok ? "成功" : "失败"}`}</StatusTag>
-            <Typography.Text type="secondary">{(a.duration_ms / 1000).toFixed(1)} s</Typography.Text>
-            {a.error ? <Typography.Text type="danger">{a.error}</Typography.Text> : null}
-          </Space>
-        </Tip>
-      ))}
-    </Space>
+    <ul className="list-attempts">
+      {attempts.map((a, i) => {
+        const forceable = canForceUpdateAttempt(job, result, a);
+        const summary = !a.ok
+          ? summarizeAttemptError(a.error) || (forceable ? `条目从 ${formatCount(a.shrink.previous)} 减至 ${formatCount(a.shrink.candidate)}，已拦截` : "")
+          : "";
+        return (
+          <li key={`${a.source}-${i}`} className={`list-attempt ${a.ok ? "is-ok" : "is-failed"}`}>
+            <span className="list-attempt-source">
+              <span className="list-attempt-dot" aria-hidden="true" />
+              {SOURCE_LABEL[a.source] ?? a.source}
+            </span>
+            <span className="list-attempt-state">{a.ok ? "成功" : "失败"}</span>
+            <span className="list-attempt-dur num">{formatDuration(a.duration_ms)}</span>
+            <span className={`list-attempt-summary${forceable ? " has-action" : ""}`}>
+              {forceable ? (
+                <>
+                  {summary ? <span className="list-attempt-summary-text">{summary}</span> : null}
+                  <Button
+                    size="small"
+                    type="link"
+                    className="list-force-btn"
+                    disabled={forceDisabled}
+                    data-testid={`list-force-${result.list}-${a.source}`}
+                    onClick={() =>
+                      onForceUpdate?.(
+                        {
+                          job_id: job.id,
+                          list: result.list,
+                          source: a.source,
+                          previous: a.shrink.previous,
+                          candidate: a.shrink.candidate,
+                        },
+                        listDisplayName(result.list),
+                      )
+                    }
+                  >
+                    强制更新
+                  </Button>
+                </>
+              ) : (
+                summary
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-function ReportTable({ report }: { report: ListsReport }) {
+function ListRowDetail({ r }: { r: ListResult }) {
+  const src = r.updated ? r.source : r.current?.source;
+  const url = r.updated ? r.url : r.current?.url;
+  const count = r.current?.count ?? r.count;
+  const attempts = r.attempts ?? [];
+  const showRowError = !!r.error && !isAttemptsErrorJoin(r);
+  const items: FactItem[] = [
+    [
+      "生效来源",
+      src ? (
+        <span key="s" className="list-detail-effective">
+          <span className="nowrap">{SOURCE_LABEL[src] ?? src}</span>
+          {url ? <Mono copy>{url}</Mono> : null}
+        </span>
+      ) : (
+        "—"
+      ),
+    ],
+    ["版本时间", <TimeText key="t" value={r.current?.updated_at} />],
+    ["条数", typeof count === "number" ? formatCount(count) : "—"],
+    ...(r.updated && r.forced ? ([["覆盖方式", "手动强制更新（仅本次忽略骤减保护）"]] as FactItem[]) : []),
+    ["文件", String(r.current?.files ?? r.files ?? "—")],
+    [
+      "丢弃",
+      r.dropped && Object.keys(r.dropped).length > 0
+        ? `${Object.entries(r.dropped)
+            .map(([k, n]) => `${k} ${n}`)
+            .join("，")}（domain-set 表达不了 keyword: 和 regexp: 条目，丢弃并计数）`
+        : "—",
+    ],
+  ];
+  if (showRowError) {
+    items.push(["原始错误", <Mono key="err" copy>{r.error}</Mono>, "stacked"]);
+  }
+  return (
+    <div className="list-row-detail">
+      <Facts items={items} />
+      {attempts.length > 0 ? (
+        <div className="list-detail-attempts" data-testid="list-attempt-details">
+          <div className="list-detail-heading">尝试详情</div>
+          <ul className="list-detail-list">
+            {attempts.map((a, i) => (
+              <li key={`${a.source}-${i}`} className={`list-detail-item ${a.ok ? "is-ok" : "is-failed"}`}>
+                <div className="list-detail-head">
+                  <span className="list-attempt-source">
+                    <span className="list-attempt-dot" aria-hidden="true" />
+                    {SOURCE_LABEL[a.source] ?? a.source}
+                  </span>
+                  <span className="list-attempt-state">{a.ok ? "成功" : "失败"}</span>
+                  <span className="list-attempt-dur num">{formatDuration(a.duration_ms)}</span>
+                </div>
+                {a.url ? (
+                  <div className="list-detail-row">
+                    <span className="list-detail-label">尝试地址</span>
+                    <div className="list-detail-val">
+                      <Mono copy>{a.url}</Mono>
+                    </div>
+                  </div>
+                ) : null}
+                {a.error ? (
+                  <div className="list-detail-row">
+                    <span className="list-detail-label">原始错误</span>
+                    <div className="list-detail-val list-detail-raw">
+                      <Mono copy>{a.error}</Mono>
+                    </div>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ReportTable({
+  job,
+  report,
+  forceDisabled,
+  onForceUpdate,
+}: {
+  job: ListsJob;
+  report: ListsReport;
+  forceDisabled: boolean;
+  onForceUpdate?: (req: ListForceUpdateRequest, displayName: string) => void;
+}) {
   return (
     <DataTable
       size="small"
+      className="lists-report-table"
       rowKey="list"
       pageSize={50}
       dataSource={report.lists ?? []}
-      secondary={(r) => (
-        <Facts
-          items={[
-            [
-              "生效来源",
-              (() => {
-                const src = r.updated ? r.source : r.current?.source;
-                const url = r.updated ? r.url : r.current?.url;
-                return src ? (
-                  <span key="s">
-                    {SOURCE_LABEL[src] ?? src} <Mono>{url}</Mono>
-                  </span>
-                ) : (
-                  "—"
-                );
-              })(),
-            ],
-            ["版本时间", <TimeText key="t" value={r.current?.updated_at} />],
-            ["条数", (r.current?.count ?? r.count ?? "—").toLocaleString()],
-            ["文件", String(r.current?.files ?? r.files ?? "—")],
-            [
-              "丢弃",
-              r.dropped && Object.keys(r.dropped).length > 0
-                ? `${Object.entries(r.dropped)
-                    .map(([k, n]) => `${k} ${n}`)
-                    .join("，")}（domain-set 表达不了 keyword: 和 regexp: 条目，丢弃并计数）`
-                : "—",
-            ],
-          ]}
-        />
-      )}
+      secondary={(r) => <ListRowDetail r={r} />}
       columns={[
         {
           title: "名单",
           kind: "flex",
-          width: 170,
+          width: 160,
           render: (_, r) => (
             <Space size={4} wrap>
               {r.kind === "chnroute" ? null : <span className="muted">{KIND_LABEL[r.kind] ?? r.kind}</span>}
@@ -152,19 +438,41 @@ function ReportTable({ report }: { report: ListsReport }) {
         {
           title: "结果",
           kind: "fixed",
-          width: 140,
+          width: 164,
           render: (_, r) => {
             const s = resultStatus(r);
-            return <StatusTag kind={s.kind} title={r.error}>{s.label}</StatusTag>;
+            return <StatusTag kind={s.kind}>{s.label}</StatusTag>;
           },
         },
-        { title: "尝试", kind: "flex", width: 200, render: (_, r) => <Attempts attempts={r.attempts} /> },
+        {
+          title: "尝试",
+          kind: "flex",
+          width: 280,
+          render: (_, r) => (
+            <Attempts
+              job={job}
+              result={r}
+              attempts={r.attempts}
+              fallbackError={!r.updated && !noKeywordMatch(r) ? r.error : undefined}
+              forceDisabled={forceDisabled}
+              onForceUpdate={onForceUpdate}
+            />
+          ),
+        },
       ]}
     />
   );
 }
 
-function JobView({ job }: { job: ListsJob }) {
+function JobView({
+  job,
+  forceDisabled,
+  onForceUpdate,
+}: {
+  job: ListsJob;
+  forceDisabled: boolean;
+  onForceUpdate?: (req: ListForceUpdateRequest, displayName: string) => void;
+}) {
   const rep = job.report;
   const results = rep?.lists ?? [];
   const unmatched = results.filter(noKeywordMatch).length;
@@ -204,7 +512,7 @@ function JobView({ job }: { job: ListsJob }) {
       {(rep?.warnings ?? []).map((w) => (
         <Alert key={w} type="warning" showIcon message={w} />
       ))}
-      {rep ? <ReportTable report={rep} /> : null}
+      {rep ? <ReportTable job={job} report={rep} forceDisabled={forceDisabled} onForceUpdate={onForceUpdate} /> : null}
     </Space>
   );
 }
@@ -216,9 +524,11 @@ export default function ListsPage() {
   const view = useApi(() => api.getLists(), []);
   const doc = useTopologyDoc();
   useIslandFact(doc.topo ? `${(doc.topo.rule_sets ?? []).length} 个规则集` : null);
-  const { message } = AntApp.useApp();
+  const { message, modal } = AntApp.useApp();
   const act = useAction();
   const [job, setJob] = useState<ListsJob | null>(null);
+  const confirmOpenRef = useRef(false);
+  const forceSubmittingRef = useRef(false);
   const hostStatus = useApi(() => api.getListsStatus(), []);
   const { status, refresh: refreshStatus } = useStatus();
   const { route } = useRouter();
@@ -335,6 +645,69 @@ export default function ListsPage() {
   // host_available only says a lists action is configured; /api/status
   // says whether the agent answers right now.
   const hostDown = v ? !v.host_available || (status ? !status.lists_available : false) : false;
+  const forceDisabled = !v || hostDown || running || !!act.busy;
+
+  const openForceConfirm = (req: ListForceUpdateRequest, displayName: string) => {
+    if (forceDisabled || forceSubmittingRef.current || confirmOpenRef.current) return;
+    confirmOpenRef.current = true;
+    const sourceLabel = SOURCE_LABEL[req.source] ?? req.source;
+    modal.confirm({
+      title: `确认强制更新「${displayName}」？`,
+      content: (
+        <div className="list-force-confirm" data-testid="list-force-confirm">
+          <Facts
+            labelMin={72}
+            items={[
+              ["名单", displayName],
+              ["来源", sourceLabel],
+              ["条数变化", `当前 ${formatCount(req.previous)} 条 → 本次 ${formatCount(req.candidate)} 条`],
+            ]}
+          />
+          <p className="list-force-confirm-risk">
+            覆盖风险：条目大幅减少后，原本命中的流量或解析会回落到默认分流；若上游列表异常或残缺，可能导致分流不准确。
+          </p>
+          <p className="list-force-confirm-scope">
+            仅本次生效：只对该名单的「{sourceLabel}」一次性忽略骤减保护并重新下载校验，不改来源配置、其它校验或自动更新任务；若重下后条数变化或校验不符，仍会拒绝覆盖。
+          </p>
+        </div>
+      ),
+      okText: "确认覆盖",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      autoFocusButton: "cancel",
+      onCancel: () => {
+        confirmOpenRef.current = false;
+      },
+      afterClose: () => {
+        confirmOpenRef.current = false;
+      },
+      onOk: async () => {
+        if (forceSubmittingRef.current) return;
+        forceSubmittingRef.current = true;
+        try {
+          await act.run(async () => {
+            try {
+              const r = await api.forceUpdateList(req);
+              setJob(r.job);
+              if (r.job.state !== "running") void hostStatus.reload();
+              refreshStatus();
+            } catch (e) {
+              const ae = e as ApiError;
+              if (ae.code === "update_running" && (ae.body as { job?: ListsJob }).job) {
+                setJob((ae.body as { job: ListsJob }).job);
+              } else if (ae.status === 409) {
+                void view.reload(true);
+              }
+              throw e;
+            }
+          }, `force:${req.list}:${req.source}`);
+        } finally {
+          forceSubmittingRef.current = false;
+          confirmOpenRef.current = false;
+        }
+      },
+    });
+  };
 
   return (
     <Page
@@ -407,6 +780,27 @@ export default function ListsPage() {
                   </button>
                 ))}
               </div>
+              {(() => {
+                const upstreamItems = defaultUpstreamItems(v.sources);
+                if (upstreamItems.length === 0) return null;
+                return (
+                  <div className="list-source-defaults" data-testid="lists-default-sources">
+                    <span>当前默认上游：</span>
+                    {upstreamItems.map((item, idx) => (
+                      <span key={item.label} className="list-source-default-item">
+                        {idx > 0 ? (
+                          <span className="list-source-sep" aria-hidden="true">
+                            ·
+                          </span>
+                        ) : null}
+                        <span>{item.label}</span>
+                        <Mono>{item.value}</Mono>
+                      </span>
+                    ))}
+                    <span className="list-source-default-note">（若宿主覆盖了来源或查看历史记录，实际来源以更新记录详情为准）</span>
+                  </div>
+                );
+              })()}
               <Note>
                 镜像是第三方。下载后的检查只能证明名单「形状对」（不是错误页、没被截断、数量没骤减），证明不了内容是真的；报告里写的是来源，不是「已验证」。
               </Note>
@@ -414,7 +808,7 @@ export default function ListsPage() {
 
             <Section title="最近一次更新">
               {job ? (
-                <JobView job={job} />
+                <JobView job={job} forceDisabled={forceDisabled} onForceUpdate={openForceConfirm} />
               ) : (
                 <Typography.Text type="secondary">
                   还没有更新记录。

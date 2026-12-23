@@ -2,17 +2,18 @@
 
 <h1 align="center">Meridian</h1>
 
-<p align="center">跑在家里局域网上的分流网关：国内直连，境外按规则走你自己的线路；线路断了就停下，绝不悄悄改走本地宽带。</p>
+<p align="center">自托管的局域网分流网关。国内流量直连，境外流量按规则走自有出口。隧道不可用时，网关拦截应走隧道的流量。</p>
 
 <p align="center">简体中文 · <a href="README.en.md">English</a> · 许可 <code>AGPL-3.0-only</code></p>
 
 ## 为什么用它
 
-- **设备上什么都不用装**：把设备的网关和 DNS 指向它就生效。不用 Fake-IP，家里路由器和已有的代理网关都不用动，哪台设备指过来才经过它。
-- **出了问题宁可断，也不泄露**：隧道不通时流量直接拦下，DNS 一律劫持，已知的 DoH 也会拦截，不会悄悄改走本地宽带。
-- **多条线路自己会切**：可以经国内中继、境外枢纽或专线出去，多台中继按线路质量分担，主线路不通时备用枢纽接管，地区组按顺序自动换出口。
-- **一个网页面板管全部**：拓扑、分流规则、出口、部署、连接和解析日志、解锁探测都在面板里，能看到每条连接的实时速度。
-- **改动可以放心上线**：安装前先只读预检，按顺序下发，失败自动补偿，随时一键回滚。
+- **从一台设备开始。** 把测试设备的 IPv4 网关和 DNS 指向 Meridian 即可试用。接管 IPv6 还需要配置客户端默认路由，见 [RouterOS 双栈指南](docs/user/lan-dual-stack.md)。
+- **看清流量去向。** 概览默认显示最近 24 小时用量，可切换到最近 60 秒或 7 天，查看国内、境外流量和 IPv4、IPv6 字节占比。连接日志可查命中规则和实际去向。
+- **自动切换线路。** 多中继按路径质量分担新连接。即使 ping 正常，持续发送 TCP 却收不到回包的线路也会被降权或剔除。恢复时先试流，再逐步增加权重。
+- **分步部署。** 在面板维护拓扑、分流规则和出口，先预检再按顺序下发。预览不会用未保存的拓扑替换 WSS 证书和路径。
+
+[快速上手](#快速上手) · [升级与回滚](docs/user/upgrade-rollback.md) · [更新记录](CHANGELOG.md) · [性能实测](docs/performance-local.md)
 
 ```mermaid
 flowchart LR
@@ -73,29 +74,30 @@ flowchart LR
 
 - **分流**：有序规则列表，第一条命中决定去向（地区组、出口、直连、拒绝），之后是国内名单、chnroute、默认组。网关按 DNS 学到的地址分类。
 - **按域名嗅探**（可选）：从 TLS SNI / HTTP `Host` 读名字再选去向，设备绕开网关 DNS 时也能按名字分流。
-- **防泄露**：DNS 劫持并拦截已知 DoH；隧道断开即黑洞，不落回本地宽带；走隧道的域名不返回 AAAA。
-- **传输与切换**：网关到中继有 UDP 与 WSS 两条腿；多中继按路径质量分担；备用枢纽在主链路端到端不通时接管；地区组自动按顺序切换。
+- **双栈与防泄露。** 支持固定或动态 LAN IPv6 前缀。默认抑制隧道域名的 AAAA。确认客户端 IPv6 默认路由经过网关后，可为支持 IPv6 的目标放行 AAAA。设备的其他网关、加密 DNS 和本地地址仍需单独检查。
+- **WebRTC。** 可通过 `settings.webrtc_group` 把能识别的境外 UDP STUN/TURN 连接送到指定双栈地区组。浏览器本地候选、加密中继和其他未识别连接仍有边界，见 [WebRTC 出口](docs/architecture.md#webrtc-出口)。
+- **传输与切换。** 支持 UDP 和 WSS。常驻控制器根据可达性、TCP 回包和测速分配新连接。持续的业务下载足以证明线路健康时，可暂缓一次到期测速，最长间隔为四个配置周期。
 - **Cloudflare Mesh**（可选）：枢纽可在到同一出口的直连与 Mesh 之间切换。出口页显示当前承载链路、延迟、丢包和切换原因。
 - **解锁探测**：从指定出口探测平台，按地区推荐出口，确认后采用。见 [docs/unlock-methods.md](docs/unlock-methods.md)。
-- **观察与接入**：每秒刷新网速，持久保存国内与境外累计流量；连接、解析、链路日志（[docs/logging.md](docs/logging.md)）；远程 WireGuard 接入（[docs/remote-access.md](docs/remote-access.md)）。
-- **运维**：名单可定时更新。保存拓扑后可启动自动检测、预检和按序下发，遇到阻断会暂停。
+- **日志与接入。** 查看[连接、解析和链路日志](docs/logging.md)，通过 [WireGuard 远程接入](docs/remote-access.md)使用家中的分流规则。
+- **名单更新。** 默认 IPv4 地址库来自 [chnroutes2](https://github.com/misakaio/chnroutes2)，IPv6 来自 [china-ip-list](https://github.com/mayaxcn/china-ip-list)。遇到条目骤减，可核对来源和数量后单次确认覆盖，见[常见问题](docs/user/faq.md#名单骤减时怎么处理)。
 - **安装安全**：只读预检、事务式安装与回滚、撤回；下发二进制的版本与 SHA-256 固定在 `internal/artifacts/artifacts.lock`。
 
 细节见 [架构](docs/architecture.md)。
 
 ## 快速上手
 
-在一台 Debian 13（amd64 / arm64）上，局域网口已有静态地址：
+在已有静态局域网地址的 Debian 13 主机上运行。支持 amd64 和 arm64。下例从当前源码构建，先把文档地址 `192.0.2.88` 换成网关的实际地址。
 
 ```sh
 git clone https://github.com/radowitz/Meridian.git && cd Meridian
-sudo bash deploy/debian/install.sh --lan-addr <网关局域网 IPv4> --version v1.0.12
+sudo bash deploy/debian/install.sh --lan-addr 192.0.2.88 --build
 sudo docker compose -f deploy/docker-compose.yml exec meridian meridian setup-code
 ```
 
-浏览器打开 `http://<网关局域网 IPv4>:8787`，用终端里的一次性初始化码创建管理员，然后按向导：网关 → 模板 → 服务器（确认指纹）→ 拓扑 → 预检 → 部署。完整步骤见 [docs/user/quickstart.md](docs/user/quickstart.md)。
+在局域网浏览器打开 `http://192.0.2.88:8787`，用一次性初始化码创建管理员。按[快速上手](docs/user/quickstart.md)添加服务器，核对指纹，预检后部署。
 
-[v1.0.12 发布说明](https://github.com/radowitz/Meridian/releases/tag/v1.0.12) · 镜像 `ghcr.io/radowitz/meridian:v1.0.12`（amd64 / arm64）。网关连不上 ghcr.io 时，用 `--build` 在本机构建，或用 `--image-tar` 载入在别处保存的镜像。
+如果使用[已发布镜像](https://github.com/radowitz/Meridian/releases)，把 `--build` 换成对应的 `--version` 参数。预构建镜像只包含该版本的功能。已有部署请先阅读[升级与回滚](docs/user/upgrade-rollback.md)。
 
 ## 文档
 
@@ -103,6 +105,7 @@ sudo docker compose -f deploy/docker-compose.yml exec meridian meridian setup-co
 
 - [快速上手](docs/user/quickstart.md)
 - [拓扑模板](docs/user/topologies.md)
+- [RouterOS 局域网双栈](docs/user/lan-dual-stack.md)
 - [安装网关](docs/user/install.md)
 - [升级与回滚](docs/user/upgrade-rollback.md)
 - [安全模型](docs/user/security.md)
@@ -129,7 +132,7 @@ npm --prefix web run build        # 类型检查 + 打包
 MERIDIAN_BIND=127.0.0.1:8787 MERIDIAN_DATA=/tmp/meridian MERIDIAN_WEB_DIR=web/dist go run ./cmd/meridian
 ```
 
-示例和测试只使用文档地址（`192.0.2.0/24`、`198.51.100.0/24`、`203.0.113.0/24`、`2001:db8::/32`、`example.invalid`）。不要把真实地址、密钥或令牌提交进仓库。
+示例使用文档地址（`192.0.2.0/24`、`198.51.100.0/24`、`203.0.113.0/24`、`2001:db8::/32`、`example.invalid`）。公网地址判定测试还会用公开 DNS 地址作为输入。请勿提交实际部署的地址、密钥或令牌。
 
 ## 许可
 

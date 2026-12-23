@@ -314,6 +314,9 @@ func ScriptWith(nodeName string, files map[string]string, o Options) string {
 	// changes nothing a failed run would have to undo.
 	sb.WriteString(alpineIPPrelude)
 	sb.WriteString("m_begin\n")
+	if strings.Contains(files["/usr/local/sbin/meridian-up.sh"], compile.RANetworkdState) {
+		fmt.Fprintf(&sb, "m_track %s\nm_track %s\n", shellQuote(compile.RANetworkdState), shellQuote(compile.RAState))
+	}
 	sb.WriteString("for m_p in $M_PREPKG; do m_note \"pkg $m_p\"; done\n")
 	sb.WriteString("export DEBIAN_FRONTEND=noninteractive\n")
 	sb.WriteString(packageInstall)
@@ -658,9 +661,6 @@ m_compensate() {
       m_fw_del_line "$fam" "$line" || m_left firewall "IPv$fam ${line#-A }"
     done
   done
-  # A first install's record of the interfaces it switched to accept_ra=2
-  # goes with it (their values are restored just below).
-  if [ "$M_EXPECT" = none ]; then rm -f -- "$M_STATE/ra-accept"; fi
   while read -r p v; do
     [ -w "$p" ] || continue
     if [ "$(head -c 32 "$p")" != "$v" ]; then printf '%s\n' "$v" > "$p" 2>/dev/null || m_left sysctl "$p"; fi
@@ -721,7 +721,7 @@ const provisionTxn = `m_begin() {
   { ip -o addr show dev lo 2>/dev/null || true; } | awk '{print $4}' > "$M_WORK/pre-lo"
   # accept_ra of every interface meridian-up.sh may switch to 2 (RA-learned
   # routes now, or recorded by an earlier run).
-  { ip -6 route show table main proto ra 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="dev") print $(i+1)}'; cat "$M_STATE/ra-accept" 2>/dev/null || true; } | sort -u | while read -r d; do
+  { ip -6 route show table main proto ra 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="dev") print $(i+1)}'; cat "$M_STATE/ra-accept" "$M_STATE/ra-networkd" 2>/dev/null || true; } | sort -u | while read -r d; do
     case "$d" in ''|*[!A-Za-z0-9_.@-]*) continue ;; esac
     f=/proc/sys/net/ipv6/conf/$d/accept_ra
     if [ -r "$f" ]; then printf '%s %s\n' "$f" "$(head -c 32 "$f")"; fi
@@ -775,6 +775,7 @@ m_commit() {
     echo "bundle $M_BUNDLE"
     echo "installed $(date +%s)"
     awk '$1=="file-new" || $1=="file-replaced" {print $2}' "$M_WORK/actions" | sort -u | while read -r p; do
+      case "$p" in "$M_STATE/ra-networkd"|"$M_STATE/ra-accept") continue ;; esac
       echo "file $p $(sha256sum -- "$p" | cut -c1-64)"
     done
     # Panel-delivered binaries this run kept (already the pinned digest)

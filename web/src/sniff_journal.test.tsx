@@ -185,6 +185,24 @@ it("starts live refresh on open, updates a filtered first page and pauses on dem
   expect(screen.getByRole("button", { name: btn("开启实时刷新") })).toBeInTheDocument();
 });
 
+it("samples rates without history and falls back once on an old agent", async () => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const api = journalApi(true, {
+    "GET /api/sniff/journal": r => r.query.has("active_only")
+      ? { __status: 400, body: { error: "unknown parameter active_only" } }
+      : { available: true, labels: [], scope: SCOPE, page: { stats: STATS, matched: 0, records: [] } },
+  });
+  mountPage("#/conn-log?src=192.0.2.10");
+  const calls = () => api.find("GET /api/sniff/journal");
+  await waitFor(() => expect(calls().filter(r => r.query.get("limit") === "1")).toHaveLength(2), { timeout: 3500 });
+  const samples = calls().filter(r => r.query.has("active_only"));
+  expect(samples).toHaveLength(1);
+  expect(Object.fromEntries(samples[0].query)).toEqual({device: "192.0.2.10", active_only: "true"});
+  for (const r of calls().filter(r => r.query.get("limit") === "1")) {
+    expect(Object.fromEntries(r.query)).toEqual({device: "192.0.2.10", limit: "1", page_only: "true"});
+  }
+});
+
 it("shows the discovered hostname again after deleting a manual note", async () => {
   let useManualLabel = true;
   journalApi(true, {

@@ -5,15 +5,15 @@
 
 import { Button, Space, Typography } from "antd";
 import { useEffect, type ReactNode } from "react";
-import type { LinkLogAnswer, RegionGroupView, RegionGroupsView, Sharing, SharingRelay } from "./types";
+import type { LinkLogOverview, OverviewGroup, OverviewView, RegionGroupsView, Node, Sharing, SharingRelay } from "./types";
 import { ExitLatencyValue, useExitLatency } from "./ExitLatency";
-import { useHubAutoRead } from "./hub_read";
+import { hubsOf, useHubAutoRead } from "./hub_read";
 import { inactiveObjects, isCurrent } from "./link_scope";
 import * as api from "./api";
 import { ACTUAL_CODE, actualTag } from "./status_words";
-import { SpeedLine, relayStatusView } from "./RelaySharing";
+import { SpeedLine, relayStatusView } from "./RelaySummary";
 import TrafficChart from "./TrafficChart";
-import { href, useStatus, useTopologyDoc } from "./state";
+import { href, useCarrying, useStatus, useTopologyDoc } from "./state";
 import {
   ApiErrorAlert,
   EllipsisText,
@@ -51,7 +51,7 @@ function TileData<T>({ state, children }: { state: ApiState<T>; children: (d: T)
 type Done = boolean | null; // null: unknown (data unavailable)
 
 /** The member in use only from the hub's report; otherwise unknown with the reason on hover. */
-function GroupActualCell({ g, nodeName }: { g: RegionGroupView; nodeName: (id: string) => string }) {
+function GroupActualCell({ g, nodeName }: { g: OverviewGroup; nodeName: (id: string) => string }) {
   const a = g.actual;
   const model = g.model.observed ? `面板推算：${g.model.active ? nodeName(g.model.active) : "无可用成员"}` : `按配置应使用：${g.target ? nodeName(g.target) : "无目标"}（面板推算，无健康样本）`;
   if (a.state === "ok") {
@@ -94,8 +94,8 @@ const EXIT_ROWS = 8;
 const TUNNEL_ROWS = 4;
 
 /** Groups that need attention first (alert, switch failed), the rest in their order. */
-function attentionFirst(groups: RegionGroupView[]): RegionGroupView[] {
-  const bad = (g: RegionGroupView) => (g.actual.state === "switch_failed" || (g.actual.state === "ok" && g.actual.alert) ? 0 : 1);
+function attentionFirst(groups: OverviewGroup[]): OverviewGroup[] {
+  const bad = (g: OverviewGroup) => (g.actual.state === "switch_failed" || (g.actual.state === "ok" && g.actual.alert) ? 0 : 1);
   return groups.map((g, i) => ({ g, i })).sort((a, b) => bad(a.g) - bad(b.g) || a.i - b.i).map((x) => x.g);
 }
 
@@ -160,7 +160,7 @@ function RelayCard({ s }: { s: Sharing }) {
 
 const LINK_LOG_DOWN: Record<string, string> = { agent_unavailable: "宿主通道不可用", agent_old: "宿主代理版本过旧", not_running: "链路日志未运行" };
 
-function TunnelCard({ d, inactive }: { d: LinkLogAnswer; inactive: string[] }) {
+function TunnelCard({ d, inactive }: { d: LinkLogOverview; inactive: string[] }) {
   const sum = d.summary;
   if (!d.available || !sum) {
     return (
@@ -188,7 +188,7 @@ function TunnelCard({ d, inactive }: { d: LinkLogAnswer; inactive: string[] }) {
   return (
     <ul className="ov-list" data-testid="ov-tunnels" data-state="abnormal">
       {bad.slice(0, TUNNEL_ROWS).map((o) => (
-        <li key={`${o.class}-${o.id}`}>
+        <li key={`${o.class}-${o.kind}-${o.id}`}>
           <EllipsisText text={o.label || o.id} />
           {o.stale || !abnormal.includes(o) ? (
             <StatusTag kind="unverified">未知</StatusTag>
@@ -208,13 +208,35 @@ function TunnelCard({ d, inactive }: { d: LinkLogAnswer; inactive: string[] }) {
   );
 }
 
+function projectNode(n: Node) {
+  return { id: n.id, name: n.name, role: n.role, managed: n.managed, has_server: !!n.server_id, has_key: !!n.public_key, external: !!n.external };
+}
+
+// During an image rollback only a missing endpoint warrants legacy reads.
+// An unavailable detail service must never imply zero missing prerequisites.
+async function overview(): Promise<OverviewView> {
+  try {
+    return await api.getOverview();
+  } catch (e) {
+    if (!(e instanceof api.ApiError) || e.status !== 404) throw e;
+  }
+  const [groups, topology, servers, creds, unlock, scope] = await Promise.all([
+    api.listGroups(), api.getTopology(), api.listServers().catch(() => null), api.listCredentials().catch(() => null),
+    api.getUnlockJobs().catch(() => null), api.getLinkLog().catch(() => null),
+  ]);
+  return {
+    nodes: topology.nodes.map(projectNode), groups: groups.groups, hubs: hubsOf(groups),
+    resources: servers && creds ? { servers: servers.servers.length, unready: servers.servers.filter(s => !s.ready).length, credentials: creds.credentials.length } : null,
+    inactive: inactiveObjects(scope?.scope), legacyDone: unlock?.jobs.some(j => j.state === "done"),
+  };
+}
+
 export default function OverviewPage() {
-  const { install } = useStatus();
+  const { install, status } = useStatus();
   const doc = useTopologyDoc();
-  const servers = useApi(() => api.listServers(), []);
-  const creds = useApi(() => api.listCredentials(), []);
-  const groups = useApi(() => api.listGroups(), []);
-  const remote = useApi(() => api.getRemoteAccess(), []);
+  const summary = useApi(overview, []);
+  const [upstream, upstreamFailed] = useCarrying();
+  const remote = useApi(api.getRemoteAccessOverview, []);
   // Who is online changes: read it again every minute while the page is visible.
   useEffect(() => {
     const iv = setInterval(() => {
@@ -230,66 +252,60 @@ export default function OverviewPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const unlock = useApi(() => api.getUnlockJobs(), []);
-  const upstream = useApi(() => api.getUpstream(), []);
-  const tunnels = useApi(() => api.getLinkLogCurrent(), []);
-  const linkView = useApi(() => api.getLinkLog(), []);
+  const tunnels = useApi(api.getLinkLogOverview, []);
   const latency = useExitLatency();
   // 测延迟 runs on the gateway: offered only while the host channel answers.
-  const hostOk = !!useStatus().status?.agent.ok;
+  const hostOk = !!status?.agent.ok;
   const latencies = new Map((latency.view.data?.rows ?? []).map((r) => [r.exit_id, r]));
   // The exits card shows what the hub reports: read it once if the last read is old.
-  useHubAutoRead(groups.data, () => {
+  useHubAutoRead(summary.data?.hubs, () => {
     api.refreshGroupRuntime().then(
-      (d: RegionGroupsView) => groups.setData(d),
-      () => void groups.reload(),
+      (d: RegionGroupsView) => summary.setData(prev => prev && ({ ...prev, groups: d.groups, hubs: hubsOf(d) })),
+      () => void summary.reload(),
     );
   });
 
-  const nodeName = (id: string) => doc.topo?.nodes.find((n) => n.id === id)?.name ?? id;
-
-  // ---------------------------------------------------------- next steps ---
-  const sv = servers.data?.servers;
-  const managed = doc.topo?.nodes.filter((n) => n.role !== "gateway" && n.managed) ?? null;
-  // Peers an install refuses until they have a public key: managed nodes get
-  // one from their first provisioning, unmanaged ones (IX …) from the topology.
-  const keyless = managed ? managed.filter((n) => !n.public_key) : null;
-  // External SOCKS exits have no key of their own (the carrier holds the tunnel).
-  const keylessUnmanaged = doc.topo?.nodes.filter((n) => n.role !== "gateway" && !n.managed && !n.external && !n.public_key) ?? [];
+  const nodes = doc.dirty && doc.topo ? doc.topo.nodes.map(projectNode) : summary.data?.nodes;
+  const nodeName = (id: string) => nodes?.find(n => n.id === id)?.name ?? id;
+  const resources = summary.data?.resources;
+  const hasDone = status?.jobs.unlock.has_done ?? summary.data?.legacyDone;
+  const managed = nodes?.filter(n => n.role !== "gateway" && n.managed) ?? null;
+  const keyless = managed?.filter(n => !n.has_key) ?? null;
+  const keylessUnmanaged = nodes?.filter(n => n.role !== "gateway" && !n.managed && !n.external && !n.has_key) ?? [];
   const steps: { title: string; done: Done; text: ReactNode; to: string }[] = [
     {
       title: "添加 SSH 密钥",
-      done: creds.data ? creds.data.credentials.length > 0 : null,
-      text: creds.data ? (creds.data.credentials.length > 0 ? `已有 ${creds.data.credentials.length} 把` : "生成或导入一把用于登录服务器") : "读不到密钥",
+      done: resources ? resources.credentials > 0 : null,
+      text: resources ? (resources.credentials > 0 ? `已有 ${resources.credentials} 把` : "生成或导入一把用于登录服务器") : "读不到密钥",
       to: href("keys"),
     },
     {
       title: "添加服务器",
-      done: sv ? sv.length > 0 : null,
-      text: sv ? (sv.length > 0 ? `已有 ${sv.length} 台` : "添加中继、枢纽和出口所在的主机") : "读不到服务器",
+      done: resources ? resources.servers > 0 : null,
+      text: resources ? (resources.servers > 0 ? `已有 ${resources.servers} 台` : "添加中继、枢纽和出口所在的主机") : "读不到服务器",
       to: href("servers"),
     },
     {
       title: "确认主机指纹并测试连接",
-      done: sv ? sv.length > 0 && sv.every((s) => s.ready) : null,
-      text: sv
-        ? sv.length === 0
+      done: resources ? resources.servers > 0 && resources.unready === 0 : null,
+      text: resources
+        ? resources.servers === 0
           ? "添加服务器之后进行"
-          : sv.every((s) => s.ready)
+          : resources.unready === 0
             ? "全部就绪"
-            : `${sv.filter((s) => !s.ready).length} 台还没就绪`
+            : `${resources.unready} 台还没就绪`
         : "读不到服务器",
       to: href("servers"),
     },
     {
       title: "在拓扑里为节点选择服务器",
-      done: managed ? managed.length > 0 && managed.every((n) => !!n.server_id) : null,
+      done: managed ? managed.length > 0 && managed.every((n) => n.has_server) : null,
       text: managed
         ? managed.length === 0
           ? "拓扑里还没有受管的远端节点"
-          : managed.every((n) => !!n.server_id)
+          : managed.every((n) => n.has_server)
             ? "每个受管节点都关联了服务器"
-            : `${managed.filter((n) => !n.server_id).length} 个节点还没关联服务器`
+            : `${managed.filter((n) => !n.has_server).length} 个节点还没关联服务器`
         : "读不到拓扑",
       to: href("topology"),
     },
@@ -312,8 +328,8 @@ export default function OverviewPage() {
     },
     {
       title: "设置出口地区组",
-      done: groups.data ? groups.data.groups.length > 0 : null,
-      text: groups.data ? (groups.data.groups.length > 0 ? `${groups.data.groups.length} 个地区组` : "按国家或地区把出口分组") : "读不到地区组",
+      done: summary.data ? summary.data.groups.length > 0 : null,
+      text: summary.data ? (summary.data.groups.length > 0 ? `${summary.data.groups.length} 个地区组` : "按国家或地区把出口分组") : "读不到地区组",
       to: href("exits"),
     },
     {
@@ -337,12 +353,8 @@ export default function OverviewPage() {
     },
     {
       title: "运行验证",
-      done: unlock.data ? unlock.data.jobs.some((j) => j.state === "done") : null,
-      text: unlock.data
-        ? unlock.data.jobs.some((j) => j.state === "done")
-          ? "已跑过解锁探测"
-          : "跑一轮解锁探测"
-        : "读不到解锁探测记录",
+      done: hasDone ?? null,
+      text: hasDone === undefined ? "读不到解锁探测记录" : hasDone ? "已跑过解锁探测" : "跑一轮解锁探测",
       to: href("unlock"),
     },
   ];
@@ -396,7 +408,7 @@ export default function OverviewPage() {
             </Space>
           }
         >
-          <TileData state={groups}>
+          <TileData state={summary}>
             {(d) =>
               d.groups.length === 0 ? (
                 <Typography.Text type="secondary">还没有地区组</Typography.Text>
@@ -429,10 +441,12 @@ export default function OverviewPage() {
       </div>
       {/* Second row on the same two columns as the first: relays under the traffic,
           the tunnels and remote access as two rows of one card under the exits. */}
-      <div className={`overview-workspace ov-bottom${upstream.data?.sharing ? "" : " no-relay"}`}>
-        {upstream.data?.sharing ? (
+      <div className={`overview-workspace ov-bottom${upstream?.sharing || upstreamFailed ? "" : " no-relay"}`}>
+        {upstreamFailed ? (
+          <Tile title="国内中继" to={href("exits")}><StatusTag kind="unverified">中继状态未知</StatusTag></Tile>
+        ) : upstream?.sharing ? (
           <Tile title="国内中继" to={href("exits")}>
-            <RelayCard s={upstream.data.sharing} />
+            <RelayCard s={upstream.sharing} />
           </Tile>
         ) : null}
 
@@ -440,17 +454,17 @@ export default function OverviewPage() {
           <div className="ov-status">
             <div className="ov-status-row">
               <Link className="ov-status-name" to={href("link-log")}>隧道</Link>
-              <TileData state={tunnels}>{(d) => (linkView.data || linkView.error ? <TunnelCard d={d} inactive={inactiveObjects(linkView.data?.scope)} /> : <Typography.Text type="secondary">读取中…</Typography.Text>)}</TileData>
+              <TileData state={tunnels}>{(d) => (summary.data || summary.error ? <TunnelCard d={d} inactive={summary.data?.inactive ?? []} /> : <Typography.Text type="secondary">读取中…</Typography.Text>)}</TileData>
             </div>
-            {remote.data?.settings.enabled ? (
+            {remote.data?.enabled ? (
               <div className="ov-status-row">
                 <Link className="ov-status-name" to={href("remote")}>远程接入</Link>
                 <span data-testid="ov-remote" className="ov-status-value">
                   {remote.data.runtime?.available && !remote.error ? (
                     <>
-                      <span className="ov-status-num">{`${remote.data.devices.filter((x) => x.runtime?.online).length} / ${remote.data.devices.length} 台在线`}</span>
+                      <span className="ov-status-num">{`${remote.data.online_names.length} / ${remote.data.device_count} 台在线`}</span>
                       <span className="ov-status-sub">
-                        {remote.data.devices.filter((x) => x.runtime?.online).map((x) => x.name).join("、") || "暂无设备在线"}
+                        {remote.data.online_names.join("、") || "暂无设备在线"}
                       </span>
                     </>
                   ) : (

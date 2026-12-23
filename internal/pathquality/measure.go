@@ -1,6 +1,8 @@
 package pathquality
 
 import (
+	"github.com/radowitz/meridian/internal/nftcounter"
+
 	"context"
 	"encoding/json"
 	"fmt"
@@ -69,28 +71,70 @@ func ParsePing(out string) (sent, recv int, rttUS int64) {
 // ParseNFTCounters reads "nft -j list counters table inet meridian":
 // name → (packets).
 func ParseNFTCounters(out string) map[string]uint64 {
+	packets, _ := nftTotals(out)
+	return packets
+}
+
+func nftTotals(out string) (map[string]uint64, map[string]uint64) {
 	var doc struct {
 		Nftables []struct {
 			Counter *struct {
-				Name    string `json:"name"`
-				Table   string `json:"table"`
-				Packets uint64 `json:"packets"`
+				Name    string  `json:"name"`
+				Table   string  `json:"table"`
+				Packets *uint64 `json:"packets"`
+				Bytes   *uint64 `json:"bytes"`
 			} `json:"counter"`
 		} `json:"nftables"`
 	}
-	res := map[string]uint64{}
+	res, octets := map[string]uint64{}, map[string]uint64{}
 	if json.Unmarshal([]byte(out), &doc) != nil {
-		return res
+		return res, octets
 	}
 	for _, o := range doc.Nftables {
-		if o.Counter != nil && o.Counter.Table == "meridian" {
-			res[o.Counter.Name] = o.Counter.Packets
+		if o.Counter != nil && o.Counter.Table == "meridian" && o.Counter.Packets != nil {
+			res[o.Counter.Name] = *o.Counter.Packets
+			if o.Counter.Bytes != nil {
+				octets[o.Counter.Name] = *o.Counter.Bytes
+			}
 		}
 	}
-	return res
+	return res, octets
+}
+
+// Read all relay counters from the same dump. An absent name or any
+// incomplete netlink response drops back to the existing nft JSON reader.
+func (ms Measurer) relayCounters(ctx context.Context, c Config) (map[string]uint64, map[string]uint64) {
+	if _, real := ms.Run.(ExecRunner); real {
+		var names []string
+		for _, r := range c.Relays {
+			prefix := fmt.Sprintf("share_r%d_", r.Index)
+			names = append(names, prefix+"tcp_out", prefix+"tcp_in", prefix+"new")
+		}
+		if c.Backup != nil {
+			names = append(names, "share_bk_new")
+		}
+		if totals := nftcounter.Read(ctx, names); len(totals) > 0 {
+			packets, octets := map[string]uint64{}, map[string]uint64{}
+			for _, total := range totals {
+				packets[total.Name] = total.Packets
+				octets[total.Name] = total.Bytes
+			}
+			return packets, octets
+		}
+	}
+	out, err := ms.Run.Run(ctx, "nft", "-j", "list", "counters", "table", "inet", "meridian")
+	if err != nil {
+		return nil, nil
+	}
+	return nftTotals(out)
 }
 
 func (ms Measurer) ping(ctx context.Context, iface, addr string) LegSample {
+	if _, real := ms.Run.(ExecRunner); real {
+		if v, ok := echoBurst(ctx, iface, addr); ok {
+			return v
+		}
+	}
 	ls := LegSample{Iface: iface}
 	out, _ := ms.Run.Run(ctx, "ping", "-n", "-q", "-I", iface, "-c", strconv.Itoa(PingCount), "-i", "0.2", "-W", "1", addr)
 	ls.Sent, ls.Recv, ls.RTTus = ParsePing(out)
@@ -171,18 +215,36 @@ func (ms Measurer) outer(ctx context.Context, iface string) string {
 	return ""
 }
 
-func (ms Measurer) handshake(ctx context.Context, iface string) int64 {
-	out, err := ms.Run.Run(ctx, "wg", "show", iface, "latest-handshakes")
-	if err != nil {
-		return 0
-	}
-	var latest int64
-	for _, l := range strings.Split(out, "\n") {
-		f := strings.Fields(l)
-		if len(f) == 2 {
-			if v, err := strconv.ParseInt(f[1], 10, 64); err == nil && v > latest {
-				latest = v
+// Read only handshake times (never a dump, which contains private keys).
+// Keep the latest peer per device. Missing rows or a failed bulk query fall
+// back to the old interface-specific read for just the affected devices.
+func (ms Measurer) handshakes(ctx context.Context, legs []LegSample) map[string]int64 {
+	latest := make(map[string]int64, len(legs))
+	read := func(iface string) {
+		out, err := ms.Run.Run(ctx, "wg", "show", iface, "latest-handshakes")
+		if err != nil {
+			return
+		}
+		for _, l := range strings.Split(out, "\n") {
+			f := strings.Fields(l)
+			dev := iface
+			if iface == "all" && len(f) == 3 {
+				dev, f = f[0], f[1:]
+			} else if iface == "all" || len(f) != 2 {
+				continue
 			}
+			v, err := strconv.ParseInt(f[1], 10, 64)
+			if old, ok := latest[dev]; err == nil && v >= 0 && (!ok || v > old) {
+				latest[dev] = v
+			}
+		}
+	}
+	if len(legs) > 1 {
+		read("all")
+	}
+	for _, leg := range legs {
+		if _, ok := latest[leg.Iface]; !ok {
+			read(leg.Iface)
 		}
 	}
 	return latest
@@ -224,13 +286,11 @@ func (ms Measurer) Measure(ctx context.Context, c Config, st *State, now int64) 
 		}(k, jb)
 	}
 	wg.Wait()
-	counters := map[string]uint64{}
-	if out, err := ms.Run.Run(ctx, "nft", "-j", "list", "counters", "table", "inet", "meridian"); err == nil {
-		counters = ParseNFTCounters(out)
-	}
+	counters, octets := ms.relayCounters(ctx, c)
+	handshakes := ms.handshakes(ctx, results)
 	fill := func(ls LegSample) LegSample {
 		ls.RxBytes, ls.TxBytes = ms.counter(ls.Iface, "rx_bytes"), ms.counter(ls.Iface, "tx_bytes")
-		ls.Handshake = ms.handshake(ctx, ls.Iface)
+		ls.Handshake = handshakes[ls.Iface]
 		return ls
 	}
 	for k, jb := range jobs {
@@ -245,7 +305,12 @@ func (ms Measurer) Measure(ctx context.Context, c Config, st *State, now int64) 
 		ps := m.Relays[r.ID]
 		ps.Legs = append(ps.Legs, results[k])
 		pre := fmt.Sprintf("share_r%d_", r.Index)
-		ps.TCPOut, ps.TCPIn, ps.New = counters[pre+"tcp_out"], counters[pre+"tcp_in"], counters[pre+"new"]
+		var outOK, inOK bool
+		ps.TCPOut, outOK = counters[pre+"tcp_out"]
+		ps.TCPIn, inOK = counters[pre+"tcp_in"]
+		ps.TCPInBytes, ps.TCPInBytesOK = octets[pre+"tcp_in"]
+		ps.DeliveryUnavailable = !outOK || !inOK
+		ps.New = counters[pre+"new"]
 		m.Relays[r.ID] = ps
 	}
 	// The dual legs' current outer family (what the kernel has now), and

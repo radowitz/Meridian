@@ -198,7 +198,10 @@ func (s *Server) stampSOCKS(b *compile.Bundle) *compile.Bundle {
 	if err != nil {
 		return b
 	}
-	vers := trackedSOCKS(cs.SOCKSVersions(ids))
+	return withTrackedSOCKS(b, trackedSOCKS(cs.SOCKSVersions(ids)))
+}
+
+func withTrackedSOCKS(b *compile.Bundle, vers map[string]int) *compile.Bundle {
 	if len(vers) == 0 {
 		return b
 	}
@@ -257,8 +260,11 @@ type socksState struct {
 // bundle is the current one, so the versions in the files are the
 // installed ones; recorded: what the last successful install recorded.
 func socksStateOf(files map[string]string, recorded map[string]int, inSync bool) socksState {
-	st := socksState{Planned: socksVersionsOf(files)}
-	ids := socksCredsOf(files)
+	return socksStateFor(socksCredsOf(files), socksVersionsOf(files), recorded, inSync)
+}
+
+func socksStateFor(ids []string, planned, recorded map[string]int, inSync bool) socksState {
+	st := socksState{Planned: planned}
 	if len(ids) == 0 {
 		return st
 	}

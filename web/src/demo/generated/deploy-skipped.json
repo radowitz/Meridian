@@ -4849,6 +4849,7 @@
      },
      "unlock": {
       "finished_at": "2026-01-01T00:00:00Z",
+      "has_done": true,
       "id": "job-demo-03",
       "running": false,
       "started_at": "2026-01-01T00:00:00Z",

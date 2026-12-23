@@ -704,9 +704,8 @@ set -u
 func renderChnrouteScript(t model.Topology) string {
 	var sb strings.Builder
 	sb.WriteString(listWrapperHead)
-	sb.WriteString("# China IP lists (gaoyifan/china-operator-ip, MIT) into nft sets chnroute /\n")
-	sb.WriteString("# chnroute6: each family is checked, then flush+add for every valid family go\n")
-	sb.WriteString("# into one nft transaction; a failed family keeps its elements.\n")
+	sb.WriteString("# The host list updater downloads the IPv4 and IPv6 address lists separately\n")
+	sb.WriteString("# according to the configured source policy.\n")
 	fmt.Fprintf(&sb, "policy=${MERIDIAN_LIST_SOURCE:-%s}\n", lists.Effective(t.Settings.ListSource))
 	sb.WriteString("exec /usr/local/bin/meridian lists-update --lists chnroute --policy \"$policy\"\n")
 	return sb.String()

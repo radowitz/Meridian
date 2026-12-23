@@ -14,7 +14,6 @@ import (
 	"github.com/radowitz/meridian/internal/pool"
 	"github.com/radowitz/meridian/internal/probe"
 	"github.com/radowitz/meridian/internal/unlock"
-	"github.com/radowitz/meridian/internal/verify"
 )
 
 const (
@@ -433,12 +432,12 @@ func (s *Server) getLeakcheck(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	b, err := s.compileTopo(t)
+	built, err := s.compileStatus(t)
 	if err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": verify.CheckBundle(t, b.Files)})
+	writeJSON(w, http.StatusOK, map[string]any{"items": built.leakItems})
 }
 
 func readLimited(r *http.Request, n int64) ([]byte, error) {

@@ -7,3 +7,5 @@ data
 *.key
 web/dist-demo
 .gocache
+
+node_modules

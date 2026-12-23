@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { tabGroupOf } from "./page_tabs";
 import { NAV } from "./App";
 import { topology } from "./pages_fixtures";
-import { fakeApi, renderAt } from "./testing";
+import { openPanelMenu, fakeApi, renderAt } from "./testing";
 import { IndependentFieldsNote } from "./ui";
 import type { DNSLogView, DNSView, LinkLogView } from "./types";
 
@@ -101,6 +101,7 @@ describe("navigation: resolution settings and logs", () => {
     await screen.findByRole("heading", { level: 1, name: "概览" });
     for (const [key, label] of PAGES) {
       const group = tabGroupOf(key)!;
+      await openPanelMenu();
       await userEvent.click(within(menu()).getByRole("link", { name: group.title }));
       const tabs = await screen.findByRole("navigation", { name: `${group.title}的标签` });
       await userEvent.click(within(tabs).getByRole("link", { name: label }));

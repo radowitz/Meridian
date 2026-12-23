@@ -1848,7 +1848,7 @@ func (r *demoRig) meshDeploy() {
 
 // demoGets are the read endpoints the panel calls, answered as they are.
 var demoGets = []string{
-	"/api/health", "/api/meta", "/api/status", "/api/host", "/api/topology", "/api/upstream", "/api/sniff",
+	"/api/health", "/api/meta", "/api/status", "/api/overview", "/api/host", "/api/topology", "/api/upstream", "/api/sniff",
 	"/api/servers", "/api/ssh-credentials", "/api/socks-credentials", "/api/cloudflare/accounts", "/api/cloudflare/requirements",
 	"/api/mesh", "/api/lists", "/api/lists/job", "/api/lists/status", "/api/region-groups", "/api/remote-access",
 	"/api/remote-access/devices", "/api/unlock", "/api/unlock/catalog", "/api/unlock/jobs", "/api/unlock/results", "/api/unlock/matrix",

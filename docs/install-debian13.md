@@ -15,7 +15,7 @@ gateway 192.0.2.1
 
 默认路由经 ROS，这样机器自己的更新和 WireGuard 外层握手走国内出口。策略路由只处理从测试设备转发进来的流量。
 
-确认没有在这台机器上启用 radvd 或 DHCP。地址 `192.0.2.1` 必须仍然是 ROS。
+首次安装时，确认这台机器没有启用 radvd 或 DHCP。启用动态 IPv6 后，由 ROS 通告前缀，网关可按[局域网双栈部署说明](user/lan-dual-stack.md)单独通告默认路由。地址 `192.0.2.1` 必须仍然是 ROS。
 
 面板拓扑里网关局域网口只认 `settings.lan_interface`（nft 兜底表、路由、sysctl、开机等待、`meridian-verify.sh` 都用它）。网关节点自己的 `lan_interface` 要么留空，要么和它相同，不同会被校验拒绝；面板里选中网关节点时编辑的就是这一项。
 
@@ -130,6 +130,19 @@ sudo docker compose -f deploy/docker-compose.yml exec meridian cat /var/lib/meri
 第二个命名卷 `meridian-secrets`（容器里 `/var/lib/meridian-secrets`，`MERIDIAN_SECRETS_DIR`）放服务器、SSH 凭据（密码、私钥、口令）、Cloudflare 令牌，以及远程接入的网关私钥和预共享密钥。它**只靠权限保护**：目录 0700、文件 0600，权限更宽的文件面板拒绝使用；**没有静态加密**，能以 root 读宿主或 Docker 卷的人就能读到这些秘密。它不进数据卷的快照、日志和 API 响应；备份时要单独、加密地备份这个卷，并且不要把它改成宿主绑定目录或放进 git。不用 Docker 时默认在 `MERIDIAN_DATA/secrets`。
 
 Debian 13 上请用 `docker compose`（来自 `docker-compose-v2`）。只有旧的 `docker-compose` 命令时，用那一个；这份 Compose 文件需要 v2 的 `profiles`。
+
+### 离线更新与镜像占用
+
+通常使用 `deploy/Dockerfile` 构建。在无法联网的网关上，如果运行依赖和 `internal/artifacts/artifacts.lock` 均未变化，可复用已核验且同架构的 Meridian 生产镜像。构建目录只放本次的 Linux 可执行文件 `meridian` 和包含隐藏清单的前端产物目录 `web/`。不要将容器、数据卷或配置目录作为构建上下文。
+
+```sh
+docker build --network=none --pull=false -f deploy/Dockerfile.offline   --build-arg RUNTIME_IMAGE="$verified_image" -t "$new_image" "$staging_directory"
+docker save -o "$archive" "$new_image"
+```
+
+离线构建会去掉旧程序和前端目录，将其余文件作为单独的运行层。核对程序、系统依赖与离线组件后，仍走 `upgrade.sh --image-tar` 的备份、健康检查和失败恢复流程。更新依赖时重新使用标准构建。
+
+在 Docker 主机上运行 `python3 deploy/debian/unused-images.py --reference "$verified_image"` 只列候选。参考镜像用于匹配原有基础层。核查后用同一命令加 `--remove` 和逐个完整的 `sha256:…` 镜像 ID 才会删除。脚本读取与升级一致的 `MERIDIAN_BACKUP_DIR` 和 `MERIDIAN_LOCK_FILE`，核验备份校验和及回滚标签，跳过运行中或已停止容器引用的镜像。只在没有其他构建、打标签等 Docker 操作时运行，升级锁不约束独立的 Docker 客户端。它不删除卷、构建缓存或有标签镜像。
 
 ## 4. 换成真实端点再下发
 
@@ -254,8 +267,8 @@ IX 本身是一台能登录的服务器、并且由它连各出口时，不再�
 | `forward_policy_drop`（阻断） | FORWARD 是 DROP，但不能安全共存：没有 DOCKER-USER、ufw 或 firewalld 在运行、FORWARD 在跳到 DOCKER-USER 之前就有 DROP、别的 nft 表（例如 `inet filter`）有 policy drop 的转发链，或这是网关 | 按结论里写的那一条处理：停用 ufw / firewalld，或把隧道接口的转发加进它们自己的放行规则，或换服务器；网关上按第 2 节写好 `daemon.json` 后重启 |
 | `nftables_flush_on_reload`（阻断） | nftables.service 已启用或在运行，而它的 reload / restart / stop 会清空整个规则集（`/etc/nftables.conf` 的 `flush ruleset`，或 Debian 单元的 `ExecStop=nft flush ruleset`），连 Meridian 的表一起 | 不需要它：`systemctl disable nftables.service`，然后找时间重启主机（**不要** `systemctl stop nftables`：它会清空所有规则，包括 Docker 的）。需要它：把 `flush ruleset` 改成只删它自己的表（`table inet filter` + `delete table inet filter` 放在定义之前），再 `systemctl edit nftables.service` 写 `[Service]` 和一行空的 `ExecStop=`，`systemctl daemon-reload` 后重新预检 |
 | `wan_interface_missing`、`wan_no_default_route` | 节点的 WAN 接口（没填时按 `eth0`）在主机上不存在，或默认路由不在它上面；结论写出默认路由实际所在的网卡（例如 `ens5`、`enp0s6`） | 点「去拓扑修改」，把节点的「WAN 接口」填成那块网卡，保存后重新预检。面板不会自己换名字 |
-| `ipv6_ra_unmanaged` | 这个节点要转发 IPv6，而主机的 IPv6 默认路由来自路由通告、由 systemd-networkd 之类的程序处理（`accept_ra=0`）；打开转发后可能断掉 IPv6 | 在拓扑里关掉这个节点的 IPv6 出口，或给网卡配静态 IPv6，或把通告交回内核处理，然后重新预检 |
-| `ipv6_ra_kept`（信息） | 主机的 IPv6 来自路由通告（`accept_ra=1`）：下发会在打开 IPv6 转发之前把那块网卡设为 `accept_ra=2`，否则几分钟到几小时后 IPv6 会断 | 不用处理；撤回不会改回去（转发仍开着），重启后回到原样 |
+| `ipv6_ra_unmanaged` | 这个节点要转发 IPv6，而主机的 IPv6 默认路由来自路由通告、由 systemd-networkd 之类的程序处理（`accept_ra=0`）；打开转发后可能断掉 IPv6 | systemd-networkd 管理 DHCPv6 时，在该接口明确设置 `IPv6AcceptRA=yes` 并确认默认路由和 DHCPv6 地址能在转发开启后续期。也可撤掉该节点的 IPv6 出口、配置静态 IPv6，或把通告交回内核处理，再重新预检 |
+| `ipv6_ra_kept`（信息） | 明确启用 RA 和 DHCPv6 的 systemd-networkd 接口继续由 networkd 管理。若主机由内核接收路由通告（`accept_ra=1`），下发会在打开 IPv6 转发之前把那块网卡设为 `accept_ra=2`，否则几分钟到几小时后 IPv6 会断 | 不用处理；撤回不会改回去（转发仍开着），重启后回到原样 |
 | `cloudflare_warp`、`warp_sidecar_conflict` | 主机上有 WARP 客户端：预检列出它的规则、表 65743 有没有默认路由、谁在用它（进程名、resolv.conf） | 不冲突时只是信息；规则优先级或标记撞上时阻断。这台主机上 Mesh 部署会被拒绝（`host_warp`），直到旧客户端停用（后续版本的单独步骤） |
 | `port_in_use` | WireGuard 端口（例如 51820 被已有的 `wg0` 占用）、WSS 的 443（nginx、另一个 wstunnel）、wstunnel 本地端口或解析器的 :53 已被别的进程占用 | 点结论里的「去拓扑修改」，按它说的改链路的「WireGuard 端口」/「wstunnel 本地端口」或节点的「WireGuard 监听端口」/「WSS 监听端口」（WSS 在节点的「WSS 入口（高级）」里），保存后重新预检；对端的 `Endpoint` 随之更新，已装好的对端节点要重新下发、网关要重新安装。解析器的 53/853 不能改：让占用者只绑它自己的地址。端口规则见 [架构](architecture.md)「端口从哪里来」 |
 | `interface_exists`、`address_overlap`、`route_overlap`、`route_table_in_use`、`fwmark_in_use`、`nft_table_exists` | 主机上已有同名接口，或重叠的地址 / 路由 / 路由表 / 标记 / `inet meridian` | 改拓扑里的名字或前缀，或移走主机上的旧配置 |
@@ -291,7 +304,9 @@ sudo MERIDIAN_LIST_SOURCE=overseas /usr/local/sbin/meridian-update-geosite.sh   
 - geosite 的 `include:` 会递归展开，`cn` 不再是空的
 - 结果（每个名单的来源、时间、条数、错误）在 `/var/lib/meridian/lists/status.json`
 
-国内源是 jsDelivr，海外源是 GitHub raw。要换成局域网里的副本，给 `meridian-host.service` 加 drop-in（只替换国内源）：
+默认 IPv4 使用 [chnroutes2](https://github.com/misakaio/chnroutes2)，IPv6 使用 [mayaxcn](https://github.com/mayaxcn/china-ip-list)。国内源经 jsDelivr 下载，海外源使用 GitHub 原始文件。若条目骤减，先在「名单」页展开对应来源核对原因。仅在确认缩减合理时选择「强制更新」，核对新旧数量后再确认覆盖。该操作只对这一次、这一份名单生效。
+
+使用局域网副本时，将 IPv4、IPv6 文件分别命名为 `china.txt`、`china6.txt`，放在 `MERIDIAN_CHNROUTE_BASE_URL` 对应目录中。给 `meridian-host.service` 添加以下配置，仅替换国内源。
 
 ```ini
 # systemctl edit meridian-host.service

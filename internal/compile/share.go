@@ -388,7 +388,7 @@ func shareQoSPrelude(t model.Topology, p *sharePlan) string {
 	return fmt.Sprintf("SH_QOS_ON=1\nSH_QOS_DEF=unknown\nQOS_FILE=%s\nQOS_MAX_AGE=%d\n", pathquality.QoSPath, pathquality.QoSMaxAge(t.Settings.PathQuality.Effective()))
 }
 
-const shareShell = `share_index() {
+const shareShell = shareCheckShell + `share_index() {
   local i
   for ((i = 0; i < ${#SH_NAME[@]}; i++)); do
     if [ "${SH_NAME[$i]}" = "$1" ]; then echo "$i"; return 0; fi
@@ -448,7 +448,10 @@ share_map() {
 # changes the map, the redirect and drain rules in ONE nft batch (refused
 # whole or applied whole; 2: nft refused it, nothing changed), the relay
 # tables and table 102. Nothing else.
-share_apply_raw() {
+share_apply_raw() { share_plan apply "$@"; }
+share_plan() {
+  local operation="$1" assign
+  shift
   local up="$1" des="$2" n=${#SH_NAME[@]} i sum=0 leg w d bk map desif redirect="" drain="" v
   shift 2
   if [ $# -ne $((3 * n + 1)) ]; then echo "share_apply: wrong argument count" >&2; return 1; fi
@@ -491,8 +494,15 @@ add rule inet meridian relay_redirect ct mark $v meta l4proto != tcp meta nfprot
     drain="${drain}add rule inet meridian relay_drain iifname $SH_IN ct direction original ct mark $v meta l4proto tcp reject with tcp reset
 "
   done
-  if ! printf 'flush chain inet meridian relay_assign\nadd rule inet meridian relay_assign meta nfproto ipv4 ct mark set %s %s\nadd rule inet meridian relay_assign meta nfproto ipv6 ct mark set %s %s\nflush chain inet meridian relay_redirect\n%sflush chain inet meridian relay_drain\n%s' \
-    "$SH_HASH4" "$map" "$SH_HASH6" "$map" "$redirect" "$drain" | nft -f -; then
+  assign="add rule inet meridian relay_assign meta nfproto ipv4 ct mark set $SH_HASH4 $map
+add rule inet meridian relay_assign meta nfproto ipv6 ct mark set $SH_HASH6 $map
+"
+  if [ "$operation" = check ]; then
+    share_check "$assign" "$redirect" "$drain" "$desif" "${legs[@]}"
+    return $?
+  fi
+  if ! printf 'flush chain inet meridian relay_assign\n%sflush chain inet meridian relay_redirect\n%sflush chain inet meridian relay_drain\n%s' \
+    "$assign" "$redirect" "$drain" | nft -f -; then
     echo "share_apply: nft refused the batch; the previous map stays" >&2
     return 2
   fi
@@ -650,7 +660,9 @@ share_outer_ok() {
 }
 # share_outer_ep I: the dual leg's endpoint in the kernel now.
 share_outer_ep() {
-  wg show "${SH_DUAL[$1]}" endpoints 2>/dev/null | awk 'NR == 1 {print $2}'
+  local row peer ep rest
+  row=$(wg show "${SH_DUAL[$1]}" endpoints 2>/dev/null) || return 1
+  read -r peer ep rest <<< "$row" && printf '%s\n' "$ep"
 }
 # share_outer_set I ENDPOINT: sets relay I's dual leg to ENDPOINT, which must
 # be one of its two compiled endpoints; 0 when the kernel has it after.
@@ -707,6 +719,7 @@ share_decide() {
     SH_OUTER_PREV[$i]=""
     case "${outer[$i]}" in v4) ep="${SH_DUAL_V4[$i]}" ;; v6) ep="${SH_DUAL_V6[$i]}" ;; *) continue ;; esac
     SH_OUTER_PREV[$i]=$(share_outer_ep "$i")
+    [ "${SH_OUTER_PREV[$i]}" != "$ep" ] || continue
     if ! share_outer_set "$i" "$ep"; then
       # This leg only: back to what it had; the rest of the decision is
       # applied (the controller sees the kernel's family next pass).
@@ -720,7 +733,14 @@ share_decide() {
   share_once "$up $des ${args[*]} $bk" "$up" "$des" "${args[@]}" "$bk"
   rc=$?
   if [ "$rc" -ne 0 ]; then share_outer_restore; return "$rc"; fi
+  # A successful Go pass breaks any run of consecutive fallback probes.
+  # Even a same-generation handoff must re-seed membership from Go's status.
+  if [ "${SH_FALLBACK_ACTIVE:-0}" = 1 ]; then
+    SH_LOADED=""
+    SH_FALLBACK_ACTIVE=0
+  fi
   for ((i = 0; i < n; i++)); do
+    fb_fails[$i]=0; fb_goods[$i]=0
     SH_R_LEG[$i]="${args[$((3 * i))]}"
     SH_R_W[$i]="${args[$((3 * i + 1))]}"
   done
@@ -865,6 +885,7 @@ share_qos_select() {
 # test per run, under the controller's lock; nothing due: it exits at once).
 share_speedtest_kick() {
   [ "$SH_QOS_ON" = 1 ] || return 0
+  if share_exchange speed 2 && [ "$SH_REPLY" = idle ]; then return 0; fi
   ( MERIDIAN_BIND=- timeout 120 "$MERIDIAN_BIN" path-speedtest --config "$PQ_CONFIG" --state "$PQ_STATE" >/dev/null 2>&1 & )
 }
 share_fallback_step() {
@@ -875,7 +896,11 @@ share_fallback_step() {
   local s_leg=("${SH_R_LEG[@]}") s_w=("${SH_R_W[@]}") s_st=("${SH_R_STATUS[@]}") s_re=("${SH_R_REASON[@]}") s_gr=("${SH_R_GRADE[@]}")
   share_fallback_candidate
   local rc=$?
-  if [ "$rc" -eq 0 ]; then read -r SH_LOADED < "$SH_TXN/current" || return 4; return 0; fi
+  if [ "$rc" -eq 0 ]; then
+    SH_FALLBACK_ACTIVE=1
+    read -r SH_LOADED < "$SH_TXN/current" || return 4
+    return 0
+  fi
   fb_up="$s_up"; fb_des="$s_des"; fb_since="$s_since"; fb_switched="$s_sw"
   fb_in=("${s_in[@]}"); fb_goods=("${s_goods[@]}"); fb_fails=("${s_fails[@]}")
   SH_R_LEG=("${s_leg[@]}"); SH_R_W=("${s_w[@]}"); SH_R_STATUS=("${s_st[@]}"); SH_R_REASON=("${s_re[@]}"); SH_R_GRADE=("${s_gr[@]}")
@@ -913,6 +938,41 @@ share_load_applied() {
   fi
   SH_LOADED="$generation"
 }
+# One private child per loop, always started OUTSIDE the switch lock.
+# One-shot callers, older binaries and tests retain the path-step interface.
+share_start_controller() {
+  [ "${BASH_VERSINFO[0]}" -ge 4 ] && [ -z "${PQ_NOW:-}" ] || return 0
+  # A panel upgrade may replace the binary without restarting this unit.
+  # Retire the idle child only between transactions, never during a pass.
+  local pid="${COPROC_PID:-}"
+  if [ -n "$pid" ]; then
+    if [ ! -e "/proc/$pid/exe" ] || [ "/proc/$pid/exe" -ef "$MERIDIAN_BIN" ]; then return 0; fi
+    kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  # An older executable rejects --serve. Keep using one-shot passes
+  # and retry at most every 60 passes until a framed reply succeeds.
+  [ "${SH_PASS:-0}" -ge "${SH_RETRY_PASS:-0}" ] || return 0
+  SH_RETRY_PASS=$((${SH_PASS:-0} + 60))
+  coproc env MERIDIAN_BIND=- "$MERIDIAN_BIN" path-step --serve "$PQ_CONFIG" "$PQ_STATE" "$UP_STATE"
+}
+share_exchange() {
+  local pid="${COPROC_PID:-}" rx="${COPROC[0]:-}" tx="${COPROC[1]:-}" rc=0
+  [ -n "$pid" ] && [ -n "$tx" ] && [ -n "$rx" ] || return 1
+  trap '' PIPE
+  printf '%s\n' "$1" >&"$tx" || rc=1
+  trap - PIPE
+  if [ "$rc" -eq 0 ]; then
+    IFS= read -r -d '' -t "$2" -u "$rx" SH_REPLY && { SH_RETRY_PASS=0; return 0; }
+    rc=$?
+  fi
+  # Never reuse a broken or timed-out stream, or race a late writer.
+  if [ "${COPROC_PID:-}" = "$pid" ]; then
+    kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  return "$rc"
+}
 share_step_locked() {
   local out rc extra=()
   [ ! -e "$SH_TXN/pending" ] || [ -e "$SH_TXN/blocked" ] || share_finish_pending || true
@@ -928,7 +988,17 @@ share_step_locked() {
   if share_held; then return 5; fi
   [ -z "${PQ_NOW:-}" ] || extra=(--now "$PQ_NOW")
   share_candidate || return 4
-  if out=$(MERIDIAN_BIND=- timeout 25 "$MERIDIAN_BIN" path-step --config "$PQ_CONFIG" --state "$PQ_STATE" --status "$UP_STATE" --candidate "$SH_CANDIDATE" ${extra[@]+"${extra[@]}"}); then
+  if share_exchange "${SH_CANDIDATE##*/}" 25; then
+    out="$SH_REPLY"
+  elif [ "$?" -gt 128 ]; then
+    # A timed-out pass already used its budget. Go directly to fallback.
+    out=failed
+  elif out=$(MERIDIAN_BIND=- timeout 25 "$MERIDIAN_BIN" path-step --config "$PQ_CONFIG" --state "$PQ_STATE" --status "$UP_STATE" --candidate "$SH_CANDIDATE" ${extra[@]+"${extra[@]}"}); then
+    :
+  else
+    out=failed
+  fi
+  if [ "$out" != failed ]; then
     share_decide "$out"
     rc=$?
     [ "$rc" -eq 1 ] || { share_drop_candidate; return "$rc"; }
@@ -949,6 +1019,7 @@ share_step() {
 mkdir -p "${SH_APPLIED%/*}"
 SH_PASS=0
 while true; do
+  share_start_controller
   share_step
   SH_PASS=$((SH_PASS + 1))
   if [ $((SH_PASS % 12)) -eq 1 ]; then share_speedtest_kick; fi

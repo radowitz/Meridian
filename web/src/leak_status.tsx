@@ -35,8 +35,10 @@ export function leakStatus(it: LeakItem): { kind: StatusKind; label: string } {
 
 /** The overall state: failing automated items make it 异常 with their titles as the reason. */
 export function useLeakStatus() {
-  const { install } = useStatus();
-  const state = useApi(() => api.getLeakcheck(), [install.kind]);
+  const { install, statusError } = useStatus();
+  // The initial transition from loading is not a configuration change.
+  const check = statusError ? "unknown" : install.kind;
+  const state = useApi(() => check === "loading" ? Promise.resolve(undefined) : api.getLeakcheck(), [check]);
   const items = state.data?.items ?? [];
   const failed = items.filter((it) => (it.scope || "automated") === "automated" && it.status === "fail");
   return { state, items, ok: !!state.data && failed.length === 0, reason: failed.map((f) => f.title).join("、") };

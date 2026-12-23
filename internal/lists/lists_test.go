@@ -32,7 +32,7 @@ func TestParsePolicy(t *testing.T) {
 		t.Fatalf("automatic order %+v", o)
 	}
 	for _, s := range []Source{Domestic} {
-		if strings.Contains(s.GeositeBase+s.ChnrouteBase, "githubusercontent") {
+		if strings.Contains(s.GeositeBase+s.Chnroute4URL+s.Chnroute6URL, "githubusercontent") {
 			t.Fatal("domestic source depends on raw.githubusercontent.com")
 		}
 	}
@@ -308,8 +308,8 @@ func fixture(t *testing.T) (*mirror, *mirror, *Updater, *[]string) {
 		Get: &Fetcher{Client: ds.Client(), FileTimeout: time.Second, Retries: -1},
 		Sources: func(p Policy) ([]Source, error) {
 			srcs := map[string]Source{
-				SourceDomestic: {Name: SourceDomestic, GeositeBase: ds.URL + "/data", ChnrouteBase: ds.URL + "/ip"},
-				SourceOverseas: {Name: SourceOverseas, GeositeBase: os_.URL + "/data", ChnrouteBase: os_.URL + "/ip"},
+				SourceDomestic: {Name: SourceDomestic, GeositeBase: ds.URL + "/data", Chnroute4URL: ds.URL + "/ip/china.txt", Chnroute6URL: ds.URL + "/ip/china6.txt"},
+				SourceOverseas: {Name: SourceOverseas, GeositeBase: os_.URL + "/data", Chnroute4URL: os_.URL + "/ip/china.txt", Chnroute6URL: os_.URL + "/ip/china6.txt"},
 			}
 			var out []Source
 			for _, s := range Order(p) {

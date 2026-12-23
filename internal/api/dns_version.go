@@ -132,16 +132,7 @@ func (s *Server) stampDNSAccounts(b *compile.Bundle) *compile.Bundle {
 	if b == nil {
 		return b
 	}
-	seen := map[string]bool{}
-	var ids []string
-	for _, body := range b.Files {
-		for _, id := range dnsAccountIDsIn(body) {
-			if !seen[id] {
-				seen[id] = true
-				ids = append(ids, id)
-			}
-		}
-	}
+	ids := dnsAccountIDsOf(b.Files)
 	if len(ids) == 0 {
 		return b
 	}
@@ -149,7 +140,24 @@ func (s *Server) stampDNSAccounts(b *compile.Bundle) *compile.Bundle {
 	if err != nil {
 		return b
 	}
-	vers := cs.DNSAccountVersions(ids)
+	return withDNSAccountVersions(b, cs.DNSAccountVersions(ids))
+}
+
+func dnsAccountIDsOf(files map[string]string) []string {
+	seen := map[string]bool{}
+	var ids []string
+	for _, body := range files {
+		for _, id := range dnsAccountIDsIn(body) {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+func withDNSAccountVersions(b *compile.Bundle, vers map[string]int) *compile.Bundle {
 	nb := *b
 	nb.Files = make(map[string]string, len(b.Files))
 	for p, body := range b.Files {

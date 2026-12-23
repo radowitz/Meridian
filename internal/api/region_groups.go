@@ -198,6 +198,9 @@ func groupRefs(t model.Topology, id string) []credentials.Ref {
 	if t.Settings.DefaultGroup == id {
 		refs = append(refs, credentials.Ref{Kind: "settings", ID: "default_group", Name: "默认境外组"})
 	}
+	if t.Settings.WebRTCGroup == id {
+		refs = append(refs, credentials.Ref{Kind: "settings", ID: "webrtc_group", Name: "WebRTC 出口组"})
+	}
 	setName := func(sid string) string {
 		if rs, ok := t.RuleSetByID(sid); ok && rs.Name != "" {
 			return rs.Name
@@ -709,7 +712,7 @@ func (s *Server) deleteGroup(w http.ResponseWriter, r *http.Request) {
 		}
 		if refs := groupRefs(*t, id); len(refs) > 0 {
 			return &credentials.Error{Code: credentials.CodeInUse, InUse: refs,
-				Msg: fmt.Sprintf("地区组 %s 仍被 %d 处引用（规则、规则集或默认境外组），先改掉这些引用", g.Name, len(refs))}
+				Msg: fmt.Sprintf("地区组 %s 仍被 %d 处引用（规则、规则集或网关设置），先改掉这些引用", g.Name, len(refs))}
 		}
 		out := t.Groups[:0]
 		for _, x := range t.Groups {

@@ -5,7 +5,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { fakeApi, panelStatus, renderAt } from "./testing";
+import { openPanelMenu, fakeApi, panelStatus, renderAt } from "./testing";
 import { CLEAN, OK_AGENT, confirmModal, exitNode, topology } from "./pages_fixtures";
 import type { PreflightRecord } from "./types";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -179,6 +179,7 @@ describe("region error boundary", () => {
     expect(line).toHaveTextContent("这部分出错了");
     expect(screen.queryByText("这个页面出错了")).toBeNull();
     expect(screen.getByTestId("host-preflight-run")).toBeInTheDocument();
+    await openPanelMenu();
     expect(screen.getAllByRole("menuitem").length).toBeGreaterThan(0);
     spy.mockRestore();
   });

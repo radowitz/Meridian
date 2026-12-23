@@ -2,7 +2,7 @@
 // renders without the page error boundary and without a request the demo
 // cannot answer; a few checks that the scenario's state is what is shown.
 
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect } from "vitest";
 import { ALL_PAGES } from "./scenarios";
 import { keepFetch, pageTests } from "./testkit";
@@ -19,6 +19,15 @@ describe("demo pages: healthy", () => {
       expect(screen.getByTestId("relay-sharing")).toHaveTextContent("Mbit/s");
       expect(screen.getByTestId("ov-tunnels")).toHaveTextContent("全部正常");
       expect(screen.getByTestId("traffic-chart")).not.toHaveAttribute("data-state", "unavailable");
+      // Default 24h traffic usage + IPv4/IPv6 share, and switching to live / 7d.
+      expect(screen.getByTestId("traffic-win-24h")).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByTestId("traffic-used-total")).toHaveTextContent("185.0 GB");
+      expect(screen.getByTestId("traffic-proto-v4")).toHaveTextContent("68.2%");
+      expect(screen.getByTestId("traffic-proto-v6")).toHaveTextContent("31.8%");
+      fireEvent.click(screen.getByTestId("traffic-win-live"));
+      expect(screen.getByTestId("traffic-window-meta")).toHaveTextContent("最近 60 秒");
+      fireEvent.click(screen.getByTestId("traffic-win-7d"));
+      expect(screen.getByTestId("traffic-used-total")).toHaveTextContent("1.49 TB");
       // The external SOCKS exit has no key of its own and needs none.
       expect(document.body).not.toHaveTextContent("不受管的节点要在拓扑里填入公钥");
       // 出口地区组 rows: the group name (cut, full text on hover/focus) and the actual member, cut on its own.

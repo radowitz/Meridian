@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -112,6 +113,99 @@ func staticNotFound(w http.ResponseWriter) {
 	_, _ = w.Write([]byte("404 not found\n"))
 }
 
+// A specific coding overrides "*" even when explicitly disabled. Identity
+// gets -1 (last resort) unless weighted explicitly or forbidden by "*;q=0".
+func staticEncodings(header http.Header) (br, gzip, identity float64) {
+	quality := map[string]float64{"br": -1, "gzip": -1, "identity": -1, "*": -1}
+	for _, line := range header.Values("Accept-Encoding") {
+		for _, item := range strings.Split(line, ",") {
+			name, param, weighted := strings.Cut(item, ";")
+			name = strings.ToLower(strings.TrimSpace(name))
+			if _, supported := quality[name]; !supported {
+				continue
+			}
+			q := 1.0
+			if weighted {
+				key, value, _ := strings.Cut(param, "=")
+				v, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+				q = 0
+				if strings.EqualFold(strings.TrimSpace(key), "q") && err == nil && v >= 0 && v <= 1 {
+					q = v
+				}
+			}
+			quality[name] = q
+		}
+	}
+	weight := func(name string) float64 {
+		if quality[name] < 0 {
+			return max(0, quality["*"])
+		}
+		return quality[name]
+	}
+	if quality["identity"] < 0 && quality["*"] == 0 {
+		quality["identity"] = 0
+	}
+	return weight("br"), weight("gzip"), quality["identity"]
+}
+
+// Set Content-Encoding only on success. ServeContent otherwise assumes
+// on-the-fly compression and omits Content-Length, including on HEAD.
+type encodedAssetWriter struct {
+	http.ResponseWriter
+	encoding string
+}
+
+func (w encodedAssetWriter) WriteHeader(status int) {
+	if status == http.StatusOK {
+		w.Header().Set("Content-Encoding", w.encoding)
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func serveEncodedAsset(w http.ResponseWriter, r *http.Request, dir http.Dir, rel string, original os.FileInfo) bool {
+	w.Header().Add("Vary", "Accept-Encoding")
+	br, gzip, identity := staticEncodings(r.Header)
+	// Keep byte offsets and If-Range validators relative to the original.
+	// When identity is forbidden we may ignore Range and send a full asset.
+	if r.Header.Get("Range") != "" {
+		if identity != 0 {
+			return false
+		}
+		r = r.Clone(r.Context())
+		r.Header.Del("Range")
+	}
+	choices := [...]struct {
+		name, suffix string
+		q            float64
+	}{{"br", ".br", br}, {"gzip", ".gz", gzip}}
+	if gzip > br {
+		choices[0], choices[1] = choices[1], choices[0]
+	}
+	for _, c := range choices {
+		if c.q == 0 || c.q < identity {
+			continue
+		}
+		f, err := dir.Open("/" + rel + c.suffix)
+		if err != nil {
+			continue
+		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil || !st.Mode().IsRegular() || st.Size() == 0 || st.Size() >= original.Size() {
+			continue
+		}
+		w.Header().Set("ETag", fmt.Sprintf(`"%x-%x-%s"`, st.ModTime().UnixNano(), st.Size(), c.name))
+		http.ServeContent(encodedAssetWriter{w, c.name}, r, original.Name(), st.ModTime(), f)
+		return true
+	}
+	if identity == 0 {
+		w.Header().Set("Cache-Control", cacheNone)
+		w.WriteHeader(http.StatusNotAcceptable)
+		return true
+	}
+	return false
+}
+
 func (h *staticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
@@ -129,7 +223,14 @@ func (h *staticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	f, err := http.Dir(h.root).Open("/" + rel)
+	ext := path.Ext(rel)
+	switch strings.ToLower(ext) {
+	case ".br", ".gz":
+		staticNotFound(w) // build sidecars are never public URLs
+		return
+	}
+	dir := http.Dir(h.root)
+	f, err := dir.Open("/" + rel)
 	if err != nil {
 		staticNotFound(w)
 		return
@@ -140,11 +241,16 @@ func (h *staticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		staticNotFound(w) // no directory listings
 		return
 	}
-	cc := cacheRevalid
+	// Only current, content-addressed scripts and styles can have sidecars.
+	// Never pair a mutable entry point or an old build with stray bytes.
 	if h.hashedSet()[rel] {
-		cc = cacheImmutable
+		w.Header().Set("Cache-Control", cacheImmutable)
+		if (ext == ".js" || ext == ".css") && serveEncodedAsset(w, r, dir, rel, st) {
+			return
+		}
+	} else {
+		w.Header().Set("Cache-Control", cacheRevalid)
 	}
-	w.Header().Set("Cache-Control", cc)
 	w.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, st.ModTime().UnixNano(), st.Size()))
 	http.ServeContent(w, r, st.Name(), st.ModTime(), f)
 }

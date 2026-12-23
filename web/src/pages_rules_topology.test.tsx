@@ -10,7 +10,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { effectiveOrder, moveRule } from "./RulesPage";
-import { fakeApi, renderAt, webStorageDump } from "./testing";
+import { openPanelMenu, fakeApi, renderAt, webStorageDump } from "./testing";
 import { deleteNode } from "./TopologyPage";
 import type {
   AllocationView,
@@ -129,6 +129,7 @@ describe("unsaved-changes guard", () => {
     renderAt("#/rules");
     await userEvent.click(await screen.findByRole("switch", { name: "启用 Netflix" }));
     expect(await screen.findByText("有未保存的修改")).toBeInTheDocument();
+    await openPanelMenu();
     await userEvent.click(screen.getAllByRole("menuitem").find((m) => m.textContent?.includes("出口"))!);
     const box = await waitFor(() => {
       const el = document.querySelector<HTMLElement>(".ant-modal-confirm");
@@ -762,7 +763,7 @@ describe("topology: a new exit from a server", () => {
     let latest = topology();
     fakeApi({
       "GET /api/topology": () => latest,
-      "GET /api/servers": () => ({ servers: [server({ id: "srv-new", name: "东京新机", address: "45.32.18.9", ready: true })] }),
+      "GET /api/servers": () => ({ servers: [server({ id: "srv-new", name: "东京新机", address: "1.1.1.1", ready: true })] }),
       "POST /api/validate": () => ({ issues: [], paths: [] }),
     });
     renderAt("#/topology?add=exit&server=srv-new");
@@ -781,7 +782,7 @@ describe("topology: a new exit from a server", () => {
         const t = topology();
         return calls > 1 ? { ...t, nodes: [...t.nodes, { ...t.nodes[t.nodes.length - 1], id: "other-tab", name: "别处新加" }] } : t;
       },
-      "GET /api/servers": () => ({ servers: [server({ id: "srv-new", name: "东京新机", address: "45.32.18.9", ready: true })] }),
+      "GET /api/servers": () => ({ servers: [server({ id: "srv-new", name: "东京新机", address: "1.1.1.1", ready: true })] }),
       "POST /api/validate": () => ({ issues: [], paths: [] }),
     });
     renderAt("#/topology?add=exit&server=srv-new");

@@ -802,7 +802,9 @@
 - **有限重试**（契约 6）：补偿成功后写 `failed`（次数、下一次允许时间；退避 30 s、60 s），期间 `share_step` 返回 5，不触碰数据面；累计 3 次后保持在上一成功路径，只有完整安装可解除。一次尝试最多一次补偿。
 - **恢复阻塞**（契约 5）：无可信快照、补偿失败、状态发布失败、残留 `pending`（进程被杀）、配置版本变化：保留保护表、删除成功标记、`blocked` 持久（/run 下，跨控制器重启），状态 `down`+`recovery_blocked`/`config_changed`，最后成功记录仅作历史。仅 `SH_INSTALL=1`（meridian-up/routes 完整安装）可清除。
 - **决策与已应用分离**（契约 1）：`path-step` 必须给 `--candidate`，只把 state/status 写入候选目录，不写正式 state/status；shell 在应用成功后发布。Go 无 state 时（fallback 之后）由 `stateFromAppliedStatus` 从已应用记录恢复承载、指定中继、`since`、`LastSwitch`。fallback（分组/非分组）在候选里生成记录，失败时 `fb_*`/`SH_R_*` 恢复为调用前值；成功后从 `current` 快照装载 `fb_*`（`share_load_applied`，替代原 `share_group_sync` 及“决策即写 fb_up”）。重启后的 fallback 承载与切换时间来自最后成功快照。
-- **相同决策捷径**：与 `SH_APPLIED` 相同且无 hold/block 时不再加保护、不改内核，只把新 status 发布到当前快照；每 12 次完整重放一次（受保护事务）以自愈。代价：自愈那一次有毫秒级转发保护窗口。
+- **相同决策捷径**：与 `SH_APPLIED` 相同且无 hold/block 时不再加保护、不改内核，只把新 status 发布到当前快照；每 12 次在原锁内核对实际规则、路由及黑洞。发现漂移或无法确认时才重放受保护事务。Go 接管成功后重置连续失败计数，Shell 接管清除过期的回滚测量状态。
+
+后续验收保留 T1 冻结文件和应用顺序。网关的启动、路由和切换脚本共用以上事务逻辑，避免稳定时反复阻断转发。主 nft 文件将 DNS 单地址集与网段集分开，透明转发仅对已重定向的本地数据包省去重复分类。主文件及早期守卫均拦截从 LAN 发往隧道前缀的本机 DNS，因为比默认值更低的 IPv6 路由 metric 能在路由重放后继续生效。`TestNetnsSharePeriodicReadback` 和 `TestNetnsTunnelDNSRouteConflict` 分别验证稳定与漂移处理及误路由保护。
 - **SSH 管理例外**（核实并修补）：forward 链 `policy accept`+例外 `return`+`counter drop`（上一写手已修 drop policy 使 return 失效的问题）；本次补 output 链 `ip/ip6 daddr 10.66/fd66 tcp sport 22 return`——原先网关自身 sshd 经隧道回给管理端的应答会被 `ip daddr 10.66.0.0/16 drop` 丢弃。局域网侧 SSH 走 input，不受保护表影响。
 - 面板告警文案：`apply_failed`、`recovery_blocked`、`config_changed`、`install_failed`、`guard_failed`（`internal/api/sharing.go`）。
 

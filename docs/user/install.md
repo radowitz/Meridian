@@ -4,11 +4,13 @@
 
 第一次安装建议照 [快速上手](quickstart.md) 走一遍；本页是安装脚本的完整说明。安装之后的升级和回滚见 [upgrade-rollback.md](upgrade-rollback.md)，数据面和脚本内部细节见[参考手册](../install-debian13.md)。
 
-## 一条命令
+## 从当前源码安装
+
+把示例地址 `192.0.2.88` 换成网关的静态 LAN 地址。使用这条命令前，确认能获取构建所需的依赖。
 
 ```sh
-git clone https://github.com/<owner>/meridian.git && cd meridian
-sudo bash deploy/debian/install.sh --lan-addr 192.0.2.1 --version v1.4.0
+git clone https://github.com/radowitz/Meridian.git && cd Meridian
+sudo bash deploy/debian/install.sh --lan-addr 192.0.2.88 --build
 ```
 
 脚本依次：写入开机 sysctl（转发保持关闭）、写 `/etc/docker/daemon.json`（不让 Docker 改 iptables/转发）、安装 Docker 与依赖、取得面板镜像、安装宿主代理 `meridian-host` 与 unit、加载管理防火墙、写 `deploy/.env`（0600）、启动面板并做健康检查，最后打印下一步：
@@ -44,7 +46,7 @@ sudo docker compose -f deploy/docker-compose.yml exec meridian meridian setup-co
 docker buildx build --platform linux/arm64 -f deploy/Dockerfile -t meridian:local --load .
 docker save meridian:local | gzip > meridian.tar.gz
 # 拷到网关后
-sudo bash deploy/debian/install.sh --lan-addr 192.0.2.1 --image-tar meridian.tar.gz
+sudo bash deploy/debian/install.sh --lan-addr 192.0.2.88 --image-tar meridian.tar.gz
 ```
 
 ## 重复运行

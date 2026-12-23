@@ -317,14 +317,44 @@ func (p *WSSPlan) ForNode(nodeID string) []WSSPartyStage {
 // target stage (model.WSSListener.TargetServer / TargetClient). Tokens
 // without state are left in place and listed in the plan's Missing.
 func ResolveWSS(b *Bundle, st model.WSSState) (*Bundle, *WSSPlan) {
+	// Without a topology the client env is the evidence for the binding.
+	// Its path names the dialer and link, its SNI token the listener.
+	var ends []model.WSSEnd
+	for _, l := range st.Listeners {
+		for _, k := range l.Links {
+			env := b.Files["nodes/"+k.DialerID+WSSClientEnv(k.LinkID)]
+			if strings.Contains(env, wssToken(wssTokPath, k.LinkID)) &&
+				strings.Contains(env, wssToken(wssTokSNI, l.NodeID)) {
+				ends = append(ends, model.WSSEnd{LinkID: k.LinkID, ListenerID: l.NodeID, DialerID: k.DialerID})
+			}
+		}
+	}
+	return ResolveWSSForEnds(b, st, ends)
+}
+
+// ResolveWSSForEnds uses WSSEnds of the topology compiled into b, even
+// when an unmanaged dialer has no client files in the bundle.
+func ResolveWSSForEnds(b *Bundle, st model.WSSState, ends []model.WSSEnd) (*Bundle, *WSSPlan) {
 	out := &Bundle{Files: make(map[string]string, len(b.Files)), Order: b.Order, Issues: b.Issues, Paths: b.Paths, GroupPaths: b.GroupPaths, EndpointAccess: b.EndpointAccess}
 	plan := &WSSPlan{}
+	// A link ID may have moved to a different listener on the same
+	// dialer. Require the full binding on both ends: a gateway install
+	// checks only its own files. Keep all links in the listener when
+	// computing rotation stages, including those absent from a preview.
 	linkOf := map[string]*model.WSSListener{}
-	for i := range st.Listeners {
-		l := &st.Listeners[i]
-		for _, k := range l.Links {
-			linkOf[k.LinkID] = l
+	clientEnv := map[string]*model.WSSListener{}
+	servers := map[string]*model.WSSListener{}
+	for _, e := range ends {
+		l := st.Listener(e.ListenerID)
+		if l == nil {
+			continue
 		}
+		if k := l.Link(e.LinkID); k == nil || k.DialerID != e.DialerID {
+			continue
+		}
+		linkOf[e.LinkID] = l
+		clientEnv["nodes/"+e.DialerID+WSSClientEnv(e.LinkID)] = l
+		servers[e.ListenerID] = l
 	}
 	seenParty := map[string]bool{}
 	addParty := func(lis, party, node string, stage int) {
@@ -390,7 +420,7 @@ func ResolveWSS(b *Bundle, st model.WSSState) (*Bundle, *WSSPlan) {
 					return strings.TrimSuffix(sb.String(), "\n")
 				}
 			case wssTokCert, wssTokKey:
-				l := st.Listener(id)
+				l := servers[id]
 				if l == nil || id != node {
 					missing[tok] = true
 					return tok
@@ -403,8 +433,8 @@ func ResolveWSS(b *Bundle, st model.WSSState) (*Bundle, *WSSPlan) {
 				}
 				return strings.TrimSpace(c.CertPEM)
 			case wssTokSNI:
-				l := st.Listener(id)
-				if l == nil {
+				l := clientEnv[path]
+				if l == nil || l.NodeID != id {
 					missing[tok] = true
 					return tok
 				}

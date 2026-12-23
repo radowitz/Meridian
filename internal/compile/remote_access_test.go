@@ -56,6 +56,34 @@ func mustCompile(t *testing.T, topo model.Topology) *Bundle {
 	return b
 }
 
+func TestRemoteAccessConfiguredIPv4LANClassification(t *testing.T) {
+	topo, _ := raExample(t)
+	topo.Settings.GatewayLANIP = "198.51.100.88/24"
+	topo.Settings.ROSIPv4 = "198.51.100.1"
+	nft := mustCompile(t, topo).File("nodes/gw/etc/nftables.d/meridian.nft")
+	previous := -1
+	for _, rule := range []string{
+		"ip daddr 10.67.0.0/24 meta mark set 0x64 return",
+		"ip daddr 10.66.0.0/16 drop",
+		"ip daddr @endpoint_tunnel4",
+		"ip daddr @chnroute meta mark set 0x64 return",
+		"ip daddr 198.51.100.0/24 meta mark set 0x64 return",
+		"ip daddr @default4 meta mark set",
+	} {
+		pos := strings.Index(nft, rule)
+		if pos <= previous {
+			t.Fatalf("missing or out-of-order classifier rule %q", rule)
+		}
+		previous = pos
+	}
+	topo.Settings.GatewayLANIP = "192.168.1.88/24"
+	topo.Settings.ROSIPv4 = "192.168.1.1"
+	nft = mustCompile(t, topo).File("nodes/gw/etc/nftables.d/meridian.nft")
+	if strings.Contains(nft, "IPv4 LAN for remote access") {
+		t.Fatal("added a redundant rule for a LAN already covered by the built-in direct ranges")
+	}
+}
+
 // Remote access off (absent, disabled with devices, disabled and
 // half-configured) compiles every node byte for byte like a topology that
 // never had it. (The renderers were also compared once against the code

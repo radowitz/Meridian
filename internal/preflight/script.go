@@ -7,6 +7,8 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/radowitz/meridian/internal/hostra"
 )
 
 // MaxPaths is the largest number of paths one preflight may ask about.
@@ -218,6 +220,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 q() { timeout 15 "$@" </dev/null 2>/dev/null; }
 have() { command -v "$1" >/dev/null 2>&1; }
 yn() { if "$@"; then echo yes; else echo no; fi; }
+` + hostra.NetworkdCheck + `
 first() { head -n 1 | tr -d '\r'; }
 ustate() {
   a=$(q systemctl is-active "$1" | first); e=$(q systemctl is-enabled "$1" | first); m=$(q systemctl show -p MainPID --value "$1" | first)
@@ -309,7 +312,11 @@ meridian_preflight() {
     q ip -6 route show table main proto ra | awk '{d=""; for (i=1;i<NF;i++) if ($i=="dev") d=$(i+1); if (d!="") print d, ($1=="default" ? "default" : "prefix")}' | sort -u | head -n 50 | while read -r d k; do
       case "$d" in *[!A-Za-z0-9_.@-]*) continue ;; esac
       a=$(head -c 8 "/proc/sys/net/ipv6/conf/$d/accept_ra" 2>/dev/null)
-      echo "ra6 $d ${a:--} $k"
+      if [ "$a" = 0 ] && meridian_networkd_ra "$d"; then
+        echo "ra6 $d 0 $k networkd"
+      else
+        echo "ra6 $d ${a:--} $k"
+      fi
     done
   fi
   if have wg; then q wg show all listen-port | head -n 200 | sed 's/^/wgport /'; fi

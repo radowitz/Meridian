@@ -24,6 +24,9 @@ import (
 // gateway failover script (MERIDIAN_BIN points at it).
 func init() {
 	if os.Getenv("MERIDIAN_PATHSTEP_HELPER") == "1" && len(os.Args) > 1 && os.Args[1] == "path-step" {
+		if len(os.Args) == 6 && os.Args[2] == "--serve" {
+			os.Exit(pathquality.ServeSteps(os.Args[3], os.Args[4], os.Args[5], os.Stdin, os.Stdout, os.Stderr))
+		}
 		os.Exit(pathquality.RunStep(os.Args[2:], os.Stdout, os.Stderr))
 	}
 }
@@ -36,8 +39,8 @@ func init() {
 //
 // Namespaces: the TestNetnsReloadNoLeak lab (gateway, ROS, LAN client,
 // remote device) plus access, access2, ix, hkb, dc1, dc2 and "net" (the Internet
-// behind the exits: 192.0.2.80:8080 answers with the peer address,
-// 192.0.2.80:8081 echoes). Every host runs its COMPILED nft and routes
+// behind the exits: 198.18.80.80:8080 answers with the peer address,
+// 198.18.80.80:8081 echoes). Every host runs its COMPILED nft and routes
 // script. gw-access (UDP leg), gw-access2, gw-hkb, access-ix, access2-ix and the four
 // hub-exit tunnels are veth pairs with the compiled addresses (ARP off),
 // every other tunnel interface a dummy. No WireGuard. The controller is the
@@ -61,13 +64,13 @@ func init() {
 //     connections avoid it.
 //  4. recovery: access2 is not re-admitted at once (hysteresis), then comes
 //     back at a quarter of its weight and ramps to equal.
-//  5. loss on access2 (tc netem 50 %), only when tc and netem are available:
-//     evicted with reason poor_loss. Skipped otherwise (logged).
+//  5. loss on access2 (alternating ICMP loss + tc netem 100 %), only when tc and netem are available:
+//     loss telemetry without QoS eviction, then 100% loss must evict as down.
 //  6. all relays down (relay → hub cut): the backup hub takes over (table
 //     102 and new connections), the exits answer on their hkb tunnel.
 //  7. everything down: the controller stays, records "down"; zero packets
 //     of the test flows leave the LAN port or reach ROS.
-//  8. main path back after ReturnAfter; the remote device's connections
+//  8. main path back after three reachable passes and minimum dwell; the remote device's connections
 //     and the group resolver (this host's marked query) take the relays.
 //
 // Root only, Linux only, opt-in (MERIDIAN_NETNS_TEST=1); needs ip, nft,
@@ -201,7 +204,7 @@ func TestNetnsRelaySharing(t *testing.T) {
 		must(in("net", "ip", "link", "set", y, "up")...)
 	}
 	must(in("net", "ip", "link", "add", "srv", "type", "dummy")...)
-	must(in("net", "ip", "addr", "add", "192.0.2.80/32", "dev", "srv")...)
+	must(in("net", "ip", "addr", "add", "198.18.80.80/32", "dev", "srv")...)
 	must(in("net", "ip", "link", "set", "srv", "up")...)
 
 	write := func(name, body string) string {
@@ -247,7 +250,7 @@ func TestNetnsRelaySharing(t *testing.T) {
   counter wrongin {}
   chain post {
     type filter hook postrouting priority 400; policy accept;
-    oifname "%[1]s" ip daddr 192.0.2.80 counter name "lanleak"
+    oifname "%[1]s" ip daddr 198.18.80.80 counter name "lanleak"
     oifname "%[1]s" ip6 daddr { fd66::53:0/112, fd66::54:0/112 } counter name "lanleak6"
   }
   chain pre {
@@ -261,7 +264,7 @@ func TestNetnsRelaySharing(t *testing.T) {
   counter dns {}
   chain pre {
     type filter hook prerouting priority -400; policy accept;
-    ip daddr 192.0.2.80 counter name "foreign"
+    ip daddr 198.18.80.80 counter name "foreign"
     ip6 daddr { fd66::53:0/112, fd66::54:0/112 } counter name "dns"
   }
 }
@@ -331,8 +334,8 @@ func TestNetnsRelaySharing(t *testing.T) {
 	}
 	start("dc1", "python3", resolverPy, dc1.DNSULA, "198.18.1.1")
 	start("dc2", "python3", resolverPy, dc2.DNSULA, "198.18.1.2")
-	start("net", "python3", serverPy, "192.0.2.80", "8080")
-	start("net", "python3", echoPy, "192.0.2.80", "8081")
+	start("net", "python3", serverPy, "198.18.80.80", "8080")
+	start("net", "python3", echoPy, "198.18.80.80", "8081")
 	time.Sleep(time.Second)
 
 	// The compiled failover script up to its main loop, driven pass by pass.
@@ -383,7 +386,7 @@ func TestNetnsRelaySharing(t *testing.T) {
 		t.Helper()
 		// Behind the controller's back: forget its "already applied" mark,
 		// so its next pass puts its own decision back.
-		if out, err := sh(in("gw", "bash", write("gw-apply.sh", foText+"\nshare_apply "+args+" && rm -f \"$SH_APPLIED\"\n"))...); err != nil {
+		if out, err := sh(in("gw", "bash", write("gw-apply.sh", foText+"\nshare_lock && SH_LOCKED=1 && share_candidate && cp \"$UP_STATE\" \"$SH_CANDIDATE/status\" && share_apply "+args+" && rm -f \"$SH_APPLIED\"\n"))...); err != nil {
 			t.Fatalf("share_apply %s: %v\n%s", args, err, out)
 		}
 	}
@@ -392,7 +395,7 @@ func TestNetnsRelaySharing(t *testing.T) {
 		return strings.TrimSpace(out)
 	}
 	many := func(from string, n int) (ok, fail int) {
-		out, _ := sh(in(from, "python3", manyPy, "192.0.2.80", "8080", strconv.Itoa(n))...)
+		out, _ := sh(in(from, "python3", manyPy, "198.18.80.80", "8080", strconv.Itoa(n))...)
 		m := regexp.MustCompile(`ok=(\d+) fail=(\d+)`).FindStringSubmatch(out)
 		if m == nil {
 			t.Fatalf("many.py: %s", out)
@@ -476,6 +479,10 @@ func TestNetnsRelaySharing(t *testing.T) {
 		return st, max
 	}
 
+	// The simulated Internet host must be off the client's 192.0.2.0/24.
+	if got := must(in("cli", "ip", "route", "get", "198.18.80.80")...); !strings.Contains(got, "via 192.0.2.88") {
+		t.Fatalf("client bypasses gateway: %s", got)
+	}
 	// 1. Both relays good: equal weights; 200 connections split.
 	drive(3)
 	st := record()
@@ -492,7 +499,7 @@ func TestNetnsRelaySharing(t *testing.T) {
 
 	// 2. Affinity: a long connection stays on its relay, both directions,
 	// while every new connection is steered to the other relay.
-	long := start("cli", "python3", longPy, "192.0.2.80", "8081", "6")
+	long := start("cli", "python3", longPy, "198.18.80.80", "8081", "6")
 	time.Sleep(1500 * time.Millisecond)
 	li1, li2 := cnt("access", "long_in"), cnt("access2", "long_in")
 	if (li1 == 0) == (li2 == 0) {
@@ -535,7 +542,7 @@ func TestNetnsRelaySharing(t *testing.T) {
 	if out, err := sh(in("gw", "ping", "-n", "-q", "-I", gwAli2.Iface(), "-c", "2", "-W", "1", relayProbe(t, b, "access2"))...); err != nil {
 		t.Fatalf("setup: access2's echo path should still answer: %v\n%s", err, out)
 	}
-	load := start("cli", "python3", loadPy, "192.0.2.80", "8080", "60", "24")
+	load := start("cli", "python3", loadPy, "198.18.80.80", "8080", "60", "24")
 	st, n := untilStatus("no throughput", 14, func(s hostexec.UpstreamState) bool { return relay(s, "access2").Status == "evicted" }, "access2 evicted")
 	_ = load.Process.Kill()
 	_, _ = load.Process.Wait()
@@ -562,18 +569,40 @@ func TestNetnsRelaySharing(t *testing.T) {
 	check("recovery", "not re-admitted at once", relay(st, "access2").Weight == 0, relay(st, "access2").Status)
 	st, n = untilStatus("recovery", 20, func(s hostexec.UpstreamState) bool { return relay(s, "access2").Weight > 0 }, "access2 re-admitted")
 	check("recovery", fmt.Sprintf("re-admitted after %d more passes at a quarter of its weight", n), relay(st, "access2").Status == "recovering" && relay(st, "access2").Weight == 200, fmt.Sprintf("%s %d", relay(st, "access2").Status, relay(st, "access2").Weight))
+	drive(3)
+	check("recovery", "idle ICMP alone cannot increase trial weight", relay(record(), "access2").Weight == 200, relay(record(), "access2").Weight)
+	s2 = cnt("access2", "syn")
+	ok, failed = many("cli", 120)
+	check("recovery", "real TCP replies through the recovering relay", ok == 120 && failed == 0 && cnt("access2", "syn") > s2, fmt.Sprintf("ok=%d fail=%d access2 syn +%d", ok, failed, cnt("access2", "syn")-s2))
 	st, _ = untilStatus("recovery", 10, func(s hostexec.UpstreamState) bool { return relay(s, "access2").Weight == 500 }, "equal weights again")
 	check("recovery", "active at equal weight", relay(st, "access2").Status == "active", relay(st, "access2").Status)
 	finish("recovery")
 
-	// 5. Induced loss (tc netem), when available.
+	// 5. Drop alternate replies, so each five-probe burst still has
+	// answers. Random 50% netem loss also produces all-lost bursts,
+	// which legitimately suspend allocation for that pass.
+	must(in("access2", "nft", "-f", write("partial-loss.nft", fmt.Sprintf(`table inet qloss {
+    chain reply { type filter hook postrouting priority -500; policy accept; oifname %q icmp type echo-reply numgen inc mod 2 == 0 drop; }
+    }
+    `, gwAli2.Iface())))...)
+	for i := 0; i < 10; i++ {
+		drive(1)
+		r := relay(record(), "access2")
+		if r.Status != "active" || r.Weight != 500 || r.Drain || r.LossPermille == nil || *r.LossPermille <= 0 || *r.LossPermille >= 1000 {
+			t.Fatalf("partial loss round %d: unexpected relay %+v", i+1, r)
+		}
+	}
+	must(in("access2", "nft", "delete", "table", "inet", "qloss")...)
+	t.Log("EVIDENCE loss: 10 partial loss rounds at equal weight without QoS eviction")
 	if _, err := exec.LookPath("tc"); err != nil {
-		t.Log("SKIP phase loss: tc not installed (the no-throughput phase above covers eviction)")
-	} else if out, err := sh(in("access2", "tc", "qdisc", "add", "dev", gwAli2.Iface(), "root", "netem", "loss", "50%")...); err != nil {
-		t.Logf("SKIP phase loss: netem not available: %v %s", err, strings.TrimSpace(out))
+		t.Log("SKIP total loss via netem: tc not installed")
+	} else if out, err := sh(in("access2", "tc", "qdisc", "add", "dev", gwAli2.Iface(), "root", "netem", "loss", "100%")...); err != nil {
+		t.Logf("SKIP total loss via netem: %v %s", err, strings.TrimSpace(out))
 	} else {
-		st, n = untilStatus("loss", 10, func(s hostexec.UpstreamState) bool { return relay(s, "access2").Status == "evicted" }, "access2 evicted for loss")
-		check("loss", fmt.Sprintf("evicted after %d passes, reason poor_loss", n), relay(st, "access2").Reason == "poor_loss", relay(st, "access2").Reason)
+		st, n = untilStatus("loss", 10, func(s hostexec.UpstreamState) bool { return relay(s, "access2").Status == "evicted" }, "access2 evicted for total loss")
+		r := relay(st, "access2")
+		check("loss", fmt.Sprintf("evicted after %d passes of total loss, reason down", n), r.Reason == "down" && r.Drain && r.Weight == 0 && relay(st, "access").Weight == 1000, r.Reason)
+		noLeak("loss")
 		must(in("access2", "tc", "qdisc", "del", "dev", gwAli2.Iface(), "root")...)
 		finish("loss")
 	}
@@ -596,7 +625,7 @@ func TestNetnsRelaySharing(t *testing.T) {
 		t.Errorf("all relays down: table 102 not on %s:\n%s", gwHk5.Iface(), tbl)
 	}
 	h, rb, rp := cnt("hkb", "in"), cnt("dc1", "r_b"), cnt("dc1", "r_p")
-	got := connect("cli", "192.0.2.80")
+	got := connect("cli", "198.18.80.80")
 	check("all relays down", "group hk connection through the backup hub", got == "100.64.1.2" && cnt("hkb", "in") > h && cnt("dc1", "r_b") > rb && cnt("dc1", "r_p") == rp, fmt.Sprintf("%s hkb+%d r_b+%d r_p+%d", got, cnt("hkb", "in")-h, cnt("dc1", "r_b")-rb, cnt("dc1", "r_p")-rp))
 	noLeak("all relays down")
 	finish("all relays down")
@@ -609,8 +638,8 @@ func TestNetnsRelaySharing(t *testing.T) {
 `, gwHk5.Iface())))...)
 	st, _ = untilStatus("all down", 6, func(s hostexec.UpstreamState) bool { return s.State == "down" }, "state down")
 	check("all down", "alert nothing_reachable", st.Alert == "nothing_reachable", st.Alert)
-	check("all down", "group hk connection times out", connect("cli", "192.0.2.80") == "TIMEOUT", "")
-	check("all down", "remote device connection times out", connect("dev", "192.0.2.80") == "TIMEOUT", "")
+	check("all down", "group hk connection times out", connect("cli", "198.18.80.80") == "TIMEOUT", "")
+	check("all down", "remote device connection times out", connect("dev", "198.18.80.80") == "TIMEOUT", "")
 	check("all down", "group resolver times out", query(hk.Resolver, hk.Mark) == "TIMEOUT", "")
 	noLeak("all down")
 	finish("all down")
@@ -620,14 +649,14 @@ func TestNetnsRelaySharing(t *testing.T) {
 	must(in("access2", "nft", "delete", "table", "inet", "qcut")...)
 	must(in("hkb", "nft", "delete", "table", "inet", "qcut")...)
 	drive(2)
-	check("main back", "not back at once (ReturnAfter)", record().Path == "backup", record().Path)
+	check("main back", "not back after only two reachable passes", record().Path == "backup", record().Path)
 	st, n = untilStatus("main back", 20, func(s hostexec.UpstreamState) bool { return s.Path == "main" }, "main path")
 	check("main back", fmt.Sprintf("main path after %d more passes", n), st.Hub == "ix", st.Hub)
 	untilStatus("main back", 20, func(s hostexec.UpstreamState) bool {
 		return relay(s, "access").Weight > 0 && relay(s, "access2").Weight > 0
 	}, "both relays in the set")
 	s1, s2 = cnt("access", "syn"), cnt("access2", "syn")
-	got = connect("dev", "192.0.2.80")
+	got = connect("dev", "198.18.80.80")
 	check("main back", "remote device connection through a relay", got == "100.64.1.2" && cnt("access", "syn")+cnt("access2", "syn") > s1+s2, fmt.Sprintf("%s access+%d access2+%d", got, cnt("access", "syn")-s1, cnt("access2", "syn")-s2))
 	st = record()
 	q1, q2 := cnt("ix", "dns_r1"), cnt("ix", "dns_r2")
@@ -770,3 +799,47 @@ for t in ts:
 for t in ts:
     t.join()
 `
+
+// Distinguish real kernel drift from nft and iproute2 pretty-printing.
+// An unchanged twelfth pass keeps the generation. Each injected defect
+// must cause exactly one new transaction and leave a readable, intact plan.
+func TestNetnsSharePeriodicReadback(t *testing.T) {
+	netnsPrereqs(t)
+	topo := sharedRAExample(t)
+	l := newNetnsLab(t, topo, labV6{prefix: "2001:db8:100::/64", gw: "2001:db8:100::88", cli: "2001:db8:100::50"})
+	script := "set -eu\n" + sharePrelude(planShare(topo, mustTunnels(t, topo))) + `
+share_lock
+SH_LOCKED=1
+tick() {
+  local prev=$(<"$SH_TXN/current")
+  local expected=$1
+  shift
+  share_candidate
+  cp "$UP_STATE" "$SH_CANDIDATE/status"
+  SH_ONCE=11
+  share_once "$*" "$@"
+  if [ "$expected" = stable ]; then
+    [ "$prev" = "$(<"$SH_TXN/current")" ] || { echo "unexpected replay: $*"; exit 1; }
+  else
+    [ "$prev" != "$(<"$SH_TXN/current")" ] || { echo "missed drift: $*"; exit 1; }
+  fi
+  share_plan check "$@"
+}
+for plan in 'main access m02 500 0 m03 500 0 0' 'main access m02w 999 0 m03 1 1 0' 'backup backup m02 0 1 m03 0 1 0'; do
+  set -- $plan
+  share_candidate
+  cp "$UP_STATE" "$SH_CANDIDATE/status"
+  share_apply "$@"
+  tick stable "$@"
+  ip -6 route del blackhole default metric 32767 table 111
+  tick heal "$@"
+  nft flush chain inet meridian relay_assign
+  tick heal "$@"
+  tick stable "$@"
+done
+`
+	script = strings.ReplaceAll(script, "/run/meridian", filepath.Join(l.dir, "gwrun"))
+	p := filepath.Join(l.dir, "check-periodic.sh")
+	mustWrite(t, p, script)
+	l.must(l.in("gw", "bash", p)...)
+}

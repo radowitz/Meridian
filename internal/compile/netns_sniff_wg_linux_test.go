@@ -399,12 +399,13 @@ func (l *sniffLab) wgTunnels() {
 			}
 		}
 	}
+	// Keep the underlay distinct from the 192.0.2.0/24 client LAN.
 	// The underlay, created inside the namespaces (nothing to leak into the
 	// host's namespace if the test stops half-way).
 	must(in("ros", "ip", "link", "add", "ul0", "type", "veth", "peer", "name", "ul1", "netns", l.ns["far"])...)
-	must(in("ros", "ip", "addr", "add", "192.0.2.1/24", "dev", "ul0")...)
+	must(in("ros", "ip", "addr", "add", "198.19.254.1/30", "dev", "ul0")...)
 	must(in("ros", "ip", "link", "set", "ul0", "up")...)
-	must(in("far", "ip", "addr", "add", "192.0.2.2/24", "dev", "ul1")...)
+	must(in("far", "ip", "addr", "add", "198.19.254.2/30", "dev", "ul1")...)
 	must(in("far", "ip", "link", "set", "ul1", "up")...)
 	must(in("ros", "sysctl", "-qw", "net.ipv4.ip_forward=1")...)
 	must(in("ros", "nft", "-f", l.write("ros-masq.nft", "table ip masq {\n  chain post {\n    type nat hook postrouting priority srcnat; policy accept;\n    oifname \"ul0\" masquerade\n  }\n}\n"))...)
@@ -415,7 +416,7 @@ func (l *sniffLab) wgTunnels() {
 		}
 		owned[a] = true
 		must(in("far", "ip", "addr", "add", a+"/32", "dev", "lo")...)
-		must(in("ros", "ip", "route", "add", a+"/32", "via", "192.0.2.2")...)
+		must(in("ros", "ip", "route", "add", a+"/32", "via", "198.19.254.2")...)
 	}
 	epRe := regexp.MustCompile(`(?m)^Endpoint\s*=\s*(\S+)$`)
 	mtuRe := regexp.MustCompile(`(?m)^MTU\s*=\s*(\d+)$`)

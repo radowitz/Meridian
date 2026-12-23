@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/radowitz/meridian/internal/api"
@@ -95,6 +97,9 @@ func main() {
 	// older binary without this subcommand stops at the bind check below
 	// with no side effect and the script uses its own fallback.
 	if len(os.Args) > 1 && os.Args[1] == "path-step" {
+		if len(os.Args) == 6 && os.Args[2] == "--serve" {
+			os.Exit(pathquality.ServeSteps(os.Args[3], os.Args[4], os.Args[5], os.Stdin, os.Stdout, os.Stderr))
+		}
 		os.Exit(pathquality.RunStep(os.Args[2:], os.Stdout, os.Stderr))
 	}
 	// One download speed test of the relays (at most one per run, under a
@@ -233,7 +238,10 @@ func main() {
 	// (failure keeps the active version; a less exact version is held).
 	go srv.RunRuleSetScheduler(context.Background())
 	go srv.RunListsScheduler(context.Background())
-	srv.StartTrafficSampler(context.Background())
+	// Finish the last traffic checkpoint before a normal panel restart.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	sampled := srv.StartTrafficSampler(ctx)
 	// At boot the LAN address may not exist yet (ifupdown allow-hotplug +
 	// DHCP; Docker starts the container before the lease). Wait for it,
 	// bounded and with one log line every 10 s, instead of crash-looping
@@ -247,8 +255,12 @@ func main() {
 		}
 		wait = d
 	}
-	ln, err := api.ListenLAN(context.Background(), bind, wait, log.Printf)
+	ln, err := api.ListenLAN(ctx, bind, wait, log.Printf)
 	if err != nil {
+		if ctx.Err() != nil {
+			<-sampled
+			return
+		}
 		log.Fatal(err)
 	}
 	if auth.State() == api.AuthSetupRequired {
@@ -258,7 +270,13 @@ func main() {
 	} else {
 		log.Printf("meridian panel listening on %s (LAN only). token file: %s", bind, auth.TokenPath())
 	}
-	if err := http.Serve(ln, srv.Handler()); err != nil {
+	go func() {
+		<-ctx.Done()
+		ln.Close()
+	}()
+	if err := http.Serve(ln, srv.Handler()); ctx.Err() != nil {
+		<-sampled
+	} else if err != nil {
 		log.Fatal(err)
 	}
 }

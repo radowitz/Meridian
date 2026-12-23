@@ -37,6 +37,8 @@ const (
 	prioStaleRemoteDrop = 17851
 )
 
+const tableDynamicLANDomestic = 103
+
 func exitMark(index int) uint32 { return markExitBase + uint32(index) }
 
 func shQuote(s string) string {

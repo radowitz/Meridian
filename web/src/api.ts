@@ -37,6 +37,7 @@ import type {
   LogRelatedQuery,
   LogRelatedView,
   LinkLogAnswer,
+  LinkLogOverview,
   LinkLogQuery,
   LinkLogView,
   SniffJournalRecord,
@@ -70,6 +71,7 @@ import type {
   HostStatus,
   Issue,
   LeakItem,
+  ListForceUpdateRequest,
   ListKind,
   ListsHostStatus,
   ListsJob,
@@ -81,6 +83,7 @@ import type {
   MeshStatus,
   HostMeshDetection,
   Meta,
+  OverviewView,
   PanelStatus,
   PathReport,
   PermissionCheck,
@@ -102,6 +105,7 @@ import type {
   RegionGroupView,
   RegionGroupsView,
   RemoteAccessView,
+  RemoteAccessOverview,
   RemoteDeviceConfigResult,
   RemoteDeviceInput,
   RemoteDevicePatch,
@@ -194,6 +198,12 @@ export function clearToken() {
 
 const unauthorizedListeners = new Set<() => void>();
 
+export function rejectCredential(token: string) {
+  if (token !== getToken()) return;
+  if (token) clearToken();
+  unauthorizedListeners.forEach(cb => cb());
+}
+
 /** Called whenever a request comes back 401. Returns an unsubscribe function. */
 export function onUnauthorized(cb: () => void): () => void {
   unauthorizedListeners.add(cb);
@@ -268,7 +278,9 @@ export async function request<T>(method: Method, path: string, body?: unknown, s
     }
   }
   if (!res.ok) {
-    if (res.status === 401) unauthorizedListeners.forEach((cb) => cb());
+    // A late read (including a worker fallback) belongs to the session
+    // that sent it. Never lock a newer login for an earlier credential.
+    if (res.status === 401) rejectCredential(token);
     const errBody = data && typeof data === "object" ? (data as ApiErrorBody) : {};
     throw new ApiError(res.status, errBody, res.status === 401 ? "unauthorized" : "");
   }
@@ -462,7 +474,8 @@ export const changeDNSLocal = (action: "flush" | "add" | "delete", host?: DNSHos
 
 export const getExitLatency = () => request<ExitLatencyView>("GET", "/api/exits/latency");
 export const measureExitLatency = () => request<ExitLatencyView>("POST", "/api/exits/latency", {});
-export const getStatus = () => request<PanelStatus>("GET", "/api/status");
+export const getOverview = () => request<OverviewView>("GET", "/api/overview");
+export const getStatus = () => request<PanelStatus & { carrying?: Carrying }>("GET", "/api/status?carrying=1");
 export const hostStatus = () => request<HostStatus>("GET", "/api/host");
 export const recoverHost = () => request<{ status: string; host?: HostReport | null }>("POST", "/api/host/recover", {});
 
@@ -620,6 +633,9 @@ export const setListsSchedule = (hours: number) =>
 /** 202 with the started job; 409 update_running; 503 host_unavailable. */
 export const updateLists = (body: { lists?: ListKind[]; policy?: ListsPolicy } = {}) =>
   request<{ job: ListsJob }>("POST", "/api/lists/update", body);
+/** 202 with the started job; 409 stale/conflict; 422 invalid; 503 host_unavailable. */
+export const forceUpdateList = (body: ListForceUpdateRequest) =>
+  request<{ job: ListsJob }>("POST", "/api/lists/force-update", body);
 export const getListsJob = (signal?: AbortSignal) => request<{ job: ListsJob | null }>("GET", "/api/lists/job", undefined, signal);
 export const getListsStatus = () => request<{ status: ListsHostStatus }>("GET", "/api/lists/status");
 
@@ -649,6 +665,21 @@ export const postGroupHealth = (observations: { id: string; up: boolean }[]) =>
 // --------------------------------------------------------- remote access ---
 
 export const getRemoteAccess = () => request<RemoteAccessView>("GET", "/api/remote-access");
+export function remoteAccessOverviewOf({ settings, devices, runtime }: RemoteAccessView): RemoteAccessOverview {
+  return {
+    enabled: settings.enabled,
+    device_count: devices.length,
+    online_names: runtime?.available ? devices.filter((d) => d.runtime?.online).map((d) => d.name) : [],
+    runtime: runtime && { available: runtime.available, state: runtime.state, reason: runtime.reason },
+  };
+}
+
+export async function getRemoteAccessOverview(): Promise<RemoteAccessOverview> {
+  const d = await request<RemoteAccessOverview | RemoteAccessView>("GET", "/api/remote-access?view=overview");
+  // Older panels ignore the query and return the full view in one request.
+  return "settings" in d ? remoteAccessOverviewOf(d) : d;
+}
+
 export const putRemoteAccess = (patch: RemoteSettingsPatch) =>
   request<RemoteAccessView>("PUT", "/api/remote-access", patch);
 export const listRemoteDevices = () =>
@@ -883,6 +914,16 @@ export function getSniffJournalRelated(query: LogRelatedQuery) {
 export const getLinkLog = () => request<LinkLogView>("GET", "/api/link-log");
 /** The state now: which path carries, what is abnormal or unknown and for how long, with the evidence. */
 export const getLinkLogCurrent = () => request<LinkLogAnswer>("GET", "/api/link-log/current");
+export async function getLinkLogOverview(): Promise<LinkLogOverview> {
+  try {
+    return await request<LinkLogOverview>("GET", "/api/link-log/current?view=overview");
+  } catch (e) {
+    // Older panels reject every query on the current endpoint.
+    if (!(e instanceof ApiError) || e.status !== 400 || e.message !== "这个请求不接受参数") throw e;
+    return getLinkLogCurrent();
+  }
+}
+
 /** One page of the timeline of state changes (newest first). */
 export function getLinkLogEvents(query: LinkLogQuery = {}) {
   const qs = queryOf(query);

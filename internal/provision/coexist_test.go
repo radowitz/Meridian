@@ -429,6 +429,84 @@ func TestRAKeptBeforeIPv6Forwarding(t *testing.T) {
 		t.Fatalf("accept_ra 0: %d %v\n%s", code, sysctlCalls(sb3), out)
 	}
 
+	// The same check runs during installation and preserves kernel accept_ra=0.
+	sbNetworkd := raHost(t, "0")
+	networkctl := `#!/bin/bash
+case "$2" in
+  status) printf '%s\n' 'Network File: /run/systemd/network/10-wan.network' 'State: routable (configured)' ;;
+  cat) printf '%s\n' '# /run/systemd/network/10-wan.network' '[Network]' 'DHCP=yes' 'IPv6AcceptRA=yes' ;;
+  *) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(sbNetworkd.bin, "networkctl"), []byte(networkctl), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, code = sbNetworkd.run(script)
+	calls = sysctlCalls(sbNetworkd)
+	if code != 0 || !strings.Contains(out, "retains systemd-networkd RA and DHCPv6") ||
+		indexOf(calls, "net.ipv6.conf.all.forwarding=1") < 0 ||
+		strings.Contains(strings.Join(calls, " "), "accept_ra") {
+		t.Fatalf("networkd RA: %d %v\n%s", code, calls, out)
+	}
+
+	if got := strings.TrimSpace(sbNetworkd.read(compile.RANetworkdState)); got != "eth0" {
+		t.Fatalf("networkd RA state: %q", got)
+	}
+	if err := os.Remove(filepath.Join(sbNetworkd.root, "ra6")); err != nil {
+		t.Fatal(err)
+	}
+	up := "exec bash " + filepath.Join(sbNetworkd.root, "usr/local/sbin/meridian-up.sh") + "\n"
+	if out, code := sbNetworkd.runRaw(up); code != 0 || !strings.Contains(out, "retains systemd-networkd RA and DHCPv6") {
+		t.Fatalf("networkd boot with late RA: %d\n%s", code, out)
+	}
+	if err := os.Remove(filepath.Join(sbNetworkd.bin, "networkctl")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(sbNetworkd.root, "calls.log")); err != nil {
+		t.Fatal(err)
+	}
+	out, code = sbNetworkd.runRaw("exec bash " + filepath.Join(sbNetworkd.root, "usr/local/sbin/meridian-up.sh") + "\n")
+	if code == 0 || !strings.Contains(out, "previously verified networkd RA") ||
+		indexOf(sysctlCalls(sbNetworkd), "net.ipv6.conf.all.forwarding=1") >= 0 {
+		t.Fatalf("networkd boot guard: %d\n%s", code, out)
+	}
+
+	// A former networkd interface can migrate once the kernel has learned RA.
+	sbNetworkd.write("/proc/sys/net/ipv6/conf/eth0/accept_ra", "1\n")
+	if out, code := sbNetworkd.runRaw(up); code == 0 || !strings.Contains(out, "kernel RA is not verified") {
+		t.Fatalf("kernel switch without RA: %d\n%s", code, out)
+	}
+	sbNetworkd.write("/ra6", "default via fe80::1 dev eth0 proto ra\n")
+	if out, code := sbNetworkd.runRaw(up); code != 0 || !strings.Contains(out, "eth0 accept_ra 1 -> 2") {
+		t.Fatalf("kernel switch with RA: %d\n%s", code, out)
+	}
+	if sbNetworkd.exists(compile.RANetworkdState) || strings.TrimSpace(sbNetworkd.read(compile.RAState)) != "eth0" {
+		t.Fatal("interface was not moved from the networkd record to the kernel record")
+	}
+	if err := os.Remove(filepath.Join(sbNetworkd.root, "ra6")); err != nil {
+		t.Fatal(err)
+	}
+	sbNetworkd.write("/proc/sys/net/ipv6/conf/eth0/accept_ra", "1\n")
+	if out, code := sbNetworkd.runRaw(up); code != 0 || !strings.Contains(out, "eth0 accept_ra 1 -> 2") {
+		t.Fatalf("kernel boot with late RA: %d\n%s", code, out)
+	}
+
+	sbMigrationFailure := raHost(t, "1")
+	sbMigrationFailure.write(compile.RANetworkdState, "eth0\n")
+	out, code = sbMigrationFailure.run(script, "FAIL_SYSTEMCTL=1")
+	if code == 0 || !strings.Contains(out, "MERIDIAN_COMPENSATED") ||
+		sbMigrationFailure.exists(compile.RAState) ||
+		strings.TrimSpace(sbMigrationFailure.read(compile.RANetworkdState)) != "eth0" ||
+		strings.TrimSpace(sbMigrationFailure.read("/proc/sys/net/ipv6/conf/eth0/accept_ra")) != "1" {
+		t.Fatalf("failed migration did not restore records and sysctl: %d\n%s", code, out)
+	}
+	sbKernel2 := raHost(t, "2")
+	sbKernel2.write(compile.RANetworkdState, "eth0\n")
+	if out, code := sbKernel2.run(script); code != 0 || sbKernel2.exists(compile.RANetworkdState) ||
+		strings.TrimSpace(sbKernel2.read(compile.RAState)) != "eth0" {
+		t.Fatalf("migration with accept_ra=2: %d\n%s", code, out)
+	}
+
 	// No RA on the host: no accept_ra key at all.
 	sb4 := newSandbox(t)
 	os.WriteFile(filepath.Join(sb4.bin, "sysctl"), []byte(writingSysctl), 0o755)
@@ -452,10 +530,11 @@ func TestWithdrawKeepsAcceptRA(t *testing.T) {
 	if out, code := sb.run(script); code != 0 {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
+	sb.write(compile.RANetworkdState, "eth1\n")
 	sb.hostPaths("/var/lib/meridian/node/manifest")
 	w := plan(t, sb, wopts("hk-resi", WithdrawManifest, WithdrawPlan, ""))
 	out, code := sb.runRaw(WithdrawScript(wopts("hk-resi", WithdrawManifest, WithdrawRun, w.Digest)))
-	if code != 0 || !strings.Contains(out, "MERIDIAN_KEPT sysctl accept_ra=2 stays on eth0") || sb.exists("/var/lib/meridian/node/ra-accept") {
+	if code != 0 || !strings.Contains(out, "MERIDIAN_KEPT sysctl accept_ra=2 stays on eth0") || sb.exists(compile.RAState) || sb.exists(compile.RANetworkdState) {
 		t.Fatalf("withdraw %d\n%s", code, out)
 	}
 	if v := strings.TrimSpace(sb.read("/proc/sys/net/ipv6/conf/eth0/accept_ra")); v != "2" {

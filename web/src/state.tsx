@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import * as api from "./api";
-import type { Issue, PanelStatus, PathReport, RulesFastApply, Topology, TopologySaveResult } from "./types";
+import type { Carrying, Issue, PanelStatus, PathReport, RulesFastApply, Topology, TopologySaveResult } from "./types";
 
 // =================================================================== router ===
 
@@ -292,6 +292,53 @@ interface StatusCtx {
   markApplyRequired: () => void;
 }
 
+/** The carrying path, read with the status poll's rhythm (20 s). */
+type CarryingState = [Carrying | undefined, boolean];
+const CarryingContext = createContext<CarryingState>([undefined, false]);
+export const useCarrying = () => useContext(CarryingContext);
+
+export function CarryingProvider({ children }: { children: ReactNode }) {
+  const { status, statusError } = useStatus();
+  const bundled = (status as (PanelStatus & { carrying?: Carrying }) | null)?.carrying;
+  const fallback = !!statusError || (!!status && !bundled);
+  const [c, setC] = useState<Carrying>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!fallback) {
+      setC(undefined);
+      setFailed(false);
+      return;
+    }
+    let live = true;
+    let busy = false;
+    const read = () => {
+      // One read at a time, none while the tab is in the background.
+      if (busy || document.visibilityState === "hidden") return;
+      busy = true;
+      api.getUpstream().then(
+        (v) => {
+          if (!live) return;
+          setC(old => sameJSON(old, v) ? old : v);
+          setFailed(false);
+        },
+        () => live && setFailed(true),
+      ).finally(() => {
+        busy = false;
+      });
+    };
+    read();
+    const t = setInterval(read, 20_000);
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      live = false;
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", read);
+    };
+  }, [fallback]);
+  const value = useMemo<CarryingState>(() => fallback ? [failed ? undefined : c, failed] : [bundled, false], [fallback, bundled, c, failed]);
+  return <CarryingContext.Provider value={value}>{children}</CarryingContext.Provider>;
+}
+
 const StatusContext = createContext<StatusCtx | null>(null);
 
 const POLL_MS = 20000;
@@ -327,7 +374,7 @@ export function StatusProvider({ children }: { children: ReactNode }) {
       .getStatus()
       .then((s) => {
         if (my !== seq.current) return;
-        setStatus(s);
+        setStatus(old => sameJSON(old, s) ? old : s);
         setStatusError(null);
         setAssumeChanged(false);
       })
@@ -352,7 +399,12 @@ export function StatusProvider({ children }: { children: ReactNode }) {
       },
       busy ? POLL_BUSY_MS : POLL_MS,
     );
-    return () => window.clearInterval(t);
+    const resume = () => { if (!document.hidden) refresh(); };
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", resume);
+    };
   }, [refresh, busy]);
 
   const markApplyRequired = useCallback(() => {
@@ -387,6 +439,8 @@ export function useStatus(): StatusCtx {
 
 // ======================================================== topology document ===
 
+type TopologyMerge = (local: Topology, fresh: Topology) => Topology;
+
 interface TopologyCtx {
   /** The working copy (local edits included); null while loading. */
   topo: Topology | null;
@@ -412,6 +466,10 @@ interface TopologyCtx {
    * working copy so a later save does not write the old value back.
    */
   applyServerChange: (fn: (t: Topology) => Topology) => void;
+  /** A confirmed edit requires reading the saved values before the next PUT. */
+  syncServerChange: (merge: TopologyMerge) => Promise<void>;
+  /** Shared by the document editor and the exit drawer (including delayed confirmation). */
+  putWorkingCopy: (next: Topology, draft: boolean) => Promise<TopologySaveResult>;
 }
 
 const TopologyContext = createContext<TopologyCtx | null>(null);
@@ -457,31 +515,90 @@ export function TopologyProvider({ children }: { children: ReactNode }) {
   const [paths, setPaths] = useState<PathReport[]>([]);
   const [rulesApply, setRulesApply] = useState<TopologyCtx["rulesApply"]>(null);
 
+  // A policy or unlock write may finish while the first editable document
+  // is still in flight. Its response can predate that write. Only install a
+  // snapshot taken after the last confirmed change, from the latest reload.
+  const serverRevision = useRef(0);
+  const loadSeq = useRef(0);
+  const pendingMerges = useRef(new Set<TopologyMerge>());
+  const syncSeq = useRef(0);
+  const syncPending = useCallback(async () => {
+    const seq = ++syncSeq.current;
+    let fresh: Topology;
+    let revision: number;
+    do {
+      revision = serverRevision.current;
+      fresh = await api.getTopology();
+      if (seq !== syncSeq.current || !pendingMerges.current.size) return;
+    } while (revision !== serverRevision.current);
+    serverRevision.current++;
+    const edits = Array.from(pendingMerges.current);
+    pendingMerges.current.clear();
+    const merge = (t: Topology | null) => t && edits.reduce((v, edit) => edit(v, fresh), t);
+    setBase(merge);
+    setTopoState(merge);
+  }, []);
+
+  const syncServerChange = useCallback((merge: TopologyMerge) => {
+    serverRevision.current++;
+    pendingMerges.current.add(merge);
+    return syncPending();
+  }, [syncPending]);
+
   const reload = useCallback(async () => {
+    const seq = ++loadSeq.current;
     try {
-      const t = await api.getTopology();
+      let t: Topology;
+      let revision: number;
+      do {
+        revision = serverRevision.current;
+        t = await api.getTopology();
+        if (seq !== loadSeq.current) return;
+      } while (revision !== serverRevision.current);
+      pendingMerges.current.clear();
+      syncSeq.current++;
+      serverRevision.current++;
       setBase(t);
       setTopoState(t);
       setError(null);
     } catch (e) {
+      if (seq !== loadSeq.current) return;
       setError(e instanceof api.ApiError ? e : new api.ApiError(0, {}));
     }
   }, []);
 
+  // The cold landing page has its own projection. Fetch the editable
+  // document once on first use and never reload a draft on route changes.
+  const onOverview = useContext(RouterContext)?.route.page === "";
+  const requested = useRef(false);
   useEffect(() => {
+    if (onOverview || requested.current) return;
+    requested.current = true;
     void reload();
-  }, [reload]);
+  }, [reload, onOverview]);
 
   // Edits replace only the changed branch, so the shared subtrees (the rule
   // list, untouched nodes) compare by reference instead of a full stringify.
   const dirty = useMemo(() => !!base && !!topo && !sameJSON(base, topo), [base, topo]);
+
+  const renderedRevision = serverRevision.current;
+  const putWorkingCopy = useCallback(async (next: Topology, draft: boolean) => {
+    // A retry can refresh the editor, but the payload that opened this
+    // confirmation still contains the old targets. Require a fresh submit.
+    if (pendingMerges.current.size || renderedRevision !== serverRevision.current) {
+      if (pendingMerges.current.size) await syncPending();
+      throw new api.ApiError(409, { error: "出口设置已变更，请核对最新规则后再次保存。" });
+    }
+    return api.putTopology(next, draft);
+  }, [renderedRevision, syncPending]);
 
   const save = useCallback(
     async (draft: boolean) => {
       if (!topo) return false;
       setSaving(true);
       try {
-        const res = await api.putTopology({ ...topo, settings: { ...topo.settings, draft } }, draft);
+        const res = await putWorkingCopy({ ...topo, settings: { ...topo.settings, draft } }, draft);
+        serverRevision.current++;
         setBase(res.topology);
         setTopoState(res.topology);
         setIssues(res.issues || []);
@@ -501,7 +618,7 @@ export function TopologyProvider({ children }: { children: ReactNode }) {
         setSaving(false);
       }
     },
-    [topo, markApplyRequired, refresh],
+    [topo, markApplyRequired, refresh, putWorkingCopy],
   );
 
   const validate = useCallback(async () => {
@@ -513,6 +630,7 @@ export function TopologyProvider({ children }: { children: ReactNode }) {
   }, [topo]);
 
   const applyServerChange = useCallback((fn: (t: Topology) => Topology) => {
+    serverRevision.current++;
     setBase((b) => (b ? fn(b) : b));
     setTopoState((t) => (t ? fn(t) : t));
   }, []);
@@ -531,8 +649,10 @@ export function TopologyProvider({ children }: { children: ReactNode }) {
       validate,
       reload,
       applyServerChange,
+      syncServerChange,
+      putWorkingCopy,
     }),
-    [topo, error, dirty, saving, issues, paths, rulesApply, save, validate, reload, applyServerChange],
+    [topo, error, dirty, saving, issues, paths, rulesApply, save, validate, reload, applyServerChange, syncServerChange, putWorkingCopy],
   );
   return <TopologyContext.Provider value={value}>{children}</TopologyContext.Provider>;
 }

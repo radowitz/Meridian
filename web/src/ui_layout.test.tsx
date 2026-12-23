@@ -32,9 +32,12 @@ import {
 } from "./ui";
 import { LogEmpty, LogIntro, ScopeLists, ageText, spanText } from "./log_common";
 // The stylesheet as text: jsdom applies no layout, but the wrapping rules themselves can be read.
-import stylesheet from "./styles.css?raw";
+import coreStyles from "./styles.css?raw";
+import panelStyles from "./panel.css?raw";
+import secondaryStyles from "./panel_secondary.css?raw";
 import { estimateTextWidth, nowrapCellRisks, phoneWidth } from "./testing";
 
+const stylesheet = [coreStyles, panelStyles, secondaryStyles].join("\n");
 const LONG = "synthetic-identifier-" + "x".repeat(120);
 
 afterEach(() => vi.restoreAllMocks());

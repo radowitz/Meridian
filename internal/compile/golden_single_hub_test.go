@@ -13,6 +13,7 @@ import (
 
 	"github.com/radowitz/meridian/internal/defaults"
 	"github.com/radowitz/meridian/internal/dnsjournal"
+	"github.com/radowitz/meridian/internal/hostra"
 	"github.com/radowitz/meridian/internal/model"
 )
 
@@ -84,6 +85,50 @@ func withoutDialOutRebind(b *Bundle) *Bundle {
 				j := strings.Index(body, "\nrefresh '")
 				body = body[:i] + body[j+1:]
 			}
+		}
+		out.Files[p] = body
+	}
+	return &out
+}
+
+// Historical fixtures pin their original scripts. Undo only the RA
+// compatibility change when comparing with those fixtures.
+func withoutNetworkdRA(b *Bundle) *Bundle {
+	out := *b
+	out.Files = make(map[string]string, len(b.Files))
+	const legacyRA = `MERIDIAN_RA_STATE=` + RAState + `
+ra_now=$(ip -6 route show table main proto ra 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="dev") print $(i+1)}' | sort -u) || ra_now=""
+ra_old=""
+if [ -f "$MERIDIAN_RA_STATE" ]; then ra_old=$(cat "$MERIDIAN_RA_STATE"); fi
+for ra_if in $(printf '%s\n%s\n' "$ra_now" "$ra_old" | sort -u); do
+  case "$ra_if" in ''|*[!A-Za-z0-9_.@-]*) continue ;; esac
+  ra_f=/proc/sys/net/ipv6/conf/$ra_if/accept_ra
+  [ -r "$ra_f" ] || continue
+  ra_cur=$(head -c 8 "$ra_f")
+  case "$ra_cur" in
+    2) ;;
+    1)
+      if ! sysctl -w "net/ipv6/conf/$ra_if/accept_ra=2" >/dev/null; then
+        echo "meridian-ra-failed: could not set accept_ra=2 on $ra_if; IPv6 forwarding not enabled" >&2
+        exit 1
+      fi
+      echo "meridian-ra: $ra_if accept_ra 1 -> 2 (keeps its router advertisements with IPv6 forwarding on)" ;;
+    *)
+      case " $(printf '%s ' $ra_now) " in
+        *" $ra_if "*)
+          echo "meridian-ra-unmanaged: $ra_if has RA-learned IPv6 routes but accept_ra=$ra_cur (a userspace RA client); IPv6 forwarding could break it, so forwarding is not enabled" >&2
+          exit 1 ;;
+      esac
+      continue ;;
+  esac
+  install -d -m 700 "${MERIDIAN_RA_STATE%/*}"
+  grep -qx -- "$ra_if" "$MERIDIAN_RA_STATE" 2>/dev/null || printf '%s\n' "$ra_if" >> "$MERIDIAN_RA_STATE"
+done
+`
+	for p, body := range b.Files {
+		if strings.HasSuffix(p, "/meridian-up.sh") {
+			body = strings.Replace(body, hostra.NetworkdCheck, "", 1)
+			body = strings.Replace(body, raKeepCommands, legacyRA, 1)
 		}
 		out.Files[p] = body
 	}
@@ -168,6 +213,7 @@ func TestGoldenSingleHubUnchanged(t *testing.T) {
 // compiled text: MERIDIAN_UPDATE_GOLDEN=1 logs the current ones (go test -v)
 // instead of comparing. From then on they pin that change, no longer the
 // compiler before the logs.
+// Pins include host-only DNS sets, the local sniff shortcut and shared-path readback.
 var preLogCompile = map[string][2]string{
 	// The example has Mesh edges: its digests follow the host-level Mesh
 	// change (mesh_transport.go). The other four have none and are still
@@ -175,11 +221,11 @@ var preLogCompile = map[string][2]string{
 	// its gateway scripts carry the protected switch transaction (T2; QA:
 	// failed-fallback counters restored, a killed pass past its commit point finishes;
 	// docs/review-391aa50.md); dual legs (link dial_v6: IPv4 first, IPv6 fallback).
-	"example":       {"64b6e37cc0fbd5ea789292d5032113b2a70c802fa14f16ad09a2cf99974c070a", "5a3c48c9453a63f84c5512095f830694013d3978b7e70d625fc09a542e1cf4b3"},
-	"dual_hub":      {"9c77a6cb7140c28ebd71c9bf2c22a23a701be5f4aa4117b0a14bc51779d20a3a", "446dc28f0a6826bc4f24d759e9dc24a2ab2f3144a92a9e872186fa48c2c9be32"},
-	"shared_relays": {"72727698d8a194383ca76bd24a9c37e26a6332ac042d2fd9ef6a6d97544b3bf1", "d701f33f9989947d5c67dd2473f9cceb3f95e758da98cde11793efc0c5d21e23"},
-	"nested":        {"d8e97ec433e32d27091c72ceaf062ab57e5b78cee682ebd906157ed21b914bb1", "f6cf850a3f0b198a3441b9b4f23ad733ac864f51b66d30d2c24cb8b681a77e2b"},
-	"external":      {"d9cd9652ed88152a8a3f87bc13d5a72cfca56026cac35d7e4a7c2ebf30ae8306", "8718e00e4429683ebdf3cab26a3dfe983f60a90ceb79048ee03ef5c65896e3ee"},
+	"example":       {"19c3a761d14f6ceb68119d21231f6b6f30fb769f3561f62762ef49b78402ee3d", "a295ea6cc9f3cf86e00e4f56c6cb063f36f95fa6068603b769c808019bebb599"},
+	"dual_hub":      {"4060179dc56d62441fa0d260475d6df161be926d4708dea55f69f0d6905dacd0", "c7604453deb7542f0aa72485b390848f3ebdeaa9204d054d905f293d862b1d1c"},
+	"shared_relays": {"64e965e47370b624833ee1848ba1b6f346e0b2618041b00008b88a444f633695", "a13dbfc6185b0a128e8a31a672582e28a3ac8f2afb4989c3217bb46aa379660f"},
+	"nested":        {"d4b4332cceb92b6f33ecc95bb69cc11eeccf77c66f39c7bf114d5cbab7a406d1", "04facfa1e7c167b2cbdae58adee003d57721a28fd9a133ed96767718929d7896"},
+	"external":      {"0478599eaa96f6b670ca988ac2dce63681479f99c177ff495265e2081c2807c1", "2145eae55eaaa5abc6d61b0a1a90b3c0a3da31a62db90ccb6d3ccc146f1b287d"},
 }
 
 // withoutLinkJournal is b as the pre-log compiler would have produced it:
@@ -257,7 +303,7 @@ func TestCompileUnchangedSinceBeforeTheLogs(t *testing.T) {
 						gw = n.ID
 					}
 				}
-				sum := sha256.Sum256([]byte(goldenDigest(withoutDialOutRebind(withLegacyFailoverComments(withoutLinkJournal(t, withoutTrafficCounters(t, topo, withoutProbeDNSException(t, topo, withoutDNSHostsInclude(b))), gw))))))
+				sum := sha256.Sum256([]byte(goldenDigest(withoutDialOutRebind(withLegacyFailoverComments(withoutLinkJournal(t, withoutTrafficCounters(t, topo, withoutProbeDNSException(t, topo, withoutDNSHostsInclude(withoutNetworkdRA(b)))), gw))))))
 				if os.Getenv("MERIDIAN_UPDATE_GOLDEN") == "1" {
 					t.Logf("%s (sniff %v, %s): %s", name, sniffed, vname, hex.EncodeToString(sum[:]))
 				} else if got := hex.EncodeToString(sum[:]); got != preLogCompile[name][si] {

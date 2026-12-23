@@ -65,6 +65,8 @@ type ListsRequest struct {
 	Geosite []string `json:"geosite,omitempty"`
 	// Keywords are rebuilt from the geosite files (with "geosite" only).
 	Keywords []lists.Keyword `json:"keywords,omitempty"`
+	// Older hosts reject the unknown field before executing any update.
+	Force *lists.ForceShrink `json:"force_shrink,omitempty"`
 }
 
 const (
@@ -102,6 +104,9 @@ func ValidateLists(req ListsRequest) error {
 		}
 		seen[l] = true
 		geo = geo || l == lists.KindGeosite
+	}
+	if req.Force != nil && (len(req.Lists) != 1 || !req.Force.Matches(lists.Policy(req.Policy), req.Geosite, seen[lists.KindChnroute], seen[lists.KindRules])) {
+		return errors.New("只能确认一个来源中被拦截的一份名单")
 	}
 	if !geo && (len(req.Geosite) > 0 || len(req.Keywords) > 0) {
 		return errors.New("geosite / keywords 只能和 geosite 名单一起出现")
@@ -171,7 +176,7 @@ func (a *Agent) UpdateLists(ctx context.Context, req ListsRequest) (lists.Report
 	}
 	defer func() { <-a.listsBusy }()
 	policy, _ := lists.ParsePolicy(req.Policy)
-	ureq := lists.Request{Policy: policy, Keywords: req.Keywords}
+	ureq := lists.Request{Policy: policy, Keywords: req.Keywords, Force: req.Force}
 	for _, l := range req.Lists {
 		switch l {
 		case lists.KindGeosite:
@@ -299,6 +304,9 @@ func (c *Client) UpdateLists(ctx context.Context, req ListsRequest) (lists.Repor
 	case http.StatusServiceUnavailable:
 		return rep, fmt.Errorf("%w（%s）", ErrListsBusy, rep.Error)
 	default:
+		if req.Force != nil && code == http.StatusBadRequest {
+			return rep, fmt.Errorf("宿主拒绝强制更新，请检查宿主是否已升级：%s", rep.Error)
+		}
 		return rep, fmt.Errorf("host agent 拒绝名单更新（%d）：%s", code, rep.Error)
 	}
 }

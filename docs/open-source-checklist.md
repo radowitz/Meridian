@@ -1,53 +1,36 @@
-# 开源发布清单（维护者用）
+# 公开发布检查表
 
-这份清单列出把当前工作区作为公开仓库发布之前，**维护者本人**要做的决定和操作。代码和文档里能做的清理已经完成（见 [privacy-inventory.md](privacy-inventory.md)「最终状态」）；下面的事都需要账号权限、真实主机或你自己的决定，自动化做不了。
+推送源码、发布容器镜像和创建 GitHub Release 是三个独立操作。每次发布都应明确本次交付范围。
 
-## 1. 许可证（已决定：AGPL-3.0-only）
+## 1. 公开内容
 
-- [x] 用户决定采用 **AGPL-3.0-only**，`LICENSE` 已是 GNU AGPL-3.0 官方全文；`web/package.json` 的 `license` 与 README 写明 `AGPL-3.0-only`。不加逐文件许可头。
-- 理由：网络服务 copyleft——别人修改后把面板作为服务提供给他人，也必须公开修改后的源码；与随镜像下发的 GPL-3.0 SmartDNS 兼容；自托管代理面板类项目常用。
-- 第三方兼容性评估见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)「与 AGPL-3.0-only 的兼容性」：未发现不兼容组件。
-- 在第一次公开推送之前仍可改（例如改为 MIT 或 Apache-2.0）：替换 `LICENSE`，同步 README、`web/package.json`、`THIRD_PARTY_NOTICES.md`。
-- [ ] 若公开仓库放在组织下，决定是否把 Go 模块路径 `github.com/radowitz/meridian` 改成新路径（要改 `go.mod` 和全部 import，单独一次提交）。
+- [ ] 检查待发布分支相对公开基线的提交列表、文件清单、作者及提交者邮箱。只推送审阅过的提交，避免把其他开发历史带进公开分支。
+- [ ] 检查新增内容中的凭据、实际设备地址、个人路径、备份和日志。双栈示例使用文档网段。判断公网地址的单元测试可使用公开 DNS 地址，不向这些地址发送请求。
+- [ ] 演示数据文件与截图仅用合成数据。确认生产包不包含演示入口和场景数据。
+- [ ] 检查中文和英文 README、用户操作步骤、[更新记录](../CHANGELOG.md)及本地链接。区别当前源码支持的功能和已发布镜像支持的功能。
 
-## 2. 重建公开仓库，推送单个全新提交
+## 2. 构建与回归
 
-本地历史里有作者个人邮箱（113 个提交的作者/提交者字段）和清理之前的私人拓扑、网段、节点名（见 [privacy-inventory.md](privacy-inventory.md) F 节）。**不要推送现有历史。**
+- [ ] 从干净目录运行 [CI 工作流](../.github/workflows/ci.yml) 中的格式、静态分析、Go 测试、前端测试和生产构建。
+- [ ] 涉及网络、存储或权限时，补跑对应的[隔离测试及真实环境检查](verification.md)。记录系统、架构和跳过的项目。
+- [ ] 核对安装、升级和回滚说明。安装程序、宿主二进制、面板版本、离线组件与恢复镜像应一致。
 
-- [ ] 在 GitHub 上删除旧的公开仓库；确认没有残留的 fork、PR 引用、Release 附件和 GHCR 包（这些不在本地，无法从这里检查）。
-- [ ] 决定 `docs/privacy-inventory.md`、`docs/review-391aa50.md`、`docs/evidence/` 是否随公开仓库发布。前者是开源前的内部记录，**建议不发布**（它描述了清理过的类型和映射）；evidence 已标为历史 / 已脱敏。
-- [ ] 从清理完的工作区导出一份不带历史的树，例如：
+## 3. 镜像与 Release
 
-  ```sh
-  git init meridian-public && cd meridian-public
-  # 复制工作区文件（排除 .git、.gocache、.concord-local-cache、web/node_modules、web/dist）
-  git -c user.name="<公开署名>" -c user.email="<id>+<user>@users.noreply.github.com" commit -m "Initial public release"
-  ```
-
-- [ ] 推送前在新目录里再跑一次 [privacy-inventory.md](privacy-inventory.md)「最终 grep」里的命令，结果应与那里记录的一致。
-- [ ] 确认 `git log --format='%an %ae %cn %ce'` 只有 noreply 地址。
-- [ ] 私有仓库保留完整历史。
-
-## 3. GitHub 设置
-
-- [ ] Settings → Actions → General → Workflow permissions：允许 `release-images.yml` 需要的 `contents: write`、`packages: write`（工作流里已按 job 声明，仓库级默认可保持只读）。
-- [ ] 确认 `ci.yml` 在新仓库的第一次推送上通过。
-- [ ] GHCR：第一次推送后在 Packages 里把 `meridian` 包设为 Public，并关联到仓库。镜像名是 `ghcr.io/<仓库所有者小写>/meridian`；`install.sh` / `upgrade.sh` 用 `MERIDIAN_IMAGE_OWNER` 或 `MERIDIAN_IMAGE_REPO` 指向它。
-
-## 4. 第一次发布
-
+- [ ] 确认 [LICENSE](../LICENSE) 和 [第三方声明](../THIRD_PARTY_NOTICES.md) 覆盖本次分发内容，核对镜像仓库、访问范围与工作流权限。
+- [ ] 为正式版本准备匹配的 `## vX.Y.Z` 变更记录。未发版的项目保留在 `Unreleased`。
 - [ ] 履行第三方许可（[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)「兼容性要点」）：
   - [ ] 把 SmartDNS Release48.4 的源码包作为 Release 附件上传（或在 Release 说明里给出书面源码提供），附 GPL-3.0 全文；
   - [ ] 让镜像带上 wstunnel（BSD-3-Clause）、gost（MIT）、SmartDNS（GPL-3.0）的许可全文和 `THIRD_PARTY_NOTICES.md`（建议放 `/usr/share/meridian/licenses/`，**尚未实现**）；
-  - [ ] 核对 chnroute 数据源 `gaoyifan/china-operator-ip` 的许可（标为待确认）。
+  - [ ] 如需随包分发地址库，核对 `misakaio/chnroutes2` 数据许可版本和 `mayaxcn/china-ip-list` 引用的 APNIC 数据使用条件。
 - [ ] Actions → Release images → Run workflow：先不勾 `publish` 跑一次，确认两种架构都能构建；再勾 `publish` 推送 `ghcr.io/<owner>/meridian:<版本>` 并生成 Release 草稿。
 - [ ] 检查 Release 草稿（附件里 SmartDNS 镜像摘要文件等），补发布说明后发布。
-- [ ] 把 README 和 `docs/user/quickstart.md` 里「还没有发布预构建镜像」「用 `--build`」改成 `--version <版本>`。
+- [ ] 只有镜像可用后，才在文档中引用对应版本号、平台与拉取地址。
 - [ ] 在一台干净的 Debian 13 上用发布的镜像走一遍快速上手。
 
-## 5. 没有在真实主机上验证过的部分
+## 4. 按版本保留部署证据
 
-以下只跑过自动化回归（离线桩、单元测试、golden），发布说明里应如实写明，或先在真实主机上验证：
+每个版本分别核对下列场景的覆盖范围。已有版本的结果不能替代本次验收。
 
 - [ ] `install.sh` 在全新 Debian 13 上的完整运行（含 Docker 安装、镜像拉取 / 构建、`meridian-host`、健康检查）。
 - [ ] 管理防火墙 `inet meridian_mgmt` 在真实 Debian 上加载、开机先于 Docker、只放行局域网和 `--allow` 来源、Docker DNAT 的端口也被约束。

@@ -303,6 +303,14 @@ func checkSettings(t model.Topology) []Issue {
 			out = append(out, checkLANIPv6(t, lan)...)
 		}
 	}
+	if t.Settings.DynamicLANIPv6 {
+		if t.Settings.LANIPv6Prefix != "" {
+			out = append(out, Issue{Code: "dynamic_lan_ipv6_static_prefix", Severity: SeverityError, Field: "lan_ipv6_prefix", Message: "动态局域网 IPv6 从 ROS 学习前缀，须清空静态 lan_ipv6_prefix。"})
+		}
+		if t.Settings.ROSv6LLA == "" {
+			out = append(out, Issue{Code: "dynamic_lan_ipv6_ros_lla", Severity: SeverityError, Field: "ros_v6_lla", Message: "动态局域网 IPv6 须填写 ROS bridge 的实际链路本地地址。"})
+		}
+	}
 	out = append(out, checkLANIPv4(t)...)
 	// The gateway LAN comes from the operator (first-run input or confirmed
 	// detection); nothing falls back to a built-in network.
@@ -1106,6 +1114,18 @@ func CheckGroups(t model.Topology) []Issue {
 			bad("constraint_conflict", "exclude_residential", fmt.Sprintf("地区组 %s 不能同时要求和排除家宽。", g.Name))
 		}
 		sel := pool.Select(t, g, nil)
+		if g.ID != "" && g.ID == t.Settings.WebRTCGroup {
+			if sel.Target == "" {
+				bad("invalid_webrtc_group", "webrtc_group", fmt.Sprintf("WebRTC 出口组 %s 没有可选出口。", g.ID))
+			}
+			// Check failover candidates as well as the initial selection.
+			for _, id := range sel.Try {
+				n, _ := t.NodeByID(id)
+				if !n.EgressV4 || !n.EgressV6 || model.IsExternal(n) {
+					bad("invalid_webrtc_group", "webrtc_group", fmt.Sprintf("WebRTC 出口组 %s 的可选出口 %s 必须同时支持 IPv4 和 IPv6。", g.ID, id))
+				}
+			}
+		}
 		for _, m := range sel.Members {
 			for _, why := range m.Reasons {
 				switch why.Code {
@@ -1133,6 +1153,10 @@ func CheckGroups(t model.Topology) []Issue {
 			out = append(out, Issue{Code: "group_empty", Severity: SeverityWarning, GroupID: g.ID, Field: "members",
 				Message: fmt.Sprintf("地区组 %s 里没有可用的出口；引用它的规则不会生效。", g.Name)})
 		}
+	}
+	if id := t.Settings.WebRTCGroup; id != "" && !ids[id] {
+		out = append(out, Issue{Code: "invalid_webrtc_group", Severity: SeverityError, GroupID: id, Field: "webrtc_group",
+			Message: fmt.Sprintf("WebRTC 出口组 %s 不存在。", id)})
 	}
 	return out
 }
@@ -1978,7 +2002,7 @@ func checkClientDNS(t model.Topology) []Issue {
 				"只有客户端的 IPv6 默认路由确实指向本网关（docs/test-device.md）时才打开它。",
 		})
 	} else {
-		if st.LANIPv6Prefix == "" {
+		if st.LANIPv6Prefix == "" && !st.DynamicLANIPv6 {
 			out = append(out, Issue{
 				Code: "clients_ipv6_no_prefix", Severity: SeverityWarning, Field: "clients_ipv6_via_gateway",
 				Message: "声明了客户端 IPv6 经本网关，但没有填局域网 IPv6 前缀：国内 IPv6 的直连分流（chnroute6）按前缀判断，先填好 lan_ipv6_prefix。",

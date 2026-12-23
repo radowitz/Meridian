@@ -330,6 +330,17 @@ func TestNetnsReloadNoLeak(t *testing.T) {
 	s2 := read()
 	for i := 0; i < reloads; i++ {
 		must(in("gw", "nft", "-f", nftPath)...)
+		// Exercise direct traffic inside the measured interval. A new
+		// table has no DNS answers, so without a refill the direct
+		// counters depend on a packet racing the very first replacement.
+		if i == reloads/2 {
+			addDomestic()
+			// Use fresh flows in addition to the continuous probes. The
+			// latter can still carry the old conntrack SNAT (see below).
+			for _, dst := range []string{"198.18.0.2", "2001:db8:cccc::1"} {
+				must(in("dev", "ping", "-n", "-c", "1", "-W", "2", dst)...)
+			}
+		}
 	}
 	time.Sleep(200 * time.Millisecond)
 	d = delta(s2, read())
@@ -365,11 +376,11 @@ func TestNetnsReloadNoLeak(t *testing.T) {
 	// D. Fault injection. Both tables must be byte-for-byte what they were
 	// (ignoring counter values), and the up-script loader must stop.
 	addDomestic()
-	stripCounters := regexp.MustCompile(`counter packets \d+ bytes \d+`)
+	counterValues := regexp.MustCompile(`(?m)(^[ \t]*packets |\bcounter packets )\d+( bytes )\d+`)
 	listing := func() string {
 		g := must(in("gw", "nft", "list", "table", "inet", "meridian_guard")...)
 		m := must(in("gw", "nft", "list", "table", "inet", "meridian")...)
-		return stripCounters.ReplaceAllString(g+m, "counter")
+		return counterValues.ReplaceAllString(g+m, "${1}0${2}0")
 	}
 	before := listing()
 	bad := "add rule inet meridian_guard forward ip daddr @meridian_no_such_set drop\n"
@@ -593,6 +604,7 @@ func (l *netnsLab) counter(n, table, name string) int {
 
 func newNetnsLab(t *testing.T, topo model.Topology, v6 labV6) *netnsLab {
 	t.Helper()
+	rp := planRemote(topo)
 	b, err := Compile(topo)
 	if err != nil {
 		t.Fatal(err)
@@ -687,7 +699,7 @@ func newNetnsLab(t *testing.T, topo model.Topology, v6 labV6) *netnsLab {
 	sinkPath := filepath.Join(dir, "sink.nft")
 	mustWrite(t, sinkPath, sink)
 	must(in("ros", "nft", "-f", sinkPath)...)
-	for _, c := range [][]string{{"ip", "-4", "route", "get", "10.67.0.2"}, {"ip", "-6", "route", "get", "fd67::2"}} {
+	for _, c := range [][]string{{"ip", "-4", "route", "get", "10.67.0.2"}, {"ip", "-6", "route", "get", topo.RemoteAccess.Devices[0].IPv6}} {
 		if out, err := sh(in("ros", c...)...); err == nil && !strings.HasPrefix(out, "unreachable") && !strings.HasPrefix(out, "prohibit") && !strings.HasPrefix(out, "blackhole") {
 			t.Fatalf("ROS must have no route to the device pool (the gateway NATs it): %s\n%s", strings.Join(c, " "), out)
 		}
@@ -714,9 +726,9 @@ func newNetnsLab(t *testing.T, topo model.Topology, v6 labV6) *netnsLab {
 	must(in("gw", "bash", raUpPath)...)
 	must(in("dev", "ip", "link", "set", "rd"+sfx, "up")...)
 	must(in("dev", "ip", "addr", "add", "10.67.0.2/24", "dev", "rd"+sfx)...)
-	must(in("dev", "ip", "addr", "add", "fd67::2/64", "dev", "rd"+sfx, "nodad")...)
+	must(in("dev", "ip", "addr", "add", topo.RemoteAccess.Devices[0].IPv6+"/64", "dev", "rd"+sfx, "nodad")...)
 	must(in("dev", "ip", "route", "add", "default", "via", "10.67.0.1")...)
-	must(in("dev", "ip", "-6", "route", "add", "default", "via", "fd67::1")...)
+	must(in("dev", "ip", "-6", "route", "add", "default", "via", rp.GW6.String())...)
 	// Counts device traffic that entered a tunnel (original source kept by
 	// conntrack across the transit SNAT). Separate table, never replaced.
 	devtunText := "table inet devtun {\n  counter tun {}\n  chain post {\n    type filter hook postrouting priority 300; policy accept;\n"
@@ -760,6 +772,10 @@ func newNetnsLab(t *testing.T, topo model.Topology, v6 labV6) *netnsLab {
 	// them (an upgrade heals without a reboot).
 	must(in("gw", "ip", "-4", "rule", "add", "iif", lan, "unreachable", "priority", "17850")...)
 	must(in("gw", "ip", "-4", "rule", "add", "iif", "mra", "unreachable", "priority", "17851")...)
+	if topo.RelaySharing() {
+		// The transaction writes the relay chains, created at install before routes.
+		must(in("gw", "nft", "-f", l.nftPath)...)
+	}
 	must(in("gw", "bash", l.routesPath)...)
 	if rules := must(in("gw", "ip", "-4", "rule", "show")...); strings.Contains(rules, "iif") {
 		t.Fatalf("the routes script left an iif rule in place:\n%s", rules)
@@ -890,4 +906,38 @@ func TestNetnsULALANHomeAccess(t *testing.T) {
 		t.Fatalf("%d ULA-LAN checks failed", fails)
 	}
 	fmt.Fprintln(os.Stderr, "meridian-netns-ula-lan-test-ok")
+}
+
+// A foreign route with a better metric survives "route replace". Even an
+// unmarked gateway DNS request must never reach ROS during this drift.
+func TestNetnsTunnelDNSRouteConflict(t *testing.T) {
+	netnsPrereqs(t)
+	topo, _ := raExample(t)
+	l := newNetnsLab(t, topo, labV6{prefix: "2001:db8:100::/64", gw: "2001:db8:100::88", cli: "2001:db8:100::50"})
+	must, in := l.must, l.in
+	must(in("gw", "ip", "-6", "route", "add", "fd66::/48", "via", "fe80::1", "dev", l.lan, "metric", "1")...)
+	must(in("gw", "bash", l.routesPath)...)
+	route := must(in("gw", "ip", "-6", "route", "get", "fd66::54:1")...)
+	if !strings.Contains(route, "via fe80::1 dev "+l.lan) {
+		t.Fatal(route)
+	}
+	must(in("ros", "nft", "add", "rule", "inet", "sink", "pre", "ip6", "daddr", "fd66::54:1", "counter", "name", "ulaout")...)
+	seen := func() int { return l.counter("ros", "sink", "ulaout") }
+	send := func() {
+		_, _ = l.sh(in("gw", "bash", "-c", "echo probe >/dev/udp/fd66::54:1/53")...)
+		time.Sleep(150 * time.Millisecond)
+	}
+	send()
+	control := seen()
+	if control == 0 {
+		t.Fatal("control did not reach ROS")
+	}
+	for _, path := range []string{l.guardPath, l.nftPath} {
+		must(in("gw", "nft", "-f", path)...)
+		send()
+		if seen() != control {
+			t.Fatalf("DNS escaped with %s", path)
+		}
+	}
+	t.Logf("DNS via competing IPv6 route, control=%d, guard and installed extra=0", control)
 }

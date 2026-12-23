@@ -156,6 +156,7 @@ type NodeManifest struct {
 
 // RAState is one interface that depends on router advertisements.
 type RAState struct {
+	Networkd bool   `json:"networkd,omitempty"`
 	AcceptRA string `json:"accept_ra"` // as read; "" when unreadable
 	Default  bool   `json:"default"`   // an RA-learned default route
 }
@@ -448,12 +449,13 @@ func Parse(text string) Report {
 				r.NFTStop = w
 			}
 		case "ra6":
-			if len(f) == 3 && validIface(f[0]) && len(r.RA6) < 64 {
+			if (len(f) == 3 || len(f) == 4 && f[3] == "networkd" && f[1] == "0") && validIface(f[0]) && len(r.RA6) < 64 {
 				st := r.RA6[f[0]]
 				if f[1] != "-" && validName(f[1]) {
 					st.AcceptRA = f[1]
 				}
 				st.Default = st.Default || f[2] == "default"
+				st.Networkd = len(f) == 4
 				r.RA6[f[0]] = st
 			}
 		case "warpdep":

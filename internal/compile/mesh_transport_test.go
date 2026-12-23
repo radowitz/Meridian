@@ -82,17 +82,18 @@ func withoutMeshEdges(t model.Topology) model.Topology {
 // golden files: a change that moves one of them changes what a topology
 // without Mesh edges installs. If such a change is intended, it is a change
 // of its own and this table is updated by hand, entry by entry.
+// Pins include host-only DNS sets, the local sniff shortcut and shared-path readback.
 var noMeshCompile = map[string]string{
-	"example":                    "8b663a95b7b02c474cfb92000134aea48bdec0a24cc9420d581f55d44f470618",
-	"example_sniff":              "8f59f43702e506de4330696bc056f66778af0a4ce94740e2e706cde8e190bbdd",
-	"example_groupdns":           "0e80476bd002211317cabd97d099a9c06d604224ac8726dc10aff0f3b9708a79",
-	"example_remote_access":      "560a9807baec33f4ee53c4a8414dd0b360e20d00a771b334677712fa9a1fe45c",
-	"example_stored_allocations": "8b663a95b7b02c474cfb92000134aea48bdec0a24cc9420d581f55d44f470618",
-	"dual_hub":                   "e3017a4ca0ee1747475cbd9d93e7a581f1718ecdf7b71be11af5a39e415a0b5f",
-	"dual_hub_sniff":             "372b3c3c7b768aa5db391cdc9934567ae898d20bcb31b0d2be1d59c40171d051",
-	"shared_relays":              "39251cf59ae5ef1c93671b00bfafe0c1f4a0eda212d868bf2ac1a49c2043202e", // R2: relay speed-test endpoint (instances unloaded when done), QoS shell, config fields; T2 review-391aa50: protected switch transaction; QA: fallback counters, pending commit finish; dial_v6 dual legs (shell arrays, outer apply, record columns)
-	"nested":                     "7d0a6740d5365f888b9725bd20ac2963e5e7cfcbac4a40e0d3b816090eabac1b",
-	"external":                   "86d27393e3f64c6d473e543f4a8babe2761a4aa2ca96dc24daeeb4f2c4d5e189",
+	"example":                    "7bafe870f8b66238f8c337bbf434c8d2db87e162bb7422453aed04b388b4dbae",
+	"example_sniff":              "1e734d7753738bfb54124aa452320aa9345d9f64548e8b4862f7224ccafa3bb1",
+	"example_groupdns":           "e8f4990bf39ffdc6976caaa8ac3b78fc1e72df9a513e58c1aff78fe43e8d90ce",
+	"example_remote_access":      "14301e4424e7aadf60ab42f4b23662b36d08242eb1fa4dc2a248dcaca80b3842",
+	"example_stored_allocations": "7bafe870f8b66238f8c337bbf434c8d2db87e162bb7422453aed04b388b4dbae",
+	"dual_hub":                   "7d44ef9a4bb0aa9ee6ca6499c47f85cd2f8ed7cd806b63a52deb43f51e87bb08",
+	"dual_hub_sniff":             "54f6e8ced32e28ec991fe6e0e4586deae2da37c66f1c89e0a811e88894014c1a",
+	"shared_relays":              "42df5b6815d94dcfb32b15cecc23a99aa67f1804491ed1598f00f7f92bd2518a", // R2: relay speed-test endpoint (instances unloaded when done), QoS shell, config fields; T2 review-391aa50: protected switch transaction; QA: fallback counters, pending commit finish; dial_v6 dual legs (shell arrays, outer apply, record columns)
+	"nested":                     "0623fa5147627b36e280d750ceddac050816970da86e36791fb896aec9f5538e",
+	"external":                   "0d51a5ab855f247762ca63899ed03a3a724fca76962c26626b377e4ac9b838cf",
 }
 
 func noMeshCases(t *testing.T) map[string]func() (model.Topology, map[string]string) {
@@ -161,7 +162,18 @@ func TestNoMeshCompileUnchangedByMeshTransport(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		sum := sha256.Sum256([]byte(goldenDigest(withoutDialOutRebind(withoutRemoteSourceCheck(t, topo, withLegacyFailoverComments(withoutTrafficCounters(t, topo, withoutProbeDNSException(t, topo, withoutDNSHostsInclude(b)))))))))
+		// Account for the IPv4 LAN classifier added independently of Mesh.
+		// Its exact rule and ordering are checked by the remote-access tests.
+		legacy := withoutDNSHostsInclude(withoutNetworkdRA(b))
+		if name == "example_remote_access" {
+			const path = "nodes/gw/etc/nftables.d/meridian.nft"
+			rule := fmt.Sprintf("    ip daddr %s meta mark set %#x return comment \"IPv4 LAN for remote access\"\n", lanNet(topo), markDomestic)
+			if strings.Count(legacy.Files[path], rule) != 1 {
+				t.Fatalf("%s: expected exactly one IPv4 LAN classifier rule", name)
+			}
+			legacy.Files[path] = strings.Replace(legacy.Files[path], rule, "", 1)
+		}
+		sum := sha256.Sum256([]byte(goldenDigest(withoutDialOutRebind(withoutRemoteSourceCheck(t, topo, withLegacyFailoverComments(withoutTrafficCounters(t, topo, withoutProbeDNSException(t, topo, legacy))))))))
 		if got := hex.EncodeToString(sum[:]); got != noMeshCompile[name] {
 			t.Errorf("%s: a topology without Mesh edges compiles differently than before the Mesh underlay (%s, pinned %s)", name, got, noMeshCompile[name])
 		}

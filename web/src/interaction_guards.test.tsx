@@ -51,9 +51,9 @@ describe("edit drawer close", () => {
 describe("server → new exit endpoint", () => {
   it("takes the SSH address as endpoint only when it is a public IPv4", async () => {
     const { isPublicIPv4 } = await import("./TopologyPage");
-    expect(isPublicIPv4("45.32.18.9")).toBe(true);
+    expect(isPublicIPv4("1.1.1.1")).toBe(true);
     const { isPublicIPv6 } = await import("./TopologyPage");
-    expect(isPublicIPv6("2400:8902::f03c:91ff:fe00:1")).toBe(true);
+    expect(isPublicIPv6("2606:4700:4700::1111")).toBe(true);
     for (const a of ["2001:db8::1", "fd00::1", "fe80::1", "::1", "10.0.0.1"]) expect(isPublicIPv6(a)).toBe(false);
     for (const a of ["203.0.113.9", "198.18.0.8", "192.0.2.1", "10.0.0.8", "172.16.1.1", "192.168.1.2", "100.64.0.1", "127.0.0.1", "169.254.1.1", "vps.example.com", "2001:db8::1", "300.1.1.1"]) expect(isPublicIPv4(a)).toBe(false);
   });

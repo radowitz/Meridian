@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -295,10 +296,8 @@ func TestNewWorkItemsAndScopes(t *testing.T) {
 	}
 }
 
-// The gateway installs no "iif … unreachable" rule (it broke source
-// validation of IPv4 forwarded out of the LAN NIC and mra), deletes the
-// two older versions installed, and keeps the guard. An old routes script
-// with the rule fails the item.
+// Static routing rejects ingress-interface rules and keeps the legacy IPv4
+// cleanup and forward guard, regardless of remote access.
 func TestNoIIFUnreachableRule(t *testing.T) {
 	for name, topo := range map[string]model.Topology{"off": defaults.Example(), "on": raTopology(t)} {
 		b, err := compile.Compile(topo)
@@ -312,18 +311,140 @@ func TestNoIIFUnreachableRule(t *testing.T) {
 		if it := got["group_marks_routed"]; it.Status != Pass {
 			t.Errorf("%s: per-mark unreachable rules: %+v", name, it)
 		}
-		files := map[string]string{}
-		for k, v := range b.Files {
-			files[k] = v
-		}
+		files := maps.Clone(b.Files)
 		const routes = "nodes/gw/usr/local/sbin/meridian-routes.sh"
-		files[routes] += "ip rule add iif 'eth0' unreachable priority 17850\n"
-		if it := itemsByID(CheckBundle(topo, files))["no_iif_unreachable"]; it.Status != Fail || !strings.Contains(it.Detail, "ip rule add iif 'eth0' unreachable") {
-			t.Errorf("%s: an iif rule must fail: %+v", name, it)
+		for _, command := range []string{
+			"ip rule add iif 'eth0' unreachable priority 17850",
+			"ip -family inet rule add priority 17850 iif eth0 unreachable",
+			"ip -o -f\tinet rule add priority 17851 iif mra unreachable",
+			"ip -netns test -family inet6 rule add iif eth0 to 2000::/3 unreachable",
+		} {
+			files[routes] = b.Files[routes] + command + "\n"
+			if it := itemsByID(CheckBundle(topo, files))["no_iif_unreachable"]; it.Status != Fail || !strings.Contains(it.Detail, command) {
+				t.Errorf("%s: an iif rule must fail (%q): %+v", name, command, it)
+			}
+		}
+		files[routes] = b.Files[routes] + "ip -family inet rule del priority 17850 iif eth0 unreachable\n" +
+			"ip -f inet rule show iif eth0\n" +
+			"ip -family inet rule add fwmark 0x64 lookup 100 priority 17100 # no iif selector\n"
+		if it := itemsByID(CheckBundle(topo, files))["no_iif_unreachable"]; it.Status != Pass {
+			t.Errorf("%s: cleanup, inspection and mark-only rules must pass: %+v", name, it)
 		}
 		files[routes] = strings.ReplaceAll(b.Files[routes], "rule del priority 17851 iif", "rule del iif")
 		if it := itemsByID(CheckBundle(topo, files))["no_iif_unreachable"]; it.Status != Fail {
 			t.Errorf("%s: without the stale-rule cleanup it must fail: %+v", name, it)
+		}
+		files[routes] = b.Files[routes] + `ip -6 rule add priority 17102 iif "m00" to 2000::/3 unreachable` + "\n"
+		if it := itemsByID(CheckBundle(topo, files))["no_iif_unreachable"]; it.Status != Fail {
+			t.Errorf("%s: static mode accepted a dynamic IPv6 rule: %+v", name, it)
+		}
+	}
+}
+
+func TestDynamicLANIPv6Checklist(t *testing.T) {
+	topo := raTopology(t)
+	topo.Settings.DynamicLANIPv6 = true
+	topo.Settings.LANIPv6Prefix = ""
+	topo.Settings.ROSv6LLA = "fe80::42"
+	topo.Settings.LANInterface = "lan0.20"
+	for i := range topo.Nodes {
+		if topo.Nodes[i].Role == model.RoleGateway {
+			topo.Nodes[i].LANInterface = topo.Settings.LANInterface
+		}
+	}
+	b, err := compile.Compile(topo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := itemsByID(CheckBundle(topo, b.Files))
+	for _, id := range []string{"no_iif_unreachable", "no_radvd"} {
+		if it := items[id]; it.Status != Pass || it.Scope != ScopeAutomated {
+			t.Errorf("%s: %+v", id, it)
+		}
+	}
+	if it := items["no_radvd"]; !strings.Contains(it.Detail, "只通告默认路由") || !strings.Contains(it.Detail, "实际发送的内容需现场核对") {
+		t.Errorf("dynamic RA responsibilities and evidence scope: %+v", it)
+	}
+	if it := items["webrtc_srflx"]; it.Status != PendingSignoff || it.Scope != ScopeHuman {
+		t.Errorf("WebRTC still needs a real client: %+v", it)
+	}
+	if it := items["webrtc_host_gua"]; it.Status != KnownLimitation || it.Scope != ScopeLimitation {
+		t.Errorf("host candidate limitation: %+v", it)
+	}
+
+	const routes = "nodes/gw/usr/local/sbin/meridian-routes.sh"
+	const nft = "nodes/gw/etc/nftables.d/meridian.nft"
+	const domestic = "ip -6 rule add priority 17099 iif 'lan0.20' to 2000::/3 fwmark 0x64 lookup 103"
+	var tunnelLookup, tunnelDrop string
+	for _, line := range strings.Split(b.Files[routes], "\n") {
+		if tunnelLookup == "" && strings.HasPrefix(line, "ip -6 rule add priority 17101 iif ") {
+			tunnelLookup = line
+		}
+		if tunnelDrop == "" && strings.HasPrefix(line, "ip -6 rule add priority 17102 iif ") {
+			tunnelDrop = line
+		}
+	}
+	if tunnelLookup == "" || tunnelDrop == "" {
+		t.Fatal("compiled example did not generate the IPv6 tunnel return rules")
+	}
+	for _, test := range []struct {
+		name, path, before, after, detail string
+	}{
+		{"IPv4 LAN rule", routes, domestic, domestic + "\nip rule add iif 'lan0.20' unreachable priority 17850", "ip rule add"},
+		{"IPv4 remote rule", routes, domestic, domestic + "\nip\t-4 rule add iif mra unreachable priority 17851", "iif mra"},
+		{"noncanonical family option", routes, domestic, strings.Replace(domestic, "-6", "-family inet6", 1), "-family inet6"},
+		{"wrong LAN", routes, domestic, strings.Replace(domestic, "lan0.20", "eth0", 1), "iif 'eth0'"},
+		{"wrong domestic mark", routes, domestic, strings.Replace(domestic, "0x64", "0x65", 1), "0x65"},
+		{"wrong domestic table", routes, domestic, strings.Replace(domestic, "lookup 103", "lookup main", 1), "lookup main"},
+		{"duplicate domestic rule", routes, domestic, domestic + "\n" + domestic, "多余"},
+		{"missing domestic rule", routes, domestic, "", "缺少动态 IPv6"},
+		{"unexpected tunnel interface", routes, tunnelDrop, tunnelDrop + "\n" + `ip -6 rule add priority 17102 iif "mra" to 2000::/3 unreachable`, `iif "mra"`},
+		{"wrong lookup priority", routes, tunnelLookup, strings.Replace(tunnelLookup, "17101", "17103", 1), "17103"},
+		{"lookup uses default", routes, tunnelLookup, strings.TrimSuffix(tunnelLookup, " suppress_prefixlength 0"), "lookup main"},
+		{"drop includes all destinations", routes, tunnelDrop, strings.Replace(tunnelDrop, "2000::/3", "::/0", 1), "::/0"},
+		{"missing drop", routes, tunnelDrop, "", "缺少动态 IPv6"},
+		{"cleanup for wrong interface", routes, "del_rule ip -4 rule del priority 17850 iif 'lan0.20' unreachable", "del_rule ip -4 rule del priority 17850 iif 'eth0' unreachable", "清理命令"},
+		{"missing guard", nft, guardBlock(b.Files[nft]), "", "缺少兜底表"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			files := maps.Clone(b.Files)
+			if test.before == "" || !strings.Contains(files[test.path], test.before) {
+				t.Fatalf("mutation target is absent: %q", test.before)
+			}
+			files[test.path] = strings.Replace(files[test.path], test.before, test.after, 1)
+			if it := itemsByID(CheckBundle(topo, files))["no_iif_unreachable"]; it.Status != Fail || !strings.Contains(it.Detail, test.detail) {
+				t.Errorf("unsafe bundle was not flagged as expected: %+v", it)
+			}
+		})
+	}
+}
+
+func TestRadvdChecklistChecksGeneratedFiles(t *testing.T) {
+	for _, dynamic := range []bool{false, true} {
+		topo := defaults.Example()
+		topo.Settings.DynamicLANIPv6 = dynamic
+		if dynamic {
+			topo.Settings.LANIPv6Prefix = ""
+			topo.Settings.ROSv6LLA = "fe80::42"
+		}
+		b, err := compile.Compile(topo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const script = "nodes/gw/usr/local/sbin/meridian-up.sh"
+		files := maps.Clone(b.Files)
+		files[script] += "# On compatible hosts an operator may manually enable radvd\n"
+		if it := itemsByID(CheckBundle(topo, files))["no_radvd"]; it.Status != Pass || strings.Contains(it.Detail, "只通告默认路由") != dynamic {
+			t.Errorf("dynamic=%t: comment or mode handling: %+v", dynamic, it)
+		}
+		files[script] += "systemctl enable --now radvd.service\n"
+		if it := itemsByID(CheckBundle(topo, files))["no_radvd"]; it.Status != Fail {
+			t.Errorf("dynamic=%t: unexpected generated service activation: %+v", dynamic, it)
+		}
+		files[script] = b.Files[script]
+		files["nodes/gw/etc/radvd.conf"] = "interface eth0 { AdvSendAdvert on; };\n"
+		if it := itemsByID(CheckBundle(topo, files))["no_radvd"]; it.Status != Fail {
+			t.Errorf("dynamic=%t: unexpected generated radvd.conf: %+v", dynamic, it)
 		}
 	}
 }

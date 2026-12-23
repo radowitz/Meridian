@@ -347,8 +347,51 @@ func linkAnswer(v *linkLogAnswerView, ans hostexec.LinkJournalAnswer, err error)
 	return nil, http.StatusOK
 }
 
+type linkOverviewObject struct {
+	Class    string `json:"class"`
+	Kind     string `json:"kind"`
+	ID       string `json:"id"`
+	Label    string `json:"label,omitempty"`
+	Stale    bool   `json:"stale,omitempty"`
+	State    string `json:"state,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Evidence string `json:"evidence,omitempty"`
+}
+
+func linkOverviewObjects(objects []linkjournal.CurrentObject, abnormal bool) []linkOverviewObject {
+	out := make([]linkOverviewObject, 0, len(objects))
+	for _, o := range objects {
+		row := linkOverviewObject{Class: o.Class, Kind: o.Kind, ID: o.ID, Label: o.Label, Stale: o.Stale}
+		if abnormal {
+			row.State, row.Reason, row.Evidence = o.State, o.Reason, o.Evidence
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+func writeLinkLogOverview(w http.ResponseWriter, v linkLogAnswerView) {
+	out := map[string]any{"available": v.Available}
+	if v.Code != "" {
+		out["code"] = v.Code
+	}
+	if v.Message != "" {
+		out["message"] = v.Message
+	}
+	if sm := v.Summary; sm != nil {
+		out["summary"] = map[string]any{
+			"objects":  sm.Objects,
+			"abnormal": linkOverviewObjects(sm.Abnormal, true),
+			"unknown":  linkOverviewObjects(sm.Unknown, false),
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (s *Server) getLinkLogCurrent(w http.ResponseWriter, r *http.Request) {
-	if len(r.URL.Query()) > 0 {
+	query := r.URL.Query()
+	overview := len(query) == 1 && len(query["view"]) == 1 && query.Get("view") == "overview"
+	if len(query) > 0 && !overview {
 		writeErr(w, http.StatusBadRequest, errors.New("这个请求不接受参数"))
 		return
 	}
@@ -367,8 +410,15 @@ func (s *Server) getLinkLogCurrent(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal(body, &c) != nil {
 			v.Available, v.Code, v.Message = false, codeLinkLogReadFailed, "链路日志采集服务的回答无法解析"
 		} else {
-			v.Current, v.Summary = body, summarizeLink(c)
+			v.Summary = summarizeLink(c)
+			if !overview {
+				v.Current = body
+			}
 		}
+	}
+	if overview {
+		writeLinkLogOverview(w, v)
+		return
 	}
 	writeJSON(w, http.StatusOK, v)
 }

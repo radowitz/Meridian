@@ -2,7 +2,7 @@
 // per-test handlers) and a way to render the whole app at a route.
 // Only imported by *.test.tsx files; never part of the app bundle.
 
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 import App from "./App";
 import { FoldsOpenContext, STACK_QUERY, TABLE_BUDGET } from "./ui";
@@ -329,4 +329,11 @@ export function nowrapCellRisks(root: ParentNode = document): string[] {
     }
   }
   return out;
+}
+
+// The panel sheet is inert and invisible until the user opens it.
+export async function openPanelMenu() {
+  const toggle = await screen.findByRole("button", { name: "全部页面" });
+  if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
+  await screen.findByRole("navigation", { name: "主导航" });
 }

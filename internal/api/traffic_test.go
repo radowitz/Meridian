@@ -89,6 +89,10 @@ func TestTrafficConnections(t *testing.T) {
 	if c := getTrafficView(t, s).Connections; !c.Available || c.Split || c.Domestic != nil || *c.Total != 7 {
 		t.Fatalf("%+v", c)
 	}
+	stub.st.Connections = &hostexec.ConnCounts{ReadAt: "y", Domestic: n(0), Foreign: n(0), Redirected: n(0), Total: n(0)}
+	if c := getTrafficView(t, s).Connections; c == nil || !c.Available || !c.Split || c.Total == nil || *c.Total != 0 || c.Code != "" {
+		t.Fatalf("measured empty connections: %+v", c)
+	}
 	// Read failure: null counts, never 0; counters still available.
 	stub.st.Connections = &hostexec.ConnCounts{ReadAt: "y", Error: "no conntrack"}
 	rec := httptest.NewRecorder()
@@ -101,6 +105,56 @@ func TestTrafficConnections(t *testing.T) {
 	stub.st.Connections = nil
 	if c := getTrafficView(t, s).Connections; c != nil {
 		t.Fatalf("%+v", c)
+	}
+}
+
+func TestTrafficUsageDistinguishesMissingCounterFromReadFailure(t *testing.T) {
+	for _, scenario := range []struct {
+		name     string
+		code     string
+		full     bool
+		failed   bool
+		restart  bool
+		expected uint64
+	}{
+		{name: "all counters disappeared", code: "not_installed", full: true, expected: 480},
+		{name: "one disappeared, panel restarted", restart: true, expected: 380},
+		{name: "read failed", code: "read_failed", full: true, failed: true, expected: 280},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			s := newTest(t)
+			stub := &stubTraffic{st: hostexec.TrafficStatus{BootID: "one", ReadAt: trafficAt(0), Counters: []hostexec.TrafficCounter{
+				{Name: "traffic_up_domestic", Bytes: 100, Handle: 7},
+				{Name: "traffic_down_domestic", Bytes: 100, Handle: 8},
+			}}}
+			s.Traffic = stub
+			if v := getTrafficView(t, s); v.Usage["domestic"] != 200 {
+				t.Fatalf("initial sample: %+v", v)
+			}
+			first := stub.st.Counters
+			stub.st.ReadAt = trafficAt(1)
+			stub.st.Counters = first[1:]
+			if scenario.full {
+				stub.st.Counters = []hostexec.TrafficCounter{}
+			}
+			if scenario.failed {
+				stub.st.Error = "读取失败"
+			}
+			if v := getTrafficView(t, s); v.Code != scenario.code || v.Usage["domestic"] != 200 {
+				t.Fatalf("intermediate sample: %+v", v)
+			}
+			if scenario.restart {
+				s = &Server{Store: s.Store, Traffic: stub}
+			}
+			stub.st.ReadAt = trafficAt(2)
+			stub.st.Counters, stub.st.Error = first, ""
+			// The new object has the same handle, and its value exceeds the
+			// old one. An unavailable read leaves the original object intact.
+			stub.st.Counters[0].Bytes = 180
+			if v := getTrafficView(t, s); v.Usage["domestic"] != scenario.expected || v.Reset == scenario.failed {
+				t.Fatalf("recovered same handle: %+v", v)
+			}
+		})
 	}
 }
 

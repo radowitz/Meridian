@@ -104,7 +104,7 @@ func listsAgent(t *testing.T, handler http.Handler) (*fakeHost, *Agent) {
 	a.DNSCheckExchange = answeringResolver
 	a.ListsGetter = &lists.Fetcher{Client: srv.Client(), FileTimeout: time.Second, Retries: -1}
 	a.ListsSources = func(p lists.Policy) ([]lists.Source, error) {
-		return []lists.Source{{Name: lists.SourceDomestic, GeositeBase: srv.URL + "/data", ChnrouteBase: srv.URL + "/ip"}}, nil
+		return []lists.Source{{Name: lists.SourceDomestic, GeositeBase: srv.URL + "/data", Chnroute4URL: srv.URL + "/ip/china.txt", Chnroute6URL: srv.URL + "/ip/china6.txt"}}, nil
 	}
 	return f, a
 }
@@ -233,5 +233,33 @@ func TestListsChnrouteRestartsDNSOnlyWhenItReadsTheLists(t *testing.T) {
 				t.Fatalf("restarted for an unchanged list: %v", f.commands())
 			}
 		})
+	}
+}
+
+func TestListsForceValidation(t *testing.T) {
+	f := lists.ForceShrink{List: "chnroute6", Source: "domestic", Shrink: lists.Shrink{Previous: 3444, Candidate: 1302}, Evidence: "old"}
+	req := ListsRequest{RequestID: "lists-1", Policy: "domestic", Lists: []string{"chnroute"}, Force: &f}
+	if err := ValidateLists(req); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []func(*ListsRequest){
+		func(r *ListsRequest) { r.Policy = "automatic" },
+		func(r *ListsRequest) { r.Policy = "overseas" },
+		func(r *ListsRequest) { r.Lists = []string{"chnroute", "rules"} },
+		func(r *ListsRequest) { r.Force.List = "geosite:cn" },
+		func(r *ListsRequest) { r.Force.Candidate = 1750 },
+		func(r *ListsRequest) { r.Force.Evidence = "" },
+		func(r *ListsRequest) {
+			r.Lists = []string{"geosite"}
+			r.Force.List = "geosite:cn"
+			r.Geosite = []string{"cn", "apple"}
+		},
+	} {
+		bad, force := req, f
+		bad.Force = &force
+		change(&bad)
+		if ValidateLists(bad) == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
 	}
 }

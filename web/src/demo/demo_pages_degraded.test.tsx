@@ -1,6 +1,6 @@
 // Every page in the demo's "degraded" scenario (testkit.tsx).
 
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect } from "vitest";
 import { ALL_PAGES } from "./scenarios";
 import { keepFetch, pageTests } from "./testkit";
@@ -13,6 +13,12 @@ describe("demo pages: degraded", () => {
       await waitFor(() => expect(screen.getByTestId("island")).toHaveTextContent("承载 备用"));
       // The relay tile names the problems (evicted relays) in its one coloured line.
       await waitFor(() => expect(screen.getByTestId("relay-sharing")).toHaveTextContent("已剔除"));
+      // Degraded demo traffic showcases gap (24h), warming_up proto (live), and not_installed proto (7d).
+      expect(screen.getByTestId("traffic-window-meta")).toHaveTextContent("含断档");
+      fireEvent.click(screen.getByTestId("traffic-win-live"));
+      expect(screen.getByTestId("traffic-proto-status")).toHaveTextContent("等待下一次采样");
+      fireEvent.click(screen.getByTestId("traffic-win-7d"));
+      expect(screen.getByTestId("traffic-proto-status")).toHaveTextContent("未安装 IPv4/IPv6 计数器");
       // 服务器 tile: one row per server needing attention, the name cut (full text on hover/focus) and the tag in its own slot.
       for (const r of document.querySelectorAll<HTMLElement>('[data-testid^="servers-tile-row-"]')) {
         expect(r.querySelector(".tile-item-name .ellipsis-text a")?.textContent).toBeTruthy();

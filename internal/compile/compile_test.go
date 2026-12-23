@@ -50,7 +50,6 @@ func TestCompileExample(t *testing.T) {
 		"openai",
 		"WSTUNNEL_HTTP_UPGRADE_PATH_PREFIX=__MERIDIAN_WSS_PATH_",
 		privateKeyPlaceholder,
-		"china-operator-ip",
 		"-address #6",
 		"meridian-east-preferred: ix ",
 		"__MERIDIAN_PRIVATE_KEY__",
@@ -58,6 +57,10 @@ func TestCompileExample(t *testing.T) {
 		if !strings.Contains(all, needle) {
 			t.Errorf("compiled bundle missing %q", needle)
 		}
+	}
+	chnroute := b.File("nodes/gw/usr/local/sbin/meridian-update-chnroute.sh")
+	if !strings.Contains(chnroute, "# The host list updater downloads the IPv4 and IPv6 address lists separately\n# according to the configured source policy.\n") {
+		t.Errorf("the gateway chnroute script must describe how the host list updater downloads both families:\n%s", chnroute)
 	}
 	if strings.Contains(all, "flush ruleset") {
 		t.Fatal("must not flush the entire nftables ruleset")

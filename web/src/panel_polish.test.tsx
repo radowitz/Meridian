@@ -5,7 +5,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { targetText } from "./Sniff";
-import { fakeApi, panelStatus, renderAt } from "./testing";
+import { openPanelMenu, fakeApi, panelStatus, renderAt } from "./testing";
 import { THRESHOLDS, group, topology } from "./pages_fixtures";
 import { latencySummary, type ExitLatencyRow } from "./ExitLatency";
 import { isCurrent } from "./link_scope";
@@ -47,6 +47,7 @@ describe("locking the panel", () => {
     const card = await screen.findByTestId("group-hk");
     await userEvent.click(within(card).getByRole("button", { name: /^展开 / }));
     await userEvent.click(within(card).getByRole("button", { name: "下移 香港二号" }));
+    await openPanelMenu();
     await userEvent.click(screen.getByRole("button", { name: "锁定" }));
     expect((await screen.findAllByText("有未保存的修改")).length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole("button", { name: "取消" }));

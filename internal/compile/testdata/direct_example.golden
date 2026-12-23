@@ -1,14 +1,15 @@
 # apply-order: exit-a exit-b exit-c gw
 08e60928e73f1a2f85e4eca9c1ae2b804f515ba8d11fe9f98670c553beec9060 nodes/gw/etc/meridian/rules/order.conf
+0bfa784345fa8b38da9c4e6c5ef931bffc7d61b1ff18fbbea0f131198a779277 nodes/gw/etc/nftables.d/meridian.nft
 116feef6142e7228f30372613bf7c10b02024f823d3309613a88266646e3b017 nodes/exit-a/etc/systemd/system/meridian-smartdns.service
 116feef6142e7228f30372613bf7c10b02024f823d3309613a88266646e3b017 nodes/exit-b/etc/systemd/system/meridian-smartdns.service
 116feef6142e7228f30372613bf7c10b02024f823d3309613a88266646e3b017 nodes/exit-c/etc/systemd/system/meridian-smartdns.service
 14344e4e293996e0da853af18dd8e47eb77e85a6750b49df280d745768eb99d9 nodes/gw/usr/local/sbin/meridian-routes.sh
 1a027c422350d9363368dc312545289bd9ea46e0d5ef30770b95a6909f1a93a4 nodes/gw/etc/meridian/forwarding.conf
+1c7e57537fd274bf55a51b8f1d706970ede0ef82b29fbb2217af0db1bab6e9d7 nodes/exit-a/usr/local/sbin/meridian-up.sh
 1e4fa65d9aecf98f902b33eeb5945b116e731904b640f80fc3aa190a667ea73d nodes/exit-c/etc/wireguard/m02.conf
 232c3d298d13918c1cae932bfaff7b921fa7d1eec20e0206de40a359fed5c7c0 README.txt
-286d9af20aef923b49315e2a1ee35723000df481f615ecc58fcf43af94d1d7c8 nodes/gw/etc/nftables.d/meridian-guard.nft
-29c326de409a2e9c3fbfef80798fc0219d91b41a1ee4fe85bcdb983cfb4e1cf0 nodes/gw/etc/nftables.d/meridian.nft
+3389a4de26cd97e7263813dd0a1ca494f43b25d45183fee8475fd0001b41fa6a nodes/gw/etc/nftables.d/meridian-guard.nft
 375c16bc7000085bf526b4c3ccddf797fd0b086ef05231eb77e2c5a33f2bc037 nodes/exit-a/etc/wireguard/m00.conf
 3c4f8569f980717c7b10b80d906c37d9ac7d9e37e590ad79532cb45d66ae2bdb nodes/exit-a/etc/systemd/system/meridian-fwcompat.service
 3c4f8569f980717c7b10b80d906c37d9ac7d9e37e590ad79532cb45d66ae2bdb nodes/exit-b/etc/systemd/system/meridian-fwcompat.service
@@ -19,6 +20,7 @@
 48094d8ac9bccdc30067921d9103397ed9c737a0593c1694664fc803286ca1a3 nodes/exit-a/etc/systemd/system/meridian-node.service
 48094d8ac9bccdc30067921d9103397ed9c737a0593c1694664fc803286ca1a3 nodes/exit-b/etc/systemd/system/meridian-node.service
 48094d8ac9bccdc30067921d9103397ed9c737a0593c1694664fc803286ca1a3 nodes/exit-c/etc/systemd/system/meridian-node.service
+518baf9913052f9796e7494f7fae57d95f88e4ce8c28de8e1caa8cf7120ceed0 nodes/gw/usr/local/sbin/meridian-update-chnroute.sh
 5ff30927cea911df5c0e36733ba1473e43d192791962a68ea0c1f45079bde3e3 nodes/gw/etc/sysctl.d/99-meridian.conf
 61895480849512a1c8bb40e34aa30218bf6f1305165cf4d44f613b40bf74ca8e nodes/gw/etc/wireguard/m01.conf
 62b82f75519763b9e4a27b6dcbba435a4a89221aff2ad0dfd0f47d84d3d76a83 nodes/exit-c/usr/local/sbin/meridian-routes.sh
@@ -39,7 +41,6 @@ a3096e0ed5c73c87e7423f08ceca4dfef2af622d9e922a37251657fb8a826026 nodes/exit-c/et
 a7818814ff7587d6363b8597020ad593470601c1879c16af8e97984f79d82813 nodes/gw/etc/smartdns/smartdns.conf
 a7eb88c6a57b6806d1594e8c857768caf6981e4362dea0fbe7fb2a4660a07246 nodes/exit-b/etc/wireguard/m01.conf
 a89117bff68f2945b37c7552fd849ca420960fb2fda0ba2fa9a00a22fccc405f nodes/exit-c/usr/local/sbin/meridian-up.sh
-a9ff1dd2937d3e8aa19e1cd71a83d66926b3479b155e7bcacf500efbc4462e1b nodes/exit-a/usr/local/sbin/meridian-up.sh
 b0c8e0a65dcf9afe0f38ef7d2170dc8fde4d2e1b1a5ea2de7902912d40f24659 nodes/exit-a/etc/sysctl.d/99-meridian.conf
 b0c8e0a65dcf9afe0f38ef7d2170dc8fde4d2e1b1a5ea2de7902912d40f24659 nodes/exit-b/etc/sysctl.d/99-meridian.conf
 b0c8e0a65dcf9afe0f38ef7d2170dc8fde4d2e1b1a5ea2de7902912d40f24659 nodes/exit-c/etc/sysctl.d/99-meridian.conf
@@ -49,7 +50,6 @@ b1980ed2ab3ce20d2be835569522c967834ca52921002cb4cdad5e940a02ceae nodes/exit-c/et
 b1980ed2ab3ce20d2be835569522c967834ca52921002cb4cdad5e940a02ceae nodes/gw/etc/iproute2/rt_tables.d/meridian.conf
 b1a397882d860fa9cde693b8643aaccef3e802f293c10c8b77920ec861feb8b1 nodes/exit-a/usr/local/sbin/meridian-unlock-probe.sh
 b24b31dcc6c0311e7281f6bb4d2afac7c5b477c7230750fc6288a3194ccfa3ee nodes/gw/etc/wireguard/m00.conf
-b39434e7e2bb177840d7f9c8a7fda7bf6104b0f76acba4dce8e2a8e69a3806fc nodes/gw/usr/local/sbin/meridian-update-chnroute.sh
 b4352d262de7f9d96b65063fdc4c0aa83064e0212a164ff689836adcb8e997ca nodes/exit-c/etc/nftables.d/meridian.nft
 b601f19bee288e598bab5956988b024a799f50e74920894765678bcc5e5ce381 nodes/exit-b/etc/meridian/forwarding.conf
 b601f19bee288e598bab5956988b024a799f50e74920894765678bcc5e5ce381 nodes/exit-c/etc/meridian/forwarding.conf

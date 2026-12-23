@@ -177,6 +177,29 @@ func TestRegionGroupListAndViews(t *testing.T) {
 	}
 }
 
+func TestWebRTCGroupReference(t *testing.T) {
+	s := newTest(t)
+	topo, err := s.topology()
+	if err != nil {
+		t.Fatal(err)
+	}
+	topo.Groups = append(topo.Groups, model.RegionGroup{ID: "rtc", Mode: model.GroupAuto, Members: []string{"us"}})
+	topo.Settings.WebRTCGroup = "rtc"
+	body, err := json.Marshal(topo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rr := do(s, http.MethodPut, "/api/topology", body); rr.Code != http.StatusOK {
+		t.Fatal(rr.Body.String())
+	}
+	const path = "/api/region-groups/rtc"
+	expectErr(t, s, http.MethodPatch, path, `{"members":["us","sg"]}`, 422, "invalid_webrtc_group", "webrtc_group")
+	e := expectErr(t, s, http.MethodDelete, path, "", 409, "in_use", "")
+	if len(e.InUseBy) != 1 || e.InUseBy[0].Kind != "settings" || e.InUseBy[0].ID != "webrtc_group" {
+		t.Fatalf("wrong WebRTC reference: %+v", e.InUseBy)
+	}
+}
+
 func TestRegionGroupCreatePatchDelete(t *testing.T) {
 	s := newTest(t)
 	groupsOf(t, s)

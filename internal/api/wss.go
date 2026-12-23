@@ -40,41 +40,28 @@ func (s *Server) wssDeployed(nodeID string) bool {
 	return ok && o.Installed
 }
 
-// ensureWSS generates missing material for t's WSS links. On the first run
-// the listeners of the fixed-path versions become legacy migrations.
-func (s *Server) ensureWSS(cs *credentials.Store, t model.Topology) error {
-	ends := compile.WSSEnds(t)
-	var legacy map[string]credentials.WSSLegacy
-	if st := cs.WSSState(); !st.Migrated {
-		legacy = map[string]credentials.WSSLegacy{}
-		for _, e := range ends {
-			n, ok := t.NodeByID(e.ListenerID)
-			if !ok {
-				continue
-			}
-			p := n.WSSPathPrefix
-			if p == "" {
-				p = credentials.LegacyWSSDefaultPath
-			}
-			legacy[e.ListenerID] = credentials.WSSLegacy{Path: p}
-		}
-	}
-	_, err := cs.EnsureWSS(ends, legacy, s.wssDeployed)
-	return err
-}
-
 // migrateWSS generates the material (first run: legacy migration), then
 // clears the fixed-path fields (wss_path_prefix, tls_cert_path,
 // tls_key_path) from the stored topology. Idempotent.
 func (s *Server) migrateWSS(cs *credentials.Store) error {
-	t, ok, err := s.Store.Load()
-	if err != nil || !ok {
-		return err
-	}
-	if err := s.ensureWSS(cs, t); err != nil {
-		return err
-	}
-	_, err = s.Store.Update(func(t *model.Topology) (bool, error) {
+	return s.reconcileStoredWSS(cs, false)
+}
+
+func (s *Server) reconcileStoredWSS(cs *credentials.Store, onlyMissing bool) error {
+	// Topology saves and lazy credential-store initialization can overlap.
+	// Reconcile and clear legacy fields against the same stored topology.
+	_, err := s.Store.Update(func(t *model.Topology) (bool, error) {
+		ends, state := compile.WSSEnds(*t), cs.WSSState()
+		if onlyMissing && !missingWSSMaterial(ends, state) {
+			return false, nil
+		}
+		var legacy map[string]credentials.WSSLegacy
+		if !state.Migrated {
+			legacy = legacyWSSPaths(*t, ends)
+		}
+		if _, err := cs.EnsureWSS(ends, legacy, s.wssDeployed); err != nil {
+			return false, err
+		}
 		changed := false
 		for i := range t.Nodes {
 			n := &t.Nodes[i]
@@ -88,20 +75,61 @@ func (s *Server) migrateWSS(cs *credentials.Store) error {
 	return err
 }
 
+func legacyWSSPaths(t model.Topology, ends []model.WSSEnd) map[string]credentials.WSSLegacy {
+	legacy := map[string]credentials.WSSLegacy{}
+	for _, e := range ends {
+		n, ok := t.NodeByID(e.ListenerID)
+		if !ok {
+			continue
+		}
+		p := n.WSSPathPrefix
+		if p == "" {
+			p = credentials.LegacyWSSDefaultPath
+		}
+		legacy[e.ListenerID] = credentials.WSSLegacy{Path: p}
+	}
+	return legacy
+}
+
 // resolveWSS resolves b's WSS tokens. Without a credential store, or when
 // generation fails, the tokens stay (and are listed in b.WSS.Missing): the
 // install paths refuse such a bundle.
 func (s *Server) resolveWSS(t model.Topology, b *compile.Bundle) *compile.Bundle {
+	state, ends := s.compileWSSState(t)
+	rb, _ := compile.ResolveWSSForEnds(b, state, ends)
+	return rb
+}
+
+// A compile input may be an unsaved preview or a snapshot taken before a
+// concurrent save. It can signal missing material, but only the topology
+// read under Store.Update can authorize changes. Preview-only links keep
+// their unresolved tokens until saved.
+func (s *Server) compileWSSState(t model.Topology) (model.WSSState, []model.WSSEnd) {
 	cs, err := s.credStore()
 	if err != nil {
-		rb, _ := compile.ResolveWSS(b, model.WSSState{})
-		return rb
+		return model.WSSState{}, nil
 	}
-	if err := s.ensureWSS(cs, t); err != nil {
+	ends, state := compile.WSSEnds(t), cs.WSSState()
+	if !missingWSSMaterial(ends, state) {
+		return state, ends
+	}
+	if err := s.reconcileStoredWSS(cs, true); err != nil {
 		log.Printf("wss: material generation failed: %v", err)
 	}
-	rb, _ := compile.ResolveWSS(b, cs.WSSState())
-	return rb
+	return cs.WSSState(), ends
+}
+
+func missingWSSMaterial(ends []model.WSSEnd, state model.WSSState) bool {
+	for _, end := range ends {
+		listener := state.Listener(end.ListenerID)
+		if listener == nil {
+			return true
+		}
+		if link := listener.Link(end.LinkID); link == nil || link.DialerID != end.DialerID {
+			return true
+		}
+	}
+	return false
 }
 
 // wssPartiesOf converts a bundle's plan for the store.
@@ -337,16 +365,24 @@ func wssWarnings(l *model.WSSListener, now time.Time) []wssWarning {
 	return w
 }
 
+// A WSS endpoint can be the first topology request in the demo.
+func (s *Server) refreshWSS(cs *credentials.Store) error {
+	if s.SeedExample {
+		if _, err := s.topology(); err != nil {
+			return err
+		}
+	}
+	return s.reconcileStoredWSS(cs, false)
+}
+
 func (s *Server) getWSS(w http.ResponseWriter, r *http.Request) {
 	cs, err := s.credStore()
 	if err != nil {
 		writeResErr(w, err)
 		return
 	}
-	if t, err := s.topology(); err == nil {
-		if err := s.ensureWSS(cs, t); err != nil {
-			log.Printf("wss: material generation failed: %v", err)
-		}
+	if err := s.refreshWSS(cs); err != nil {
+		log.Printf("wss: material generation failed: %v", err)
 	}
 	now := time.Now().UTC()
 	if cs.Now != nil {
@@ -369,11 +405,9 @@ func (s *Server) wssAction(w http.ResponseWriter, f func(cs *credentials.Store) 
 		writeResErr(w, err)
 		return
 	}
-	if t, err := s.topology(); err == nil {
-		if err := s.ensureWSS(cs, t); err != nil {
-			writeResErr(w, err)
-			return
-		}
+	if err := s.refreshWSS(cs); err != nil {
+		writeResErr(w, err)
+		return
 	}
 	l, err := f(cs)
 	if err != nil {

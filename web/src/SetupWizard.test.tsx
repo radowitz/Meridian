@@ -5,7 +5,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WizardState } from "./api";
 import { CLEAN } from "./pages_fixtures";
-import { fakeApi, renderAt } from "./testing";
+import { openPanelMenu, fakeApi, renderAt } from "./testing";
 
 afterEach(() => {
   cleanup();
@@ -315,6 +315,7 @@ describe("setup wizard", () => {
     const { api } = wizardServer({}, { active: false });
     api.on("PUT /api/auth/admin", () => ({ state: "ready", admin: true, token_login: true }));
     renderAt("#/");
+    await openPanelMenu();
     fireEvent.click(await screen.findByRole("button", { name: "管理员账户" }, { timeout: 4000 }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("当前密码"), { target: { value: "old synthetic pass" } });

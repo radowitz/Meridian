@@ -4,6 +4,25 @@ Each release has a `## vX.Y.Z` section; the release workflow
 (`.github/workflows/release-images.yml`) uses that section as the release
 notes and refuses a version without one.
 
+## Unreleased
+
+### 网关与分流
+
+- 新增动态 LAN IPv6 前缀支持、RouterOS 双栈切换说明和用户态 RA 预检。可将识别到的境外 UDP STUN/TURN 连接指定到双栈地区组。
+- 多中继控制器常驻运行，稳定时定期核对路由和 nftables。TCP 长期无回包会触发故障处理，恢复后先试流。业务下载持续达标时可暂缓主动测速。
+- IPv4、IPv6 地址库分别从 misakaio/chnroutes2 和 mayaxcn/china-ip-list 更新。名单骤减时支持针对单一来源确认覆盖。
+
+### 面板与日志
+
+- 首页增加 IPv4、IPv6 字节占比，默认显示最近 24 小时用量，也能查看最近 60 秒和 7 天。统计未满窗口时显示实际覆盖时长。
+- 拆分首屏资源并预压缩静态文件，精简概览数据，复用编译和防泄露检查结果。同一登录会话可在支持 SharedWorker 的浏览器中共用流量请求。
+- 优化 TCP 转发计时、日志分页、设备汇总和落盘。修复连接日志清空后旧记录重新出现，以及关闭域名记录后删除失败的分段仍可能保留名字的问题。
+
+### 运维与兼容
+
+- 修复 WSS 预览和并发读取可能改写已保存凭据的问题。链路、监听端、拨号端必须匹配，材料不全时拒绝安装。
+- 增加离线镜像构建与无引用镜像检查工具。升级后按[升级与回滚指南](docs/user/upgrade-rollback.md)核对待部署差异和运行进程，旧版计数器无法补出历史协议占比。
+
 ## v1.0.12
 
 面板整体换了新外观，日常操作也顺手了很多，电脑和手机都适用。

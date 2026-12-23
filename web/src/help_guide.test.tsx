@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NAV } from "./App";
 import { GUIDE_TEXT } from "./HelpGuide";
-import { fakeApi, renderAt } from "./testing";
+import { openPanelMenu, fakeApi, renderAt } from "./testing";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -16,19 +16,20 @@ const ROUTES = NAV.flatMap((g) => g.routes);
 describe("usage guide", () => {
   for (const r of ROUTES) {
     const id = r.key || "overview";
-    it(`#/${r.key}: the header has the guide button; it opens the 「${r.label}」 section; the page shows no description`, async () => {
+    it(`#/${r.key}: the menu has the guide button; it opens the 「${r.label}」 section; the page shows no description`, async () => {
       fakeApi();
       renderAt(`#/${r.key}`);
       await screen.findByRole("heading", { level: 1, name: r.label }, { timeout: 4000 });
       const page = screen.getByTestId("page");
       // No description, no 「说明」 toggle in the page header, no visible moved explanation.
       expect(page.querySelector(".page-header-desc, [data-testid='page-help'] button")).toBeNull();
-      // (The shell's 使用说明 button sits in the title row's tools, outside the page's own actions.)
+      // (The shell's 使用说明 button sits in the navigation sheet, outside the page's own actions.)
       const own = page.querySelector<HTMLElement>(".page-header-text");
       expect(within(own!).queryByRole("button", { name: /说明/ })).toBeNull();
       const actions = page.querySelector<HTMLElement>(".page-header-extra");
       if (actions) expect(within(actions).queryByRole("button", { name: /说明/ })).toBeNull();
       expect(screen.getByTestId("page-help")).not.toBeVisible();
+      await openPanelMenu();
       const btn = screen.getByRole("button", { name: "使用说明" });
       expect(btn.querySelector("svg")).not.toBeNull();
       await userEvent.click(btn);
@@ -71,6 +72,7 @@ describe("usage guide", () => {
     await screen.findByRole("heading", { level: 1, name: "解析日志" }, { timeout: 4000 });
     await waitFor(() => expect(screen.getByTestId("page-help").textContent).not.toBe(""));
     expect(screen.getByTestId("page-help")).not.toBeVisible();
+    await openPanelMenu();
     await userEvent.click(screen.getByRole("button", { name: "使用说明" }));
     const sec = within(await screen.findByRole("dialog", { name: "使用说明" })).getByTestId("help-section-dns-log");
     expect(within(sec).getByTestId("page-help")).toBeVisible();

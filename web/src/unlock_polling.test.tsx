@@ -4,7 +4,7 @@
 // timers, synthetic data only.
 
 import { act, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeApi, panelStatus, renderAt, reply } from "./testing";
 import type { UnlockMatrixView } from "./types";
 import { OK_AGENT, topology } from "./pages_fixtures";
@@ -59,6 +59,10 @@ function rig(first: UnlockMatrixView) {
   const reads = () => api.calls.filter((c) => c.path === "/api/unlock/matrix").length;
   return { api, queue, reads };
 }
+
+// Module loading uses the real event loop. Resolve the lazy shell and
+// route before starting the fake polling clock, even on a cold test run.
+beforeAll(async () => { await Promise.all([import("./PanelShell"), import("./UnlockPage")]); });
 
 afterEach(() => {
   vi.useRealTimers();

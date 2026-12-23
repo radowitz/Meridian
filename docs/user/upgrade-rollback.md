@@ -2,11 +2,38 @@
 
 首次安装见 [quickstart.md](quickstart.md) 和 [install.md](install.md)。升级和回滚只换面板镜像、宿主 `meridian` 二进制和数据卷，不动正在运行的数据面。
 
-## 升级
+## 升级当前源码
+
+在已更新的源码根目录执行。使用独立镜像名，避免覆盖正在运行的镜像标签。网关与构建机架构不同时，在构建命令中指定网关平台，例如 `--platform linux/arm64`。
 
 ```sh
-sudo bash deploy/debian/upgrade.sh v1.5.0              # 拉取 ghcr.io/<owner>/meridian:v1.5.0
-sudo bash deploy/debian/upgrade.sh --image <镜像名>
+image="meridian:local-$(git rev-parse --short HEAD)"
+sudo docker build -f deploy/Dockerfile -t "$image" .
+archive=$(mktemp)
+sudo docker save -o "$archive" "$image"
+sudo bash deploy/debian/upgrade.sh --image-tar "$archive"
+```
+
+网关离线时可在另一台机器构建并转移镜像包。运行依赖与离线组件版本均未变化时，也可参考[离线构建和镜像清理](../install-debian13.md#离线更新与镜像占用)。
+
+## 核对数据面
+
+1. 在「部署」查看网关差异并预检。核对管理通道、规则和隧道，处理阻断项后按面板顺序安装。新版协议计数器和多中继控制器需要相应的网关规则与脚本。
+2. 核对 `meridian-host`、`meridian-failover` 和已启用的嗅探、日志服务。若只重载了配置，旧进程可能仍在运行。下面的检查显示当前进程使用的程序文件。若显示 `(deleted)`，应在维护窗口重启相应服务，嗅探重启会断开在途连接。
+3. 核对待部署数量、WSS 监听器指纹、国内外出口、流量窗口和日志新增记录。升级前没有采集的 IPv4、IPv6 占比不能补算。详见[验收清单](../verification.md)。
+
+```sh
+pid=$(systemctl show -p MainPID --value meridian-sniff.service)
+if [ "$pid" -gt 0 ]; then sudo readlink "/proc/$pid/exe"; fi
+```
+
+## 使用已发布的镜像或镜像包
+
+按需要选择下面一种方式。使用环境变量时先设置实际版本号或镜像名。
+
+```sh
+sudo bash deploy/debian/upgrade.sh "$VERSION"           # 已发布的版本号
+sudo bash deploy/debian/upgrade.sh --image "$IMAGE"
 sudo bash deploy/debian/upgrade.sh --image-tar meridian.tar.gz
 #   --keep N              保留最近 N 份备份（默认 5）
 #   --health-timeout S    健康检查等待秒数（默认 90）
@@ -23,7 +50,7 @@ sudo bash deploy/debian/upgrade.sh --image-tar meridian.tar.gz
 
 数据面（`meridian.service`）在整个过程中不停。unit 文件、sysctl 和管理防火墙归 `install.sh` 管，`upgrade.sh` 不安装也不改它们。
 
-**本版需要重跑一次 `install.sh`。** 管理防火墙（`inet meridian_mgmt`，局域网网卡和来源网段同时匹配，见 [install.md](install.md#管理防火墙)）只由 `install.sh` 安装。已有部署只跑 `upgrade.sh` 得不到它。升级到本版后在网关上执行一次：
+**旧安装如果缺少管理防火墙，需要重跑一次 `install.sh`。** 管理防火墙（`inet meridian_mgmt`，局域网网卡和来源网段同时匹配，见 [install.md](install.md#管理防火墙)）只由 `install.sh` 安装。已有部署只跑 `upgrade.sh` 得不到它。确认缺少该表后在网关上执行一次：
 
 ```sh
 sudo bash deploy/debian/install.sh        # 沿用 deploy/.env 里的镜像和地址；不重新生成任何凭据
@@ -37,6 +64,8 @@ sudo nft list table inet meridian_mgmt    # 确认已加载
 备份里有全部服务器的 SSH 凭据和私钥，按私钥对待。
 
 ## 回滚
+
+如果这次也通过面板安装了数据面，先核对面板的上一份网关快照，在面板执行运行时回滚并验证路由和解析。再按需使用下面的脚本恢复配套面板和宿主程序。脚本不会替你撤回已下发到远端的配置。
 
 ```sh
 sudo bash deploy/debian/rollback.sh --list             # 列出备份

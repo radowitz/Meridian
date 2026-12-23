@@ -182,9 +182,13 @@ type PathSample struct {
 	// TCPOut/TCPIn: cumulative TCP packets of this relay's connections,
 	// original direction (from the LAN) and reply direction; New: new
 	// connections assigned (nft counters share_r<i>_*).
-	TCPOut uint64 `json:"tcp_out"`
-	TCPIn  uint64 `json:"tcp_in"`
-	New    uint64 `json:"new"`
+	TCPOut              uint64 `json:"tcp_out"`
+	DeliveryUnavailable bool   `json:"delivery_unavailable,omitempty"`
+	TCPIn               uint64 `json:"tcp_in"`
+	// Bytes of marked TCP replies only. Missing is distinct from zero.
+	TCPInBytes   uint64 `json:"tcp_in_bytes,omitempty"`
+	TCPInBytesOK bool   `json:"tcp_in_bytes_ok,omitempty"`
+	New          uint64 `json:"new"`
 	// Probe is set when a throughput probe ran on this pass.
 	Probe *ProbeResult `json:"probe,omitempty"`
 	// Outer is the address family the dual leg's peer endpoint has in the
@@ -245,6 +249,8 @@ type PathState struct {
 	NewConns   uint64 `json:"new_conns"`
 	Loaded     bool   `json:"loaded"`
 
+	DeliveryTrial    bool   `json:"delivery_trial,omitempty"`
+	DeliveryBaseline bool   `json:"delivery_baseline,omitempty"`
 	NoDeliveryStreak int    `json:"no_delivery_streak"`
 	NoDeliveryAt     int64  `json:"no_delivery_at"`
 	Suspicious       string `json:"suspicious"`
@@ -274,12 +280,16 @@ type RelayState struct {
 	Drain       bool   `json:"drain"`
 	// QoS verdict as read from the speed tests (QoS* values) and the last
 	// valid test: speed (kbit/s, 0 none), time, baseline and its source.
-	QoS          string `json:"qos"`
-	Throttled    bool   `json:"throttled"`
-	SpeedKbps    int    `json:"speed_kbps"`
-	SpeedAt      int64  `json:"speed_at"`
-	BaselineKbps int    `json:"baseline_kbps"`
-	BaselineSrc  string `json:"baseline_src"`
+	QoS       string `json:"qos"`
+	Throttled bool   `json:"throttled"`
+	// Retention replaces the status/reason, but must not erase a TCP
+	// fault or its recovery wait when another carrier becomes available.
+	DeliveryFault bool              `json:"delivery_fault,omitempty"`
+	SpeedKbps     int               `json:"speed_kbps"`
+	SpeedAt       int64             `json:"speed_at"`
+	BaselineKbps  int               `json:"baseline_kbps"`
+	BaselineSrc   string            `json:"baseline_src"`
+	Download      *downloadEvidence `json:"download,omitempty"`
 	// The dual leg's outer address family (RelayConfig.Dual; empty
 	// otherwise): see outerStep.
 	Outer        string `json:"outer,omitempty"`
@@ -432,7 +442,15 @@ func Step(c Config, st *State, m Measurement) (*State, Decision) {
 		sample, ok := m.Relays[r.ID]
 		// A pass that verified a try of IPv4 (switched back at once) leaves
 		// the relay's reachability as it was.
-		if !outerStep(r, rs, sample, ok, now) {
+		if outerStep(r, rs, sample, ok, now) {
+			// A skipped family trial cannot extend an old delivery fault.
+			rs.DeliveryBaseline = false
+			rs.NoDeliveryAt, rs.NoDeliveryStreak = 0, 0
+			if rs.Why == ReasonNoDelivery {
+				rs.PoorSince, rs.MildSince = 0, 0
+				rs.Grade, rs.Why = GradeGood, ""
+			}
+		} else {
 			observe(&rs.PathState, r.Legs, sample, ok, now, s, true)
 		}
 		readQoS(c, rs, r.ID, m.QoS, now)
@@ -453,6 +471,10 @@ func Step(c Config, st *State, m Measurement) (*State, Decision) {
 	// 3. Weights and the carrying path.
 	weigh(c, st, now)
 	carry(c, st, now)
+	// Only the speed-test scheduler consumes these observations.
+	for _, r := range c.Relays {
+		recordDownload(c, r, st, m)
+	}
 	// The old ICMP throughput probes are gone: the speed tests replace them.
 	return st, decisionOf(c, st)
 }
@@ -472,9 +494,8 @@ func decisionOf(c Config, st *State) Decision {
 
 // observe folds one pass into a path's state and grades it.
 //
-// relay: a sharing relay. Its grade is only good or down (reachability on
-// the selected leg); RTT, loss and the passive delivery signal stay as
-// telemetry and never degrade it (the speed tests' QoS verdict does).
+// For sharing relays RTT and ping loss are telemetry. Sustained failure
+// to return TCP traffic is a delivery fault even when ICMP works.
 func observe(ps *PathState, legs []Leg, sample PathSample, ok bool, now int64, s model.PathQuality, relay bool) {
 	// Leg choice with hysteresis: the preferred (first) leg unless it has
 	// failed legFailsNeed passes; back to it after legRecoversNeed answers.
@@ -510,6 +531,7 @@ func observe(ps *PathState, legs []Leg, sample PathSample, ok bool, now int64, s
 			}
 		}
 	}
+	prevLeg := ps.Leg
 	ps.Leg = legs[cur].Iface
 
 	// Counters over all legs (traffic of the path).
@@ -524,6 +546,13 @@ func observe(ps *PathState, legs []Leg, sample PathSample, ok bool, now int64, s
 	if ps.MeasuredAt > 0 && now > ps.MeasuredAt {
 		interval = now - ps.MeasuredAt
 	}
+	// Only adjacent observations on the same leg with both counters
+	// present can prove failure. An old state starts with a fresh baseline.
+	validTCP := ok && !sample.DeliveryUnavailable
+	continuous := ps.DeliveryBaseline && validTCP && prevLeg == ps.Leg &&
+		now > ps.MeasuredAt && interval <= 2*PassInterval &&
+		sample.TCPOut >= ps.PrevTCPOut && sample.TCPIn >= ps.PrevTCPIn
+	ps.DeliveryBaseline = validTCP
 	dOut, dIn := uint64(0), uint64(0)
 	if ok {
 		if ps.PrevSet {
@@ -538,13 +567,16 @@ func observe(ps *PathState, legs []Leg, sample PathSample, ok bool, now int64, s
 	}
 	ps.Loaded = ps.RxBps+ps.TxBps >= loadedBps
 	// Passive delivery: TCP sent into the relay with (almost) nothing back.
-	if dOut >= minTCPPackets {
-		if dIn*20 < dOut {
-			ps.NoDeliveryStreak++
-			ps.NoDeliveryAt = now
-		} else {
-			ps.NoDeliveryStreak = 0
-		}
+	// Use division to avoid overflow. Exactly 5% is not a fault.
+	enoughTCP := continuous && dOut >= minTCPPackets && answered(cur)
+	if enoughTCP && dIn > (dOut-1)/20 {
+		ps.DeliveryTrial = false
+	}
+	if enoughTCP && dIn <= (dOut-1)/20 {
+		ps.NoDeliveryStreak++
+		ps.NoDeliveryAt = now
+	} else {
+		ps.NoDeliveryStreak, ps.NoDeliveryAt = 0, 0
 	}
 
 	// Ping burst on the leg in use.
@@ -611,7 +643,7 @@ func observe(ps *PathState, legs []Leg, sample PathSample, ok bool, now int64, s
 	grade, why := GradeGood, ""
 	inflated := ps.Loaded && ps.BaseRTT > 0 && ps.LastRTT >= rttInflation*ps.BaseRTT && ps.LastRTT-ps.BaseRTT >= inflationMinMS
 	probeFailed := ps.ProbeFailedAt > 0 && ps.ProbeFailedAt == ps.ProbeAt && now-ps.ProbeFailedAt < int64(s.ProbeMinIntervalSec)
-	noDelivery := ps.NoDeliveryStreak >= noDeliveryPasses && now-ps.NoDeliveryAt < int64(s.RecoverAfterSec)
+	noDelivery := ps.NoDeliveryStreak >= noDeliveryPasses
 	// Leaving a grade needs the value clearly below its threshold
 	// (gradeHysteresis), so a path hovering at a threshold does not flip
 	// grade, and with it its timers, on every pass.
@@ -625,8 +657,10 @@ func observe(ps *PathState, legs []Leg, sample PathSample, ok bool, now int64, s
 	switch {
 	case down:
 		grade, why = GradeDown, ReasonDown
+	case relay && noDelivery:
+		grade, why = GradePoor, ReasonNoDelivery
 	case relay:
-		// Reachable: good. Quality is the speed tests' business.
+	// Remaining relay quality decisions belong to the speed tests.
 	case probeFailed:
 		grade, why = GradePoor, ReasonNoThroughput
 	case noDelivery:
@@ -801,6 +835,11 @@ func transition(rs *RelayState, id string, now int64, s model.PathQuality) {
 		set(StatusRecovering, ReasonRecovered)
 		rs.RampLevel, rs.RampSince = 1, now
 	}
+	if rs.Why == ReasonNoDelivery && elapsed(rs.PoorSince, s.EvictAfterSec) {
+		rs.DeliveryFault, rs.DeliveryTrial = true, true
+	} else if elapsed(rs.GoodSince, s.RecoverAfterSec) && rs.NoDeliveryStreak == 0 {
+		rs.DeliveryFault = false
+	}
 	if retained(rs) {
 		// Retained: only being completely unreachable (no leg answers)
 		// evicts it; weigh()/retain() release it once another relay carries.
@@ -813,6 +852,10 @@ func transition(rs *RelayState, id string, now int64, s model.PathQuality) {
 	case StatusActive, StatusReduced, StatusRecovering, StatusStandby:
 		if elapsed(rs.DownSince, s.DownAfterSec) {
 			set(StatusEvicted, ReasonDown)
+			return
+		}
+		if rs.DeliveryFault {
+			set(StatusEvicted, ReasonNoDelivery)
 			return
 		}
 		if rs.Status == StatusStandby {
@@ -828,6 +871,9 @@ func transition(rs *RelayState, id string, now int64, s model.PathQuality) {
 			rs.RampLevel, rs.RampSince = 1, now
 		case rs.Status == StatusRecovering && rs.Grade == GradeDown:
 			set(StatusEvicted, ReasonRelapse)
+		case rs.Status == StatusRecovering && rs.DeliveryTrial:
+			// Passing ICMP alone does not prove a TCP blackhole is gone.
+			rs.RampLevel, rs.RampSince = 1, now
 		case rs.Status == StatusRecovering && now-rs.RampSince >= int64(s.RampStepSec):
 			rs.RampLevel++
 			rs.RampSince = now
@@ -836,7 +882,7 @@ func transition(rs *RelayState, id string, now int64, s model.PathQuality) {
 			}
 		}
 	case StatusEvicted:
-		if elapsed(rs.GoodSince, s.RecoverAfterSec) {
+		if !rs.DeliveryFault && elapsed(rs.GoodSince, s.RecoverAfterSec) {
 			readmit()
 		}
 	default:
@@ -849,7 +895,7 @@ func transition(rs *RelayState, id string, now int64, s model.PathQuality) {
 // it has none), while answering well and not throttled. Nothing about it is
 // poor: no alert. Its status and the failover around it are unchanged.
 func soleHealthy(c Config, r RelayConfig, rs *RelayState) bool {
-	if rs.Grade != GradeGood || rs.Throttled || rs.QoS == QoSThrottled {
+	if rs.DeliveryFault || rs.Grade != GradeGood || rs.Throttled || rs.QoS == QoSThrottled {
 		return false
 	}
 	for _, o := range c.Relays {
@@ -1019,9 +1065,15 @@ func retained(rs *RelayState) bool {
 	return rs.Status == StatusReduced && rs.Reason == ReasonRetained
 }
 
-// better: a is a better relay to retain than b: not throttled first, then
-// the faster last speed test.
+// A working but throttled carrier beats one with a delivery fault.
+// Within the same delivery class prefer unthrottled, then faster.
 func better(a, b *RelayState) bool {
+	if a.DeliveryFault != b.DeliveryFault {
+		return !a.DeliveryFault
+	}
+	if a.DeliveryTrial != b.DeliveryTrial {
+		return !a.DeliveryTrial
+	}
 	if a.Throttled != b.Throttled {
 		return !a.Throttled
 	}
@@ -1032,7 +1084,7 @@ func better(a, b *RelayState) bool {
 // carries (in the set, answering, not throttled), a retained relay is
 // released: reduced when it is throttled, else back in at its ramp. When
 // none carries, the best relay that still answers and is not disabled —
-// not throttled first, then the best last speed test — is retained
+// delivery first, then QoS and last speed test — is retained
 // (status reduced, reason retained_best) and carries the whole share; a
 // relay already retained stays unless another is not throttled while it
 // is, or tested faster by the switching advantage. A completely
@@ -1046,20 +1098,31 @@ func retain(c Config, st *State, now int64) {
 		}
 		rs.Reason = reason
 	}
-	others := false
+	// During a TCP trial keep a usable throttled peer carrying too.
+	// Otherwise normalization would give an unverified relay all buckets.
+	normal, trial, fallback := false, false, false
 	for _, r := range c.Relays {
 		rs := st.Relays[r.ID]
 		if !retained(rs) && carrier(rs) {
-			others = true
+			if rs.DeliveryTrial {
+				trial = true
+			} else {
+				normal = true
+			}
+		}
+		if rs.Status != StatusDisabled && !fullyDown(rs) && !rs.DeliveryFault && !rs.DeliveryTrial && (rs.Throttled || retained(rs)) {
+			fallback = true
 		}
 	}
-	if others {
+	if normal || (trial && !fallback) {
 		for _, r := range c.Relays {
 			rs := st.Relays[r.ID]
 			if !retained(rs) {
 				continue
 			}
-			if rs.Throttled {
+			if rs.DeliveryFault {
+				set(rs, StatusEvicted, ReasonNoDelivery)
+			} else if rs.Throttled {
 				set(rs, StatusReduced, ReasonQoSThrottled)
 			} else {
 				set(rs, StatusRecovering, ReasonRecovered)
@@ -1083,7 +1146,7 @@ func retain(c Config, st *State, now int64) {
 	}
 	if cur >= 0 && bi >= 0 && cur != bi {
 		cs, bs := st.Relays[c.Relays[cur].ID], st.Relays[c.Relays[bi].ID]
-		if !fullyDown(cs) && cs.Status != StatusDisabled && cs.Throttled == bs.Throttled &&
+		if !fullyDown(cs) && cs.Status != StatusDisabled && cs.DeliveryFault == bs.DeliveryFault && cs.DeliveryTrial == bs.DeliveryTrial && cs.Throttled == bs.Throttled &&
 			int64(bs.SpeedKbps)*100 <= int64(cs.SpeedKbps)*int64(100+s.SwitchAdvantagePct) {
 			bi = cur
 		}
@@ -1093,6 +1156,8 @@ func retain(c Config, st *State, now int64) {
 		switch {
 		case i == bi:
 			set(rs, StatusReduced, ReasonRetained)
+		case retained(rs) && rs.DeliveryFault:
+			set(rs, StatusEvicted, ReasonNoDelivery)
 		case retained(rs):
 			set(rs, StatusEvicted, ReasonDown)
 		}

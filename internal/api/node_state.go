@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -254,6 +255,38 @@ type nodeInstallState struct {
 // nodeStates computes every managed node's state against b (nil when the
 // topology does not compile: every remote node is then "unknown").
 func (s *Server) nodeStates(t model.Topology, b *compile.Bundle, gw statusInstall) []nodeInstallState {
+	return s.nodeStatesFor(t, plannedNodes(t, b), gw)
+}
+
+// Only the expected file digests and public credential versions are stable.
+// Installed outcomes, verification and current identities are read per request.
+type plannedNode struct {
+	digest     string
+	dns, socks map[string]int
+	socksIDs   []string
+}
+
+func plannedNodes(t model.Topology, b *compile.Bundle) map[string]plannedNode {
+	if b == nil {
+		return nil
+	}
+	nodes := make(map[string]plannedNode)
+	for _, n := range t.Nodes {
+		if !n.Managed || n.Role == model.RoleGateway {
+			continue
+		}
+		files := provision.FilesFor(b.Files, n.ID)
+		nodes[n.ID] = plannedNode{
+			digest:   preflight.BundleDigest(files),
+			dns:      dnsAccountVersionsOf(files),
+			socks:    socksVersionsOf(files),
+			socksIDs: socksCredsOf(files),
+		}
+	}
+	return nodes
+}
+
+func (s *Server) nodeStatesFor(t model.Topology, nodes map[string]plannedNode, gw statusInstall) []nodeInstallState {
 	outs := s.loadOutcomes()
 	var idents map[string]targetIdentity
 	cs, err := s.credStore()
@@ -284,13 +317,10 @@ func (s *Server) nodeStates(t model.Topology, b *compile.Bundle, gw statusInstal
 			out = append(out, row)
 			continue
 		}
-		var files map[string]string
-		if b != nil {
-			files = provision.FilesFor(b.Files, n.ID)
-			row.CurrentBundle = preflight.BundleDigest(files)
-			row.DNSAccountVersions = dnsAccountVersionsOf(files)
-			row.SOCKSVersions = socksVersionsOf(files)
-		}
+		plan, compiled := nodes[n.ID]
+		row.CurrentBundle = plan.digest
+		row.DNSAccountVersions = maps.Clone(plan.dns)
+		row.SOCKSVersions = maps.Clone(plan.socks)
 		o, ok := outs[n.ID]
 		if ok {
 			row.LastOutcome, row.Evidence, row.Verify = o.Outcome, o.Evidence, o.Verify
@@ -312,7 +342,7 @@ func (s *Server) nodeStates(t model.Topology, b *compile.Bundle, gw statusInstal
 				row.State, row.Reason = nodeTargetChanged, "节点现在没有可用的服务器"
 			case it != nil && (it.ServerID != cur.ServerID || it.Address != cur.Address || it.Port != cur.Port || it.Fingerprint != cur.Fingerprint):
 				row.State, row.Reason = nodeTargetChanged, "节点装在之前的服务器或身份上，现在指向另一台：先撤回旧的安装，再在新服务器上安装"
-			case b == nil:
+			case !compiled:
 				row.State, row.Reason = nodeUnknown, "拓扑现在不能编译，无法比较"
 			case row.CurrentBundle == o.InstalledBundle:
 				row.State = nodeInSync
@@ -322,7 +352,7 @@ func (s *Server) nodeStates(t model.Topology, b *compile.Bundle, gw statusInstal
 				// found and nobody rotated since has no line, and only
 				// an install that recorded it says which version is
 				// there (socks_version.go).
-				ss := socksStateOf(files, o.InstalledSOCKSVersions, true)
+				ss := socksStateFor(plan.socksIDs, row.SOCKSVersions, o.InstalledSOCKSVersions, true)
 				row.InstalledSOCKSVersions, row.SOCKSUnrecorded = ss.Installed, ss.Unrecorded
 				row.Note = socksUnrecordedNote(ss.Unrecorded)
 			default:
@@ -330,7 +360,7 @@ func (s *Server) nodeStates(t model.Topology, b *compile.Bundle, gw statusInstal
 				if why := dnsAccountChangeReason(row.DNSAccountVersions, o.InstalledDNSAccounts); why != "" {
 					row.Reason = why
 				}
-				ss := socksStateOf(files, o.InstalledSOCKSVersions, false)
+				ss := socksStateFor(plan.socksIDs, row.SOCKSVersions, o.InstalledSOCKSVersions, false)
 				row.InstalledSOCKSVersions, row.SOCKSUnrecorded = ss.Installed, ss.Unrecorded
 				if len(ss.Planned) > 0 && cs != nil {
 					ids := make([]string, 0, len(ss.Planned))

@@ -1,16 +1,20 @@
 package hostexec
 
 import (
+	"bufio"
 	"context"
+	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 )
 
 // Active connections of LAN and remote-access devices through the gateway,
-// read by the same fixed, parameterless /v1/traffic action. Read-only: the
+// read by the fixed /v1/traffic action. Read-only: the
 // ruleset is not changed (no ct mark bits are added, so relay sharing's ct
 // mark usage and classification stay exactly as compiled).
 //
@@ -136,25 +140,61 @@ func parseConntrackLine(line string) (proto, state string, orig, reply ctTuple, 
 // CountConntrack classifies conntrack text (proc or `conntrack -L -o
 // extended`) against the gateway's local addresses.
 func CountConntrack(text string, local map[netip.Addr]bool) (domestic, foreign, redirected int) {
-	for _, line := range strings.Split(text, "\n") {
-		proto, state, o, r, ok := parseConntrackLine(line)
-		if !ok || (proto == "tcp" && (state == "TIME_WAIT" || state == "CLOSE")) {
-			continue
+	var counts conntrackCounts
+	for text != "" {
+		var line string
+		line, text, _ = strings.Cut(text, "\n")
+		counts.addLine(line, local)
+	}
+	return counts.domestic, counts.foreign, counts.redirected
+}
+
+type conntrackCounts struct {
+	domestic, foreign, redirected int
+}
+
+func (counts *conntrackCounts) addLine(line string, local map[netip.Addr]bool) {
+	proto, state, o, r, ok := parseConntrackLine(line)
+	if !ok || (proto == "tcp" && (state == "TIME_WAIT" || state == "CLOSE")) {
+		return
+	}
+	switch {
+	case local[o.src]:
+	case local[r.src]:
+		if proto == "tcp" && !local[o.dst] && o.dport != "53" && o.dport != "853" {
+			counts.redirected++
 		}
-		switch {
-		case local[o.src]:
-		case local[r.src]:
-			if proto == "tcp" && !local[o.dst] && o.dport != "53" && o.dport != "853" {
-				redirected++
-			}
-		case local[o.dst]:
-		case inTransit(r.dst):
-			foreign++
-		default:
-			domestic++
+	case local[o.dst]:
+	case inTransit(r.dst):
+		counts.foreign++
+	default:
+		counts.domestic++
+	}
+}
+
+func countConntrackStream(ctx context.Context, source io.Reader, local map[netip.Addr]bool) (conntrackCounts, error) {
+	reader := bufio.NewReader(source)
+	var counts conntrackCounts
+	for ctx.Err() == nil {
+		line, err := reader.ReadString('\n')
+		if err != nil && err != io.EOF {
+			return conntrackCounts{}, err
+		}
+		counts.addLine(line, local)
+		if err == io.EOF {
+			return counts, nil
 		}
 	}
-	return
+	return conntrackCounts{}, ctx.Err()
+}
+
+func readConntrackProc(ctx context.Context, local map[netip.Addr]bool) (conntrackCounts, error) {
+	f, err := os.Open(conntrackPath)
+	if err != nil {
+		return conntrackCounts{}, err
+	}
+	defer f.Close()
+	return countConntrackStream(ctx, f, local)
 }
 
 // ConnStatus reads and counts the active connections.
@@ -166,21 +206,68 @@ func (a *Agent) ConnStatus(ctx context.Context) ConnCounts {
 		c.Error = "读取本机地址失败：" + err.Error()
 		return c
 	}
-	text, src := "", "proc"
-	if b, err := os.ReadFile(conntrackPath); err == nil {
-		text = string(b)
-	} else {
+	counts, err := readConntrackProc(ctx, local)
+	src := "proc"
+	if err != nil {
+		if ctx.Err() != nil {
+			c.Error = "读取连接跟踪表失败：" + ctx.Err().Error()
+			return c
+		}
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		out, err2 := a.Runner.Run(ctx, "conntrack", "-L", "-o", "extended")
+		fallback, err2 := a.readConntrackCommand(ctx, local)
 		if err2 != nil {
 			c.Error = "读取连接跟踪表失败：" + err.Error() + "；备用命令 conntrack 也不可用（" + err2.Error() + "），请安装 conntrack 软件包（apt-get install conntrack，或重新运行 deploy/debian/install.sh）"
 			return c
 		}
-		text, src = out, "conntrack"
+		counts = fallback
+		src = "conntrack"
 	}
-	d, f, r := CountConntrack(text, local)
-	t := d + f + r
-	c.Source, c.Domestic, c.Foreign, c.Redirected, c.Total = src, &d, &f, &r, &t
+	total := counts.domestic + counts.foreign + counts.redirected
+	c.Source, c.Domestic, c.Foreign, c.Redirected, c.Total = src, &counts.domestic, &counts.foreign, &counts.redirected, &total
 	return c
+}
+
+func (a *Agent) readConntrackCommand(ctx context.Context, local map[netip.Addr]bool) (conntrackCounts, error) {
+	if _, realRunner := a.Runner.(ExecRunner); !realRunner {
+		out, err := a.Runner.Run(ctx, "conntrack", "-L", "-o", "extended")
+		if err != nil {
+			return conntrackCounts{}, err
+		}
+		return countConntrackStream(ctx, strings.NewReader(out), local)
+	}
+	// The regular runner caps diagnostic output. The connection dump needs
+	// complete stdout and must keep conntrack's diagnostics out of the data.
+	for _, path := range []string{"/usr/sbin/conntrack", "/sbin/conntrack", "/usr/bin/conntrack"} {
+		if st, err := os.Stat(path); err == nil && !st.IsDir() {
+			cmd := exec.CommandContext(ctx, path, "-L", "-o", "extended")
+			cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C"}
+			cmd.Dir, cmd.WaitDelay = "/", 2*time.Second
+			return countConntrackCommand(ctx, cmd, local)
+		}
+	}
+	return conntrackCounts{}, fmt.Errorf("宿主上没有 conntrack")
+}
+
+// Consume the entire dump before Wait, discarding partial counts on a
+// stream error or nonzero exit. Closing the pipe unblocks a cancelled writer.
+func countConntrackCommand(ctx context.Context, cmd *exec.Cmd, local map[netip.Addr]bool) (conntrackCounts, error) {
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return conntrackCounts{}, err
+	}
+	if err := cmd.Start(); err != nil {
+		out.Close()
+		return conntrackCounts{}, err
+	}
+	counts, readErr := countConntrackStream(ctx, out, local)
+	out.Close()
+	waitErr := cmd.Wait()
+	if readErr != nil {
+		return conntrackCounts{}, readErr
+	}
+	if waitErr != nil {
+		return conntrackCounts{}, waitErr
+	}
+	return counts, nil
 }

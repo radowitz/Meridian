@@ -28,7 +28,8 @@ Meridian 自身的代码以 **AGPL-3.0-only** 发布（仓库根目录 `LICENSE`
 | Cloudflare WARP 客户端（`cloudflare-warp` 包，`warp-cli`） | Mesh 主机级连接器：面板在操作员确认后让远端主机从 `pkg.cloudflareclient.com` 的 apt 源安装 | Cloudflare 专有软件，受 Cloudflare 服务条款约束 | 不在仓库和镜像里；使用即接受 Cloudflare 的条款 |
 | `cloudflare/mesh` 容器镜像 | Mesh sidecar，主机从 Docker Hub 拉取（可在拓扑 `mesh_image` 里钉住摘要） | Cloudflare 的条款 | 不在仓库和镜像里 |
 | v2fly `domain-list-community`（geosite 数据） | 网关的「更新名单」从 jsDelivr 或 GitHub raw 下载，转成 SmartDNS 的域名集合 | MIT | 仓库和镜像里不带数据，只带下载地址 |
-| `gaoyifan/china-operator-ip`（chnroute） | 同上，下载 IPv4 / IPv6 前缀列表 | **待确认**（上游仓库的许可声明） | 仓库和镜像里不带数据 |
+| [misakaio/chnroutes2](https://github.com/misakaio/chnroutes2) | 国内 IPv4 前缀列表 `chnroutes.txt` | 上游 [README](https://github.com/misakaio/chnroutes2#license) 对数据标注 [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)，仓库 [LICENSE](https://github.com/misakaio/chnroutes2/blob/master/LICENSE) 标注 4.0 | 运行时下载，仓库和镜像不附数据 |
+| [mayaxcn/china-ip-list](https://github.com/mayaxcn/china-ip-list) | 国内 IPv6 前缀列表 `chnroute_v6.txt` | 上游项目标注 MIT，地址数据来自 [APNIC](https://github.com/mayaxcn/china-ip-list#license) | 运行时下载，仓库和镜像不附数据 |
 
 ## 4. 编译进 `meridian` 二进制的 Go 模块
 
@@ -71,7 +72,7 @@ Go 标准库：BSD-3-Clause。全部宽松许可，要求在分发二进制时�
 - wstunnel（BSD-3-Clause）、gost（MIT）：独立二进制，宽松许可，兼容。
 - Debian 基础层的 GPL-2.0 软件包：独立程序，聚合，兼容（仍有源码提供义务）。
 - Cloudflare WARP / `cloudflare/mesh`：专有，但由用户的服务器从 Cloudflare 官方源安装或拉取，Meridian 不分发、不链接，不构成许可冲突。
-- 名单数据在运行时下载、不分发；chnroute 数据源许可仍待确认（不影响代码许可）。
+- 名单在运行时从对应项目或其镜像下载。地址库的数据来源见上表。
 - mihomo（GPL-3.0）只做格式兼容，不使用其代码。
 
 ## 兼容性要点
@@ -80,5 +81,5 @@ Go 标准库：BSD-3-Clause。全部宽松许可，要求在分发二进制时�
 2. **镜像里的 Debian GPL 软件包**（wireguard-tools、nftables、iproute2、procps）同样是再分发：在发布说明里写明对应的 Debian 版本和源码来源（Debian 归档）。
 3. **wstunnel（BSD-3-Clause）和 gost（MIT）**：随镜像附上版权声明和许可全文；BSD-3 的第三条禁止用其作者名为 Meridian 背书。
 4. **Cloudflare WARP 与 `cloudflare/mesh`** 是专有软件，Meridian 不分发，只让用户的主机从 Cloudflare 官方源安装；文档里要说明使用即接受 Cloudflare 条款。
-5. **名单数据**（v2fly MIT；chnroute 待确认）在运行时下载，Meridian 不分发；若以后把名单快照打进镜像，要重新核对。
+5. **名单数据**由网关在运行时下载。若将来在镜像中附带名单快照，需重新核对数据许可和署名要求。
 6. **建议的落实方式**（尚未实现）：镜像构建时把上面二进制的 LICENSE 文件和本文件复制到 `/usr/share/meridian/licenses/`，并在 Release 附件里上传 SmartDNS 对应源码包。见 [docs/open-source-checklist.md](docs/open-source-checklist.md)。

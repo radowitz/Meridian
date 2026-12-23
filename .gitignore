@@ -20,3 +20,6 @@ web/dist/
 
 # Demo preview build (web/README.md「演示预览」): never shipped.
 web/dist-demo/
+
+# Tooling invoked from the repository root
+/node_modules/

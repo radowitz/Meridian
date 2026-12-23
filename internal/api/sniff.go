@@ -313,7 +313,13 @@ func (s *Server) getSniffJournal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("查询条件不正确："+err.Error()))
 		return
 	}
-	v, rt, err := s.journalBase()
+	// The rate sampler consumes only the forwarder's live counters. Skip
+	// the topology, label database and DHCP/PTR lookups on this hot path.
+	v := sniffJournalView{Scope: sniffJournalScope, Labels: []model.DeviceLabel{}}
+	rt := s.sniffJournalRT()
+	if !q.ActiveOnly || rt == nil {
+		v, rt, err = s.journalBase()
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -328,7 +334,9 @@ func (s *Server) getSniffJournal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		v.Page = body
-		v.DeviceNames = s.deviceNames.lookup(ctx, v.sourceAddresses())
+		if !q.ActiveOnly {
+			v.DeviceNames = s.deviceNames.lookup(ctx, v.sourceAddresses())
+		}
 	}
 	writeJSON(w, http.StatusOK, v)
 }

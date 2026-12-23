@@ -110,6 +110,8 @@ const (
 	DefaultFreshFor = 30 * time.Second
 	// positionEvery is the period the position is saved at while it moves.
 	positionEvery = 5 * time.Second
+	// A full sweep also checks for changes the filesystem did not notify.
+	rawSweepEvery = 30 * time.Second
 	// headScan bounds what is read of a file to find its first audit line.
 	headScan = 4 * MaxRawLine
 )
@@ -259,6 +261,9 @@ type Tailer struct {
 	headRead bool
 	// copies: what is known of the other files in the raw directory.
 	copies map[rawCopyKey]*rawCopy
+	// A failed sweep must be retried even if the directory stays quiet.
+	rawSweepAt time.Time
+	rawSweepOK bool
 
 	// clearAt: a clear at this time left something in the raw directory
 	// (zero: nothing is left of one). clearIno / clearOff: the audit file it
@@ -280,6 +285,7 @@ type rawCopyKey struct {
 // rawCopy is a file in the raw directory that is not the audit file.
 type rawCopy struct {
 	first time.Time // when this reader first saw it
+	mtime time.Time
 	size  int64     // the size its first line was read at (-1: not yet)
 	head  time.Time // its first audit line's timestamp (zero: none found)
 }
@@ -330,19 +336,28 @@ func (t *Tailer) Stats() TailStats {
 
 // Step does one round of reading and housekeeping.
 func (t *Tailer) Step() {
+	t.step(nil)
+}
+
+func (t *Tailer) step(changed func() bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := t.now()
+	// Sample the watch before touching the audit file so changes during
+	// this step can still force the next step to inspect the directory.
+	sweep := changed == nil || changed()
 	if !t.started {
 		t.started = true
 		t.loadPosition()
 	}
+	file := t.f
 	budget := int64(maxStepBytes)
 	for i := 0; i < 8 && budget > 0; i++ {
 		if t.f == nil && !t.open(now) {
 			break
 		}
-		n, eof := t.read(now, budget)
+		n, eof, activeChanged := t.read(now, budget)
+		sweep = sweep || activeChanged
 		budget -= n
 		if t.f == nil {
 			break
@@ -365,7 +380,14 @@ func (t *Tailer) Step() {
 		t.st.Rotations++
 		t.closeFile()
 	}
-	t.housekeep(now)
+	if sweep || !t.rawSweepOK || !t.clearAt.IsZero() || t.f == nil || file != t.f ||
+		now.Sub(t.rawSweepAt) >= rawSweepEvery || t.expiredCopy(now) {
+		t.housekeep(now)
+	} else {
+		// Even with no file events, expiration follows the original poll
+		// cadence.
+		t.st.RawBytes -= t.expireActive(now)
+	}
 	t.savePosition(now, false)
 }
 
@@ -528,22 +550,24 @@ func (t *Tailer) rotatedAway() bool {
 }
 
 // read reads up to budget bytes at the position; eof says the position is
-// at the end of the file.
-func (t *Tailer) read(now time.Time, budget int64) (int64, bool) {
+// at the end of the file. A size or mode change needs housekeeping
+// even if the notification was missed or the new bytes could not be read.
+func (t *Tailer) read(now time.Time, budget int64) (int64, bool, bool) {
 	fi, err := t.f.Stat()
 	if err != nil {
 		t.st.LastError = "audit file cannot be read"
 		t.closeFile()
-		return 0, true
+		return 0, true, false
 	}
 	size := fi.Size()
+	activeChanged := size != t.off || fi.Mode().Perm() != 0o600
 	if size < t.off {
 		t.st.Truncations++
 		t.rewind(now)
 	}
 	want := min(size-t.off, budget)
 	if want <= 0 {
-		return 0, true
+		return 0, true, activeChanged
 	}
 	buf := make([]byte, want)
 	n, err := t.f.ReadAt(buf, t.off)
@@ -551,7 +575,7 @@ func (t *Tailer) read(now time.Time, budget int64) (int64, bool) {
 		if err != nil && err != io.EOF {
 			t.st.LastError = "audit file cannot be read"
 		}
-		return 0, true
+		return 0, true, activeChanged
 	}
 	t.off += int64(n)
 	t.posDirty = true
@@ -559,7 +583,7 @@ func (t *Tailer) read(now time.Time, budget int64) (int64, bool) {
 	raws := t.feed(buf[:n])
 	eof := t.off >= size
 	t.emit(raws, fi.ModTime(), eof, now, true)
-	return int64(n), eof
+	return int64(n), eof, activeChanged
 }
 
 // feed splits b into lines (with what was left of the previous read) and
@@ -822,7 +846,8 @@ func truncateRegular(path string, ino uint64, size int64) error {
 // line is its oldest (read once per copy, and again if its size changed;
 // usable only while the zone of the timestamps is known).
 func (t *Tailer) copyExpired(c *rawCopy, name, path string, fi os.FileInfo, cutoff time.Time) bool {
-	if fi.ModTime().Before(cutoff) || c.first.Before(cutoff) {
+	c.mtime = fi.ModTime()
+	if c.mtime.Before(cutoff) || c.first.Before(cutoff) {
 		return true
 	}
 	if t.zone == nil || !rotatedRe.MatchString(name) {
@@ -835,6 +860,17 @@ func (t *Tailer) copyExpired(c *rawCopy, name, path string, fi os.FileInfo, cuto
 		}
 	}
 	return !c.head.IsZero() && c.head.Add(-*t.zone).Before(cutoff)
+}
+
+func (t *Tailer) expiredCopy(now time.Time) bool {
+	cutoff := now.Add(-t.cfg.MaxAge)
+	for _, c := range t.copies {
+		if c.mtime.Before(cutoff) || c.first.Before(cutoff) ||
+			(t.zone != nil && !c.head.IsZero() && c.head.Add(-*t.zone).Before(cutoff)) {
+			return true
+		}
+	}
+	return false
 }
 
 // expireActive empties the audit file being followed when it holds
@@ -902,8 +938,11 @@ func (t *Tailer) expireActive(now time.Time) int64 {
 // housekeep keeps the raw directory's modes, its byte budget and its age
 // bound.
 func (t *Tailer) housekeep(now time.Time) {
+	t.rawSweepAt = now
+	t.rawSweepOK = false
+	retry := false
 	if fi, err := os.Lstat(t.cfg.Dir); err == nil && fi.IsDir() && fi.Mode().Perm() != 0o700 {
-		_ = os.Chmod(t.cfg.Dir, 0o700)
+		retry = os.Chmod(t.cfg.Dir, 0o700) != nil
 	}
 	ents, err := os.ReadDir(t.cfg.Dir)
 	if err != nil {
@@ -938,11 +977,15 @@ func (t *Tailer) housekeep(now time.Time) {
 		case !fi.Mode().IsRegular():
 			if os.Remove(p) == nil {
 				t.st.SpecialRemoved++
+			} else {
+				retry = true
 			}
 			continue
 		}
 		if fi.Mode().Perm() != 0o600 {
-			_ = os.Chmod(p, 0o600)
+			if os.Chmod(p, 0o600) != nil {
+				retry = true
+			}
 		}
 		f := file{e.Name(), fi.Size()}
 		if e.Name() != AuditBase {
@@ -1007,6 +1050,7 @@ func (t *Tailer) housekeep(now time.Time) {
 	if active != nil {
 		total -= t.expireActive(now)
 	}
+	t.rawSweepOK = !retry && !resUnseen && (t.cfg.MaxRawBytes <= 0 || total <= t.cfg.MaxRawBytes)
 	t.st.RawBytes, t.st.RawFiles = total, n
 	if t.clearAt.IsZero() {
 		t.st.RawResidualFiles, t.st.RawResidualBytes = 0, 0

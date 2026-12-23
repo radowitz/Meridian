@@ -382,6 +382,7 @@ export interface Settings {
   ros_ipv4: string;
   ros_v6_lla: string;
   lan_ipv6_prefix: string;
+  dynamic_lan_ipv6?: boolean;
   ula_prefix: string;
   panel_bind: string;
   domestic_dot: string[];
@@ -808,7 +809,7 @@ export interface PanelStatus {
     issues?: Issue[];
   };
   pending: HostStatus["pending"];
-  jobs: { lists: StatusJob; unlock: StatusJob; mesh: StatusJob };
+  jobs: { lists: StatusJob; unlock: StatusJob & { has_done?: boolean }; mesh: StatusJob };
   /** A previous snapshot exists, so a rollback has something to go back to. */
   previous_available?: boolean;
   /** The snapshot a rollback restores (absent when unknown or none). */
@@ -1710,7 +1711,13 @@ export type ListKind = "geosite" | "chnroute";
 export interface ListSourceInfo {
   name: string;
   geosite_base: string;
-  chnroute_base: string;
+  chnroute4_url: string;
+  chnroute6_url: string;
+}
+
+export interface ListShrinkInfo {
+  previous: number;
+  candidate: number;
 }
 
 export interface ListAttempt {
@@ -1719,6 +1726,15 @@ export interface ListAttempt {
   ok: boolean;
   error?: string;
   duration_ms: number;
+  shrink?: ListShrinkInfo;
+}
+
+export interface ListForceUpdateRequest {
+  job_id: string;
+  list: string;
+  source: string;
+  previous: number;
+  candidate: number;
 }
 
 export interface PublishedList {
@@ -1735,6 +1751,7 @@ export interface ListResult {
   kind: string;
   updated: boolean;
   kept: boolean;
+  forced?: boolean;
   source?: string;
   url?: string;
   count?: number;
@@ -2196,6 +2213,13 @@ export interface RemoteAccessView {
   runtime?: RemoteRuntimeView;
   issues: Issue[];
   apply_required?: boolean;
+}
+
+export interface RemoteAccessOverview {
+  enabled: boolean;
+  device_count: number;
+  online_names: string[];
+  runtime?: Pick<RemoteRuntimeView, "available" | "state" | "reason">;
 }
 
 export interface RemoteDeviceInput {
@@ -3321,6 +3345,7 @@ export interface SniffJournalView {
 
 /** Filters of a journal page (internal/sniff JournalQuery). */
 export interface SniffJournalQuery {
+  active_only?: true;
   device?: string;
   target?: string;
   /** ok, rejected, resolve_failed, dial_failed, relay_failed, no_response, client_closed, mark, shutdown, ended_unknown, other; failed; name_unresolved. */
@@ -4153,6 +4178,17 @@ export interface LinkLogAnswer {
   summary?: LinkLogSummary;
 }
 
+type LinkLogOverviewObject = Pick<LinkLogObjectState, "class" | "kind" | "id" | "label" | "stale"> &
+  Partial<Pick<LinkLogObjectState, "state" | "reason" | "evidence">>;
+
+export interface LinkLogOverview extends Pick<LinkLogAnswer, "available" | "code" | "message"> {
+  summary?: {
+    objects: number;
+    abnormal: LinkLogOverviewObject[];
+    unknown: LinkLogOverviewObject[];
+  };
+}
+
 /** One row of the source inventory: what is observed, from where, how often, with what evidence. */
 export interface LinkLogSource {
   class: LinkLogClass | string;
@@ -4297,6 +4333,31 @@ export interface LinkLogQuery {
 // ---- Traffic (GET /api/traffic) -------------------------------------------------
 
 export type TrafficKey = "up_domestic" | "down_domestic" | "up_foreign" | "down_foreign";
+export type TrafficCounterKey = TrafficKey | "ipv4" | "ipv6";
+export type TrafficWindowKey = "live" | "24h" | "7d";
+
+/** Protocol-family traffic counters for one rolling window (upload + download). */
+export interface TrafficProtoWindow {
+  available: boolean;
+  /** not_installed | warming_up | agent_unavailable | read_failed ... */
+  code?: string;
+  since?: string;
+  covered_sec: number;
+  complete: boolean;
+  ipv4_bytes?: number;
+  ipv6_bytes?: number;
+}
+
+/** Rolling usage and protocol breakdown for one time window (live: 60s, 24h, 7d). */
+export interface TrafficWindow {
+  since?: string;
+  until?: string;
+  covered_sec: number;
+  complete: boolean;
+  domestic_bytes?: number;
+  foreign_bytes?: number;
+  proto: TrafficProtoWindow;
+}
 
 /** Cumulative forwarded-throughput counters; rates are computed by the client between two samples. */
 export interface TrafficView {
@@ -4305,9 +4366,10 @@ export interface TrafficView {
   /** A counter went backwards or was replaced: this sample is a new baseline, not a rate. */
   reset: boolean;
   counter_epoch?: number;
-  counters: Partial<Record<TrafficKey, { bytes: number; packets: number }>>;
+  counters: Partial<Record<TrafficCounterKey, { bytes: number; packets: number }>>;
   usage_bytes?: { domestic?: number; foreign?: number };
   usage_since?: { domestic?: string; foreign?: string };
+  windows?: Partial<Record<TrafficWindowKey, TrafficWindow>>;
   missing?: string[];
   /** agent_unavailable | read_failed | not_installed */
   code?: string;
@@ -4331,4 +4393,20 @@ export interface TrafficConnections {
   /** read_failed */
   code?: string;
   message?: string;
+}
+
+// The landing page never needs an editable topology or credential records.
+export type OverviewGroup = Pick<RegionGroupView, "id" | "name" | "region" | "target" | "model" | "actual">;
+export interface HubReadHint {
+  readable: boolean;
+  refreshing: boolean;
+  last_read?: { read_at: string; current_hub?: boolean } | null;
+}
+export interface OverviewView {
+  resources: { credentials: number; servers: number; unready: number } | null;
+  nodes: (Pick<Node, "id" | "name" | "role" | "managed"> & { has_server: boolean; has_key: boolean; external: boolean })[];
+  groups: OverviewGroup[];
+  hubs: HubReadHint[];
+  inactive: string[];
+  legacyDone?: boolean;
 }

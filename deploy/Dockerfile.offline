@@ -1,0 +1,17 @@
+# Offline update from a trusted, same-architecture Meridian production image.
+# Context: staged meridian executable + web/ only. Reuse the runtime only if
+# its dependencies and artifact lock match this release. Never use a live
+# container or a volume. The intermediate stage is NOT an output layer.
+ARG RUNTIME_IMAGE
+FROM ${RUNTIME_IMAGE} AS runtime
+RUN rm -rf /usr/local/bin/meridian /usr/share/meridian/web
+
+FROM scratch
+COPY --from=runtime / /
+ENV MERIDIAN_WEB_DIR=/usr/share/meridian/web \
+    MERIDIAN_DATA=/var/lib/meridian \
+    MERIDIAN_ARTIFACTS_DIR=/usr/share/meridian/artifacts
+ENTRYPOINT ["/usr/local/bin/meridian"]
+
+COPY meridian /usr/local/bin/meridian
+COPY web/ /usr/share/meridian/web/

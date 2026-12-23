@@ -385,6 +385,11 @@ func newSniffLabMode(t *testing.T, topo model.Topology, wg bool) *sniffLab {
 	}
 	must(in("gw", "ip", "route", "add", "default", "via", "192.0.2.1", "dev", lan)...)
 	must(in("gw", "ip", "-6", "route", "add", "default", "via", "fe80::1", "dev", lan)...)
+	// Shared routes fill chains created by the gateway nft batch. Match
+	// the service installation order even in this isolated fixture.
+	if topo.RelaySharing() {
+		must(in("gw", "nft", "-f", l.write("initial.nft", b.File("nodes/gw/etc/nftables.d/meridian.nft")))...)
+	}
 	must(in("gw", "bash", l.write("routes.sh", routes))...)
 	must(in("gw", "sysctl", "-qw", "net.ipv4.ip_forward=1")...)
 	must(in("gw", "sysctl", "-qw", "net.ipv6.conf.all.forwarding=1")...)
@@ -802,7 +807,15 @@ func runSniffRelaySharing(t *testing.T, wg bool) {
 	for _, r := range sp.Relays {
 		args = append(args, shQuote(r.Legs[0].Iface()), "0", "0")
 	}
-	script := "set -u\n" + sharePrelude(sp) + "share_apply backup backup " + strings.Join(args, " ") + " 0\n"
+	script := "set -eu\n" + sharePrelude(sp) + `
+share_lock
+SH_LOCKED=1
+share_candidate
+cp "$UP_STATE" "$SH_CANDIDATE/status"
+set -- backup backup ` + strings.Join(args, " ") + ` 0
+share_apply "$@"
+share_plan check "$@"
+`
 	script = strings.ReplaceAll(script, "/run/meridian", filepath.Join(l.dir, "gwrun"))
 	must(in("gw", "bash", l.write("backup.sh", script))...)
 	before = legs()
@@ -930,10 +943,15 @@ func (l *sniffLab) run(t *testing.T) {
 	}
 
 	// B. Shared address, two names, two targets; TLS and IPv6; keyword.
+	beforeLocal := l.gwCounter("sniff_local_data")
 	expect("B http a.example.net @203.0.113.110 -> hk", l.client("cli", false, "203.0.113.110:80", "http", "a.example.net"), hk4)
 	expect("B http b.example.net @203.0.113.110 -> us", l.client("cli", false, "203.0.113.110:80", "http", "b.example.net"), us4)
 	expect("B tls a.example.net @203.0.113.110 -> hk", l.client("cli", false, "203.0.113.110:443", "tls", "a.example.net"), hk4)
 	expect("B tls b.example.net @203.0.113.110 -> us", l.client("cli", false, "203.0.113.110:443", "tls", "b.example.net"), us4)
+	after4 := l.gwCounter("sniff_local_data")
+	if after4 <= beforeLocal {
+		t.Fatal("IPv4 client data never reached the local fast path")
+	}
 	// An IPv6 client: over IPv6 when the target carries IPv6, else the
 	// forwarder connects over IPv4 (the target file's ipv6 flag).
 	want6 := hk4
@@ -943,6 +961,11 @@ func (l *sniffLab) run(t *testing.T) {
 		}
 	}
 	expect("B ipv6 client a.example.net @[2001:db8:f::10] -> hk", l.client("cli", false, "[2001:db8:f::10]:80", "http", "a.example.net"), want6)
+	after6 := l.gwCounter("sniff_local_data")
+	if after6 <= after4 {
+		t.Fatal("IPv6 client data never reached the local fast path")
+	}
+	t.Logf("EVIDENCE established local data packets: %d before, %d after IPv4, %d after IPv6", beforeLocal, after4, after6)
 	expect("B keyword x.stream-cdn.example.com -> jp", l.client("cli", false, "203.0.113.111:443", "tls", "x.stream-cdn.example.com"), jp4)
 
 	// C. No usable name: the classifier's target, exactly.
@@ -1143,7 +1166,7 @@ func (l *sniffLab) lastRecordAfter(dest string, after time.Time) sniff.ConnRecor
 		}
 		open := false
 		for _, r := range v.Active {
-			open = open || r.Dest == dest
+			open = open || (r.Dest == dest && !r.Start.Before(after))
 		}
 		for _, r := range v.Connections {
 			if r.Dest == dest && !open && !r.Start.Before(after) {
@@ -1415,7 +1438,7 @@ func TestNetnsSniffFallback(t *testing.T) {
 		}
 	}
 	expect("M3 SYN repeated after the dropped SYN-ACK @203.0.113.115:443 -> us", got, us4)
-	r = l.lastRecord("203.0.113.115:443")
+	r = l.lastRecordAfter("203.0.113.115:443", t3)
 	dropped := l.labCounter("synack_dropped")
 	if dropped == 0 || r.Start.Before(t3) || r.MarkStatus != sniff.MarkOK {
 		t.Fatalf("M3: SYN-ACKs dropped %d, record %+v", dropped, r)

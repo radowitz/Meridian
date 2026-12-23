@@ -27,13 +27,14 @@ func TestStoredLegacyTopologyCompileUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compile: %v (%+v)", err, b.Issues)
 	}
+	checkPinnedTrafficPairs(t, topo, b)
 	want, err := os.ReadFile("testdata/stored_legacy_topology.golden")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Only the failover scripts' comment text may differ (role-neutral
-	// wording); every other byte is pinned.
-	if got := goldenDigest(withoutDialOutRebind(withLegacyFailoverComments(withoutDNSHostsInclude(b)))); got != string(want) {
+	// The gateway pin includes the full IPv4/IPv6 traffic rules.
+	// Apply only the existing historical script and DNS adjustments.
+	if got := goldenDigest(withoutDialOutRebind(withLegacyFailoverComments(withoutDNSHostsInclude(withoutNetworkdRA(b))))); got != string(want) {
 		t.Fatal("a stored pre-redesign topology no longer compiles to its pinned bytes")
 	}
 }

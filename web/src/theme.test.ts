@@ -4,6 +4,8 @@
 
 import { describe, expect, it } from "vitest";
 import styles from "./styles.css?raw";
+import panelStyles from "./panel.css?raw";
+import secondaryStyles from "./panel_secondary.css?raw";
 import layoutB from "./layout_b.css?raw";
 import layoutC from "./layout_c.css?raw";
 import { PALETTE, STATUS_FILLS, contrast, themeConfig, type Palette } from "./theme";
@@ -54,8 +56,8 @@ describe("theme tokens", () => {
   }
 
   it("no external fonts; colours outside the token blocks are tokens", () => {
-    for (const css of [styles, layoutB, layoutC]) expect(css).not.toMatch(/@import|@font-face|fonts\.googleapis/);
-    const rest = styles.slice(styles.indexOf("* { box-sizing"));
+    for (const css of [styles, panelStyles, secondaryStyles, layoutB, layoutC]) expect(css).not.toMatch(/@import|@font-face|fonts\.googleapis/);
+    const rest = styles.slice(styles.indexOf("* { box-sizing")) + panelStyles + secondaryStyles;
     // Allowed: the QR code's white quiet zone (scanners need it) and the React Flow minimap mask.
     const stray = (rest.match(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g) ?? []).filter((c) => c !== "#fff" && c !== "rgba(11, 17, 32, 0.6)");
     expect(stray).toEqual([]);

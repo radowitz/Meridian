@@ -675,3 +675,22 @@ func TestParseArgsJournalDir(t *testing.T) {
 		}
 	}
 }
+
+func TestJournalUnscannedPrefixRespectsRecordLimit(t *testing.T) {
+	clk := &fakeClock{t: jT0}
+	j := openJ(t, t.TempDir(), clk, func(c *JournalConfig) { c.MaxRecords = 1 })
+	old := JournalRecord{ID: 123, ConnRecord: jrec(clk, 0)}
+	b, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(j.cfg.Dir, segName(j.nextID)), append(b, '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+	j.Add(jrec(clk, 1))
+	j.Flush()
+	page, err := j.Query(JournalQuery{Device: old.Source})
+	if err != nil || page.Matched != 0 {
+		t.Fatalf("record beyond cap returned: %d %v", page.Matched, err)
+	}
+}

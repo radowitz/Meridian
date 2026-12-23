@@ -745,16 +745,13 @@ func (s *Server) updateOutcome(node string, f func(o *provisionOutcome)) {
 func (s *Server) getProvisionState(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"nodes": s.loadOutcomes()}
 	if t, err := s.topology(); err == nil {
-		b, cerr := s.compileTopo(t)
-		if cerr != nil {
-			b = nil
-		}
+		b, cerr := s.compileStatus(t)
 		ap := s.applier(true)
 		gw := statusInstall{State: "unknown"}
 		if inst, err := ap.Installed(); err == nil {
-			gw = s.installState(ap, inst, func() (*compile.Bundle, error) { return b, cerr })
+			gw = b.installState(ap, inst, cerr)
 		}
-		states := s.nodeStates(t, b, gw)
+		states := s.nodeStatesFor(t, b.nodes, gw)
 		if states == nil {
 			states = []nodeInstallState{}
 		}

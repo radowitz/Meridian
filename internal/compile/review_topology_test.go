@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/radowitz/meridian/internal/model"
@@ -52,11 +54,12 @@ func TestReviewTopologyBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compile: %v (%+v)", err, b.Issues)
 	}
+	checkPinnedTrafficPairs(t, topo, b)
 	sum := sha256.Sum256(raw)
 	got := reviewBaseline{Source: "391aa50c05d2b8e444875c08bd8bc3766922ef3b", TopologySHA256: hex.EncodeToString(sum[:]), Order: b.Order, Files: map[string]reviewFile{}}
 	// The failover scripts' comment text is role-neutral now; compared
 	// with the old wording so every other byte stays frozen.
-	for p, body := range withoutDialOutRebind(withLegacyFailoverComments(withoutDNSHostsInclude(b))).Files {
+	for p, body := range withoutDialOutRebind(withLegacyFailoverComments(withoutDNSHostsInclude(withoutNetworkdRA(b)))).Files {
 		sum := sha256.Sum256([]byte(body))
 		got.Files[p] = reviewFile{hex.EncodeToString(sum[:]), []byte(body)}
 	}
@@ -99,4 +102,29 @@ type acceptedChange struct {
 	From   string `json:"from_sha256"`
 	To     string `json:"to_sha256"`
 	Reason string `json:"reason"`
+}
+
+// Both historical topologies forward traffic without sniffing. Keep the
+// protocol split mandatory even if an unrelated change updates a file pin.
+func checkPinnedTrafficPairs(t *testing.T, topo model.Topology, b *Bundle) {
+	t.Helper()
+	block := trafficBlock(gatewayNFT(t, topo, b))
+	if strings.Count(block, `counter name "traffic_`) != 16 {
+		t.Fatal("gateway traffic chain must have eight rules with two counters each")
+	}
+	for _, direction := range []string{"up_domestic", "up_foreign", "down_domestic", "down_foreign"} {
+		var match string
+		for _, family := range []string{"ipv4", "ipv6"} {
+			tail := fmt.Sprintf(" meta nfproto %s counter name %q counter name %q\n", family, "traffic_"+direction, "traffic_"+family)
+			before, _, found := strings.Cut(block, tail)
+			if !found {
+				t.Fatalf("gateway traffic chain missing paired %s and %s counters", direction, family)
+			}
+			prefix := before[strings.LastIndexByte(before, '\n')+1:]
+			if prefix == "" || (match != "" && prefix != match) {
+				t.Fatalf("gateway %s must use the same match for both protocols: %q and %q", direction, match, prefix)
+			}
+			match = prefix
+		}
+	}
 }

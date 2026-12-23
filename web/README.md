@@ -14,7 +14,7 @@ npm run demo:build && npm run demo:serve   # 演示预览（合成数据，见�
 
 ### 外壳与路由（`App.tsx`、`state.tsx`）
 
-- 「全部页面」菜单分组（底部 Dock 右边的按钮；Dock 本身是概览、拓扑、出口、日志）：概览 `#/` · 网络（拓扑 `#/topology`、出口 `#/exits`、分流规则 `#/rules`、名单 `#/lists`）· 解析与日志（解析设置 `#/dns`、解析日志 `#/dns-log`、连接日志 `#/conn-log`、链路日志 `#/link-log`）· 资源（服务器 `#/servers`、密钥 `#/keys`、Cloudflare `#/cloudflare`）· 接入（远程接入 `#/remote`）· 运维（部署 `#/deploy`、解锁 `#/unlock`、防泄露 `#/leak`、验收 `#/acceptance`）。路由表是 `App.tsx` 里的 `NAV`：每条路由有自己的 `load: () => import("./XxxPage")`，页面按路由懒加载（`lazyPage`），在 `PageSlot` 里渲染：下载中显示加载骨架（`role="status"`「页面加载中」），页面文件下载失败（断网，或面板升级后旧标签页要的文件已经不在）显示「面板已更新，请刷新」和「刷新」按钮（不自动刷新），页面渲染时抛错仍是「这个页面出错了」和「重试」。拆包规则见下面「首屏与拆包」。窄于 `lg` 时侧栏变成抽屉。
+- 「全部页面」菜单分组（底部 Dock 右边的按钮；Dock 本身是概览、拓扑、出口、日志）：概览 `#/` · 网络（拓扑 `#/topology`、出口 `#/exits`、分流规则 `#/rules`、名单 `#/lists`）· 解析与日志（解析设置 `#/dns`、解析日志 `#/dns-log`、连接日志 `#/conn-log`、链路日志 `#/link-log`）· 资源（服务器 `#/servers`、密钥 `#/keys`、Cloudflare `#/cloudflare`）· 接入（远程接入 `#/remote`）· 运维（部署 `#/deploy`、解锁 `#/unlock`、防泄露 `#/leak`、验收 `#/acceptance`）。路由表是 `PanelRoutes.tsx` 里的 `NAV`：每条路由有自己的 `load: () => import("./XxxPage")`，页面按路由懒加载（`lazyPage`），在 `PageSlot` 里渲染：下载中显示加载骨架（`role="status"`「页面加载中」），页面文件下载失败（断网，或面板升级后旧标签页要的文件已经不在）显示「面板已更新，请刷新」和「刷新」按钮（不自动刷新），页面渲染时抛错仍是「这个页面出错了」和「重试」。拆包规则见下面「首屏与拆包」。窄于 `lg` 时侧栏变成抽屉。
 - 哈希路由，自己实现，没有路由库：`useRouter()` 给出 `route.page`、`route.params`（`#/servers/srv-1` → `["srv-1"]`）、`route.query`，`navigate(href("servers", id))` 跳转。对象链接一律 `href(page, id)`：节点 `#/topology/<node>`、服务器 `#/servers/<id>`、密钥 `#/keys/<id>`、地区组 `#/exits/<id>`、规则 `#/rules/<id>`、设备 `#/remote/<id>`、Mesh 部署 `#/cloudflare?section=mesh`。页面用 `route.params[0]` 打开对应对象的详情抽屉。
 - 顶部状态胶囊：宿主执行通道是否可用、数据面安装版本或「数据面未安装」、未完成的安装事务、进行中的任务（名单更新、解锁探测、Mesh 部署/撤回），以及常驻的「有改动尚未安装 / 已应用，尚未安装 / 尚未安装到网关 / 拓扑无法编译」。这些都来自一个只读接口 `GET /api/status`（`useStatus()`：`status`、`install`、`jobs`；平时 20 秒、有任务运行时 5 秒轮询一次）。它和**已安装清单**比较，不是和上一次「应用」的快照比较，所以「应用但没安装」也会显示待安装。**只改文档的修改（API 返回 `apply_required: true`）之后调用 `useStatus().markApplyRequired()`**，顶栏立即显示待安装。
 - 拓扑文档：`useTopologyDoc()` 持有整份拓扑的工作副本（`topo`、`setTopo`、`dirty`、`save(draft)`、`validate()`、`reload()`、`issues`、`paths`）。编辑整份文档的页面放 `<TopologyDocBar/>`（校验 / 放弃 / 保存草稿 / 保存，并自动注册离开提示）。**用其他 API 改了存储里的文档（名单策略、地区组、远程接入……）之后调用 `applyServerChange(t => …)`，把同样的改动应用到工作副本**，否则之后整份保存会把旧值写回去。
@@ -179,9 +179,18 @@ grep -rn "dist-demo" --include=*.go cmd internal                                
 
 面板由家里的网关在局域网里提供，网关经常没有到外网的路由，所以所有资源都随本地构建交付：没有 CDN、外部字体或脚本，拆出来的块也都在 `dist/assets/` 里。
 
+### 当前实现（2026-12-23）
+
+- `App.tsx` 负责登录状态和主题。首次设置与登录共用 `PanelAuthScreens`，进入后加载 `PanelShell`。账户弹窗、表格、中继配置和次级页面样式按需加载。路由与失败重试分别见 `PanelRoutes.tsx` 和 `PageLoad.tsx`。
+- `chunks.ts` 只固定 React 运行库，其余依赖由 Rollup 按实际引用拆分。入口、登录与概览分别统计冷加载依赖。比较传输量时以服务端实际发出的响应体为准，包含共享线程脚本并避免重复计算预加载。
+- 概览请求 `/api/status?carrying=1`，缺少承载信息时回退到独立查询。远程接入、链路当前状态通过 `view=overview` 读取摘要。详情页仍读取原接口。
+- 同浏览器、同源、同登录凭据的可见概览通过 SharedWorker 合并流量请求。没有 SharedWorker 时每页独立读取。每个采样仍携带三个时间段，切换无需额外请求。401 只锁定发出请求的会话。离线演示由页面自行读取模拟数据。
+
+### 历史构建记录
+
 **下面全是构建产物的测量**（`npm --prefix web run build`，2026-11-14，未压缩字节和 `gzip -9` 字节），不是浏览器里的加载时间。真实网关上的首屏时间、离线时在懒加载页面之间跳转、升级后旧标签页的表现，要在真实浏览器里检查，未检查前不算验证过。
 
-### 规则
+### 2026-11-14 拆包规则
 
 - 页面：每条路由一个懒加载块（`App.tsx` 的 `NAV`，`lazyPage`）。外壳只导入 `ui_base.tsx`；概览只导入 `status_words.tsx`，不再静态导入出口、服务器（连带密钥、预检）和 Mesh 页面。
 - 第三方代码按模块图上的可达性分块（`web/chunks.ts`，由 `vite.config.ts` 的 `manualChunks` 调用），不维护包名或 antd 组件的清单：
@@ -242,7 +251,7 @@ grep -rn "dist-demo" --include=*.go cmd internal                                
 
 隔离不变：`src/demo/demo.test.tsx` 的隔离测试仍然沿着懒加载路由检查生产入口的整个导入图（`lazyPage(() => import(...))` 照样被跟踪）；`vite.config.ts` 和 `chunks.ts` 里没有任何演示相关的内容；`npm run demo:build` 照常构建到 `dist-demo/`；Dockerfile 和 Go 程序不受影响（Dockerfile 复制整个 `web/`，`chunks.ts` 在内）。
 
-### 本版复测（2026-11-16）
+### 历史复测（2026-11-16）
 
 上面两张表是 2026-11-14 拆包时的前后对照，留作那次改动的记录。之后加了解析设置、三个日志页、升级提示、凭据版本等，下面是这一版的构建（`npm --prefix web run build`，同样的量法：未压缩字节 / `gzip -9` 字节）。拆包规则没有变；仍然只是构建产物的测量，不是浏览器里的加载时间。
 

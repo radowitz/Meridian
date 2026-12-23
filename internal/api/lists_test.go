@@ -243,3 +243,78 @@ func TestListsScheduleUsesSharedJob(t *testing.T) {
 		t.Fatal("disabled schedule started another job")
 	}
 }
+
+func TestListsForceUpdate(t *testing.T) {
+	const path = "/api/lists/force-update"
+	const msg = "only 1302 entries where the published list has 3444: refusing a shrink by more than half"
+	const body = `{"job_id":"old","list":"chnroute6","source":"domestic","previous":3444,"candidate":1302}`
+	for _, persisted := range []bool{false, true} {
+		s := newTest(t)
+		f := &fakeLists{release: make(chan struct{})}
+		s.Lists = f
+		old := &listsJob{ID: "old", State: "done", Scheduled: true, Lists: []string{"geosite", "chnroute"}, Policy: lists.PolicyAutomatic, Report: &lists.Report{
+			StartedAt: time.Now().UTC(), Lists: []lists.ListResult{{
+				List: "chnroute6", Kind: "chnroute", Kept: true, Current: &lists.Published{Count: 3444},
+				Attempts: []lists.Attempt{{Source: "domestic", URL: lists.Domestic.Chnroute6URL, Error: msg}, {Source: "overseas", URL: lists.Overseas.Chnroute6URL, Error: "timeout"}},
+			}},
+		}}
+		if persisted {
+			if err := s.Store.Put(listsJobKey, string(mustJSON(old))); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			s.listsJob = old
+		}
+		for _, endpoint := range []string{"/api/lists", "/api/lists/job"} {
+			rr := do(s, "GET", endpoint, nil)
+			if rr.Code != 200 || strings.Count(rr.Body.String(), `"shrink":{"previous":3444,"candidate":1302}`) != 1 || old.Report.Lists[0].Attempts[0].Shrink != nil {
+				t.Fatalf("%s: %s", endpoint, rr.Body)
+			}
+			if endpoint == "/api/lists" && (!strings.Contains(rr.Body.String(), `"chnroute4_url"`) || !strings.Contains(rr.Body.String(), `"chnroute6_url"`) || strings.Contains(rr.Body.String(), "chnroute_base")) {
+				t.Fatal(rr.Body)
+			}
+		}
+		for from, to := range map[string]string{"domestic": "overseas", "chnroute6": "chnroute4", "3444": "3443", "1302": "1301", `"candidate":1302`: `"candidate":1302,"url":"https://example.com"`, `"list"`: `"list":"chnroute4","list"`, "}": "}{}"} {
+			rr := do(s, "POST", path, []byte(strings.Replace(body, from, to, 1)))
+			if rr.Code != 422 {
+				t.Fatalf("%s %d %s", from, rr.Code, rr.Body)
+			}
+		}
+		if rr := do(s, "POST", path, []byte(strings.Replace(body, "old", "older", 1))); rr.Code != 409 {
+			t.Fatalf("stale %d", rr.Code)
+		}
+		if rr := do(s, "POST", path, []byte(body)); rr.Code != 202 || !strings.Contains(rr.Body.String(), `"state":"running"`) {
+			t.Fatalf("start %d %s", rr.Code, rr.Body)
+		}
+		if rr := do(s, "POST", path, []byte(body)); rr.Code != 409 {
+			t.Fatalf("busy %d", rr.Code)
+		}
+		if restarted := (&Server{Store: s.Store}).currentListsJob(); restarted != nil {
+			t.Fatal("restart restored spent confirmation")
+		}
+		close(f.release)
+		waitJob(t, s)
+		if rr := do(s, "POST", path, []byte(body)); rr.Code != 409 {
+			t.Fatalf("replay %d", rr.Code)
+		}
+		f.mu.Lock()
+		if len(f.reqs) != 1 {
+			t.Fatal("unexpected request count")
+		}
+		req := f.reqs[0]
+		f.mu.Unlock()
+		if req.Policy != "domestic" || req.Force == nil || req.Force.List != "chnroute6" || req.Force.Evidence == "" || hostexec.ValidateLists(req) != nil {
+			t.Fatalf("force %+v", req)
+		}
+		if rr := do(s, "PUT", "/api/lists/schedule", []byte(`{"interval_hours":1}`)); rr.Code != 200 {
+			t.Fatal(rr.Body)
+		}
+		s.runDueLists(*s.readListsSchedule().NextAt)
+		waitJob(t, s)
+		f.mu.Lock()
+		if len(f.reqs) != 2 || f.reqs[1].Force != nil || f.reqs[1].Policy != "automatic" {
+			t.Fatal("confirmation leaked into scheduled job")
+		}
+		f.mu.Unlock()
+	}
+}

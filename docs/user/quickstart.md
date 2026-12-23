@@ -1,23 +1,23 @@
-# 快速上手：十分钟从零到能上网
+# 快速上手
 
-前提都备好时，这一页大约十分钟走完。前提没备好（还没有服务器、路由器端口转发没做），先把它们准备好，时间不算在内。
+建议先在一台测试设备上确认出口、DNS 和断网保护。下面使用当前源码，首次构建时间取决于网关性能和下载速度。
 
 ## 开始之前
 
 - **网关**：一台 Debian 13 主机（amd64 或 arm64，物理机或虚拟机都行），接在家里的局域网上，网卡已有静态地址，能以 root 登录。它和家里路由器在同一个网段。下面用文档地址举例：网段 `192.0.2.0/24`，路由器 `192.0.2.1`，网关 `192.0.2.88`。
 - **远端服务器**：按你选的[拓扑模板](topologies.md)准备：至少一台境外出口；需要中继、枢纽或 IX 专线时另备。系统为 Debian 12 / 13（x86_64 或 aarch64）或 Ubuntu 20.04（aarch64），能用 SSH 密码或私钥登录。出口也可以是 Alpine 3.19 及更新的版本（x86_64 / aarch64，包括只有 200MB 内存的 LXC 小鸡）：在拓扑里把这个出口的「服务器系统」选成 Alpine；它只能直连枢纽，不支持 Mesh、WSS 和外部 SOCKS 承载，需要先装好 bash（`apk add bash`）。
 - **网络**：服务器在 NAT 后面时，路由器端口转发要提前做好（见 [FAQ](faq.md#nat-后面的中继要怎么转发端口)）。
-- 不改家里路由器的配置，也不用停掉已经在跑的其他代理网关：Meridian 与它们并行，只有你把某台设备的网关和 DNS 指过来，它才经过 Meridian。
+- 单台设备可先手动设置 IPv4 网关和 DNS。接管整个局域网或启用 IPv6 时，还需检查 DHCP、路由通告和终端的实际默认路由，见 [RouterOS 双栈指南](lan-dual-stack.md)。
 
-## 1. 安装（网关上，约 3 分钟）
+## 1. 在网关上安装
 
 ```sh
-git clone https://github.com/<owner>/meridian.git && cd meridian
-sudo bash deploy/debian/install.sh --lan-addr 192.0.2.88 --version v1.0.2
+git clone https://github.com/radowitz/Meridian.git && cd Meridian
+sudo bash deploy/debian/install.sh --lan-addr 192.0.2.88 --build
 ```
 
 - `--lan-addr` 是面板监听的局域网地址。不给时脚本会列出探测到的候选让你在终端确认。
-- `--version v1.0.2` 从 `ghcr.io/radowitz/meridian` 拉取预构建镜像（amd64 / arm64）。网关连不上 ghcr.io 时，用 `--build` 在本机从源码构建，或在另一台机器上保存镜像再用 `--image-tar` 载入，见[安装网关](install.md#参数)。
+- `--build` 使用当前源码。想安装[已发布版本](https://github.com/radowitz/Meridian/releases)时，改用 `--version` 和对应的版本号。离线安装见[安装网关](install.md#参数)。
 - 脚本同时创建 DNS 分流用的 SmartDNS 容器 `meridian-smartdns`（compose 的 `dns` profile）：已有 `/etc/smartdns/smartdns.conf` 时当场启动并确认在运行；全新安装时只创建，第 4 步「安装到网关」写好配置后由 meridian-host 启动并等它应答。已在运行的容器不动；已存在但停止的容器，有配置时启动并确认在运行，没有配置时留给 meridian-host。本机已经装了宿主 `smartdns.service`（例如发行版的 smartdns 包）时，meridian-host 重启的是这个宿主单元而不是容器，脚本也就不创建、不启动容器；要改用容器，先停用并禁用宿主单元再重跑。SmartDNS 镜像来自 Docker Hub，网关拉不到时先在别处 `docker save` 再 `docker load`。
 - 脚本结束时打印下一步命令。所有参数、重复运行和管理防火墙的说明见 [install.md](install.md)。
 

@@ -1980,7 +1980,7 @@ export default function ExitsPage() {
   const saveExit = async (next: Topology, what: string, id: string, deploy: boolean): Promise<ApiError | null> => {
     let saved: Topology;
     try {
-      const res = await api.putTopology(next, !deploy && !!next.settings.draft);
+      const res = await doc.putWorkingCopy(next, !deploy && !!next.settings.draft);
       saved = res.topology;
       doc.applyServerChange(() => res.topology);
       markApplyRequired();

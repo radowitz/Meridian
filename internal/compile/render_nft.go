@@ -233,6 +233,9 @@ func renderGatewayNFT(t model.Topology, tunnels []Tunnel, exits []ExitPlan, grou
 	writeGuardTable(&sb, lan, gatewayTunnelIfaces(tunnels), guardLastExitMark(exits, groups...), rp, usesReject(t))
 	writeAtomicReplace(&sb, tableMain)
 	sb.WriteString("table inet meridian {\n")
+	if t.Settings.DynamicLANIPv6 {
+		fmt.Fprintf(&sb, "  chain lan6_redirects {\n    type filter hook output priority filter; policy accept;\n    oifname %q icmpv6 type nd-redirect drop\n  }\n", lan)
+	}
 
 	writeSet(&sb, "chnroute", "ipv4_addr", false, nil)
 	writeSet(&sb, "chnroute6", "ipv6_addr", false, nil)
@@ -303,6 +306,10 @@ func renderGatewayNFT(t model.Topology, tunnels []Tunnel, exits []ExitPlan, grou
 		}
 	}
 
+	snp := planSniff(t, exits, groups, decisions)
+	if snp != nil {
+		sb.WriteString("  counter sniff_local_data {\n  }\n")
+	}
 	sb.WriteString("  chain classify {\n")
 	if rp != nil {
 		// Device-bound packets (from the LAN, or direct replies from ROS
@@ -339,6 +346,13 @@ func renderGatewayNFT(t model.Topology, tunnels []Tunnel, exits []ExitPlan, grou
 	// unmarked so they follow the main table instead of an exit.
 	sb.WriteString("    ip6 daddr { fe80::/10, ff00::/8, ::1 } return\n")
 	sb.WriteString("    ip daddr { 224.0.0.0/4, 255.255.255.255 } return\n")
+	// A taken-over client socket already has a fixed upstream. Its data
+	// goes to local input, not through the forwarding path. SYNs (including
+	// a reused tuple) must still see the current ordered policy. Never cache
+	// an exit, reject or domestic decision on ordinary forwarded traffic.
+	if snp != nil {
+		fmt.Fprintf(&sb, "    ct mark %s ct direction original ct state established ct status dnat tcp flags & syn == 0 ct reply proto-src %d counter name \"sniff_local_data\" meta mark set 0 return\n", hexMark(markSniff), validate.SniffListenPort)
+	}
 	// Rules in list order: the first set holding the address decides, so an
 	// address rule and a name rule keep their list order (internal/ordered).
 	for _, rp := range rules {
@@ -358,7 +372,24 @@ func renderGatewayNFT(t model.Topology, tunnels []Tunnel, exits []ExitPlan, grou
 	// Private ranges are domestic. Leaving them unmarked made them follow
 	// the main default, and the catch-all below would otherwise stuff them
 	// into the foreign tunnel.
-	fmt.Fprintf(&sb, "    ip daddr { 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } meta mark set %#x return\n", markDomestic)
+	const directIPv4 = "0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16"
+	if rp != nil {
+		// Direct replies to remote devices still have the gateway's LAN
+		// address before reverse NAT. Cover LANs outside the built-in ranges.
+		lan4 := netip.MustParsePrefix(lanNet(t))
+		covered := false
+		for _, cidr := range strings.Split(directIPv4, ", ") {
+			p := netip.MustParsePrefix(cidr)
+			if p.Bits() <= lan4.Bits() && p.Contains(lan4.Addr()) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			fmt.Fprintf(&sb, "    ip daddr %s meta mark set %#x return comment \"IPv4 LAN for remote access\"\n", lan4, markDomestic)
+		}
+	}
+	fmt.Fprintf(&sb, "    ip daddr { %s } meta mark set %#x return\n", directIPv4, markDomestic)
 	if t.Settings.LANIPv6Prefix != "" && !isULA {
 		fmt.Fprintf(&sb, "    ip6 daddr %s meta mark set %#x return\n", t.Settings.LANIPv6Prefix, markDomestic)
 	}
@@ -375,12 +406,21 @@ func renderGatewayNFT(t model.Topology, tunnels []Tunnel, exits []ExitPlan, grou
 	if q := quicChain(rules, in, markExitBase, guardLastExitMark(exits, groups...)); q != "" {
 		sb.WriteString(q)
 	}
-	snp := planSniff(t, exits, groups, decisions)
 	if snp != nil {
 		outer, none := gatewayWGOuter(t, tunnels)
 		writeSniffNFT(&sb, t, snp, in, rp, gatewayTunnelIfaces(tunnels), outer, none, sp != nil, mss4, mss6, clamps)
 	}
+	if id := t.Settings.WebRTCGroup; id != "" {
+		// CheckGroups and checkAllocations require an eligible target and
+		// its slot. As for ordinary rules, static groups use the exit mark.
+		gp, _ := groupByID(groups, id)
+		tg, _ := groupTarget(gp)
+		writeWebRTCNFT(&sb, t, rp, tg.Mark)
+	}
 	fmt.Fprintf(&sb, "  chain prerouting {\n    type filter hook prerouting priority mangle; policy accept;\n    iifname %s jump classify\n", in)
+	if t.Settings.WebRTCGroup != "" {
+		fmt.Fprintf(&sb, "    iifname %s meta mark %#x-%#x meta l4proto udp ct direction original jump webrtc\n", in, markExitBase, guardLastExitMark(exits, groups...))
+	}
 	if snp != nil {
 		// Before relay_share: a redirected SYN carries markSniff, so it is
 		// outside the exit-mark range and gets no relay assignment.
@@ -501,6 +541,9 @@ func renderGatewayNFT(t model.Topology, tunnels []Tunnel, exits []ExitPlan, grou
 		if t.Settings.LANIPv6Prefix != "" {
 			fmt.Fprintf(&sb, "    ip6 saddr %s meta mark %#x snat to %s\n", t.Settings.LANIPv6Prefix, m.Mark, m.TransitV6)
 		}
+		if t.Settings.DynamicLANIPv6 {
+			fmt.Fprintf(&sb, "    iifname %q ip6 saddr 2000::/3 meta mark %#x snat to %s\n", lan, m.Mark, m.TransitV6)
+		}
 		if rp != nil {
 			fmt.Fprintf(&sb, "    ip saddr %s meta mark %#x snat to %s\n", rp.V4, m.Mark, m.TransitV4)
 			fmt.Fprintf(&sb, "    ip6 saddr %s meta mark %#x snat to %s\n", rp.V6, m.Mark, m.TransitV6)
@@ -535,6 +578,31 @@ func renderGatewayNFT(t model.Topology, tunnels []Tunnel, exits []ExitPlan, grou
 	}
 	sb.WriteString("  }\n}\n")
 	return sb.String()
+}
+
+// UDP stays in ct state new until the first reply. Only the unconfirmed
+// packet can choose the exit, before transit_snat fixes the source address.
+// Reserve label bit 62 for the flow, leaving the relay's ct mark untouched.
+func writeWebRTCNFT(sb *strings.Builder, t model.Topology, rp *remotePlan, mark uint32) {
+	// nft interprets every ct label operand as a bit index, including
+	// the comparison RHS. Zero would select bit 0, not an empty mask.
+	const labelBit = 62
+	skip4, skip6 := sniffSkip(t, rp)
+	sb.WriteString("  chain webrtc {\n")
+	fmt.Fprintf(sb, "    ct status confirmed ct label & %[1]d != %[1]d return\n", labelBit)
+	sb.WriteString("    udp dport { 53, 853 } return\n")
+	sb.WriteString("    fib daddr type local return\n")
+	fmt.Fprintf(sb, "    ip daddr { %s } return\n", strings.Join(skip4, ", "))
+	fmt.Fprintf(sb, "    ip6 daddr { %s } return\n", strings.Join(skip6, ", "))
+	sb.WriteString("    ip daddr { 100.64.0.0/10, 240.0.0.0/4 } return\n")
+	sb.WriteString("    ip daddr @endpoint_tunnel4 return\n")
+	sb.WriteString("    ip6 daddr @endpoint_tunnel6 return\n")
+	// UDP header (8) + STUN header (20), padded to four bytes. From the
+	// transport header, bit 64 starts type (top two bits clear) and
+	// message length (low two bits clear), then the RFC 8489 cookie.
+	fmt.Fprintf(sb, "    ct state new ct status & confirmed == 0 udp length >= 28 udp length & 3 == 0 @th,64,16 & 0xc000 == 0 @th,80,16 & 0x0003 == 0 @th,96,32 0x2112a442 ct label set ct label | %d\n", labelBit)
+	fmt.Fprintf(sb, "    ct label & %[1]d == %[1]d meta mark set %#x\n", labelBit, mark)
+	sb.WriteString("  }\n\n")
 }
 
 func renderExitNFT(t model.Topology, n model.Node, tunnels []Tunnel, exits []ExitPlan, groups []GroupPlan, mss nodeMSS) string {
@@ -832,9 +900,8 @@ func gatewayTunnelIfaces(tunnels []Tunnel) []string {
 //     the routes script deliberately leaves without an iif rule), and
 //     DNS/DoT that escaped the hijack.
 //
-// It hooks forward only, so RA, ND and traffic to the gateway itself
-// (input) are not affected, and traffic arriving from a tunnel is not
-// matched.
+// The separate output hook only blocks misrouted tunnel DNS. Neither
+// hook filters RA, ND or traffic delivered to local input.
 //
 // With remote access on (rp != nil) the ingress set is the LAN NIC plus mra
 // with the same rules; mra is never in tunnelIfaces, so an exit mark can
@@ -886,13 +953,21 @@ func writeGuardTable(sb *strings.Builder, lan string, tunnelIfaces []string, las
 		fmt.Fprintf(sb, "    iifname %s meta mark %#x reject with icmpx port-unreachable comment \"reject rules: ICMP port unreachable\"\n", in, markReject)
 	}
 	fmt.Fprintf(sb, "    iifname %s counter drop comment \"fail closed: unclassified or misrouted LAN traffic, v4 and v6\"\n", in)
+	sb.WriteString("  }\n")
+	// A lower-metric route from another administrator survives ip route
+	// replace. Never let a local lookup of a tunnel resolver leave via ROS,
+	// even between periodic drift checks or during compensation.
+	sb.WriteString("  chain tunnel_dns {\n    type filter hook output priority filter; policy accept;\n")
+	fmt.Fprintf(sb, "    oifname %q ip6 daddr fd66::/48 meta l4proto { udp, tcp } th dport 53 counter drop\n", lan)
 	sb.WriteString("  }\n}\n")
 }
 
 func writeSet(sb *strings.Builder, name, typ string, timeout bool, elements []string) {
 	flags := "interval"
 	if timeout {
-		flags = "interval, timeout"
+		// SmartDNS adds individual A/AAAA answers. CIDR entries have
+		// separate interval sets and do not need timeouts.
+		flags = "timeout"
 	}
 	fmt.Fprintf(sb, "  set %s {\n    type %s\n    flags %s\n", name, typ, flags)
 	if len(elements) > 0 {
@@ -1026,7 +1101,7 @@ func quicChain(rules []rulePlan, in string, first, last uint32) string {
 
 // Traffic counter names, read by hostexec (GET /v1/traffic). The order is
 // the API's order; renaming one is a protocol change.
-var TrafficCounterNames = []string{"traffic_up_domestic", "traffic_up_foreign", "traffic_down_domestic", "traffic_down_foreign"}
+var TrafficCounterNames = []string{"traffic_up_domestic", "traffic_up_foreign", "traffic_down_domestic", "traffic_down_foreign", "traffic_ipv4", "traffic_ipv6"}
 
 // writeTrafficCounters adds named byte/packet counters for forwarded
 // throughput. The chain only counts: no verdict, no mark or ct change, so
@@ -1065,16 +1140,28 @@ func writeTrafficCounters(sb *strings.Builder, in, lan string, tunnelIfaces []st
 	for _, n := range TrafficCounterNames {
 		fmt.Fprintf(sb, "  counter %s {\n  }\n", n)
 	}
+	// The inet family has exactly two network protocols. Count each match
+	// once by direction and once by protocol, including the forwarder's
+	// upstream socket (which may use a different family from its client).
+	count := func(direction, comment, format string, args ...any) {
+		match := fmt.Sprintf(format, args...)
+		if comment != "" {
+			comment = fmt.Sprintf(" comment %q", comment)
+		}
+		for _, family := range []string{"ipv4", "ipv6"} {
+			fmt.Fprintf(sb, "    %s meta nfproto %s counter name %q counter name %q%s\n", match, family, direction, "traffic_"+family, comment)
+		}
+	}
 	sb.WriteString("  chain traffic {\n    type filter hook forward priority filter + 10; policy accept;\n")
-	fmt.Fprintf(sb, "    iifname %s meta mark %#x counter name \"traffic_up_domestic\"\n", in, markDomestic)
-	fmt.Fprintf(sb, "    iifname %s meta mark %#x-%#x counter name \"traffic_up_foreign\"\n", in, markExitBase, lastExitMark)
-	fmt.Fprintf(sb, "    ct direction reply iifname \"%s\" oifname %s counter name \"traffic_down_domestic\"\n", lan, in)
+	count("traffic_up_domestic", "", "iifname %s meta mark %#x", in, markDomestic)
+	count("traffic_up_foreign", "", "iifname %s meta mark %#x-%#x", in, markExitBase, lastExitMark)
+	count("traffic_down_domestic", "", "ct direction reply iifname \"%s\" oifname %s", lan, in)
 	if len(tunnelIfaces) > 0 {
 		quoted := make([]string, len(tunnelIfaces))
 		for i, name := range tunnelIfaces {
 			quoted[i] = "\"" + name + "\""
 		}
-		fmt.Fprintf(sb, "    ct direction reply iifname { %s } oifname %s counter name \"traffic_down_foreign\"\n", strings.Join(quoted, ", "), in)
+		count("traffic_down_foreign", "", "ct direction reply iifname { %s } oifname %s", strings.Join(quoted, ", "), in)
 	}
 	if !sniff {
 		sb.WriteString("  }\n\n")
@@ -1092,15 +1179,15 @@ func writeTrafficCounters(sb *strings.Builder, in, lan string, tunnelIfaces []st
 		tun = "{ " + strings.Join(quoted, ", ") + " }"
 	}
 	sb.WriteString("  chain traffic_sniff_out {\n    type filter hook output priority filter + 20; policy accept;\n")
-	fmt.Fprintf(sb, "    meta skuid %d ct direction original meta l4proto tcp tcp dport != 53 meta mark & %s == %#x oifname \"%s\" counter name \"traffic_up_domestic\" comment \"the forwarder's direct connections\"\n", SniffUID, hexMark(markNoShare), markDomestic, lan)
+	count("traffic_up_domestic", "the forwarder's direct connections", "meta skuid %d ct direction original meta l4proto tcp tcp dport != 53 meta mark & %s == %#x oifname \"%s\"", SniffUID, hexMark(markNoShare), markDomestic, lan)
 	if tun != "" {
-		fmt.Fprintf(sb, "    meta skuid %d ct direction original meta l4proto tcp tcp dport != 53 meta mark & %s %#x-%#x oifname %s counter name \"traffic_up_foreign\" comment \"the forwarder's tunnelled connections\"\n", SniffUID, hexMark(markNoShare), markExitBase, lastExitMark, tun)
+		count("traffic_up_foreign", "the forwarder's tunnelled connections", "meta skuid %d ct direction original meta l4proto tcp tcp dport != 53 meta mark & %s %#x-%#x oifname %s", SniffUID, hexMark(markNoShare), markExitBase, lastExitMark, tun)
 	}
 	sb.WriteString("  }\n")
 	sb.WriteString("  chain traffic_sniff_in {\n    type filter hook input priority filter + 10; policy accept;\n")
-	fmt.Fprintf(sb, "    ct direction reply meta l4proto tcp tcp sport != 53 meta skuid %d iifname \"%s\" counter name \"traffic_down_domestic\"\n", SniffUID, lan)
+	count("traffic_down_domestic", "", "ct direction reply meta l4proto tcp tcp sport != 53 meta skuid %d iifname \"%s\"", SniffUID, lan)
 	if tun != "" {
-		fmt.Fprintf(sb, "    ct direction reply meta l4proto tcp tcp sport != 53 meta skuid %d iifname %s counter name \"traffic_down_foreign\"\n", SniffUID, tun)
+		count("traffic_down_foreign", "", "ct direction reply meta l4proto tcp tcp sport != 53 meta skuid %d iifname %s", SniffUID, tun)
 	}
 	sb.WriteString("  }\n\n")
 }

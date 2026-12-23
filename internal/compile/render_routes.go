@@ -100,6 +100,9 @@ func renderGatewayRoutes(sb *strings.Builder, t model.Topology, tunnels []Tunnel
 		sb.WriteString("ip -6 route replace blackhole default metric 32767 table 100\n")
 		fmt.Fprintf(sb, "ip -6 route replace %s dev %s table 102\n", lan6, lanQ)
 	}
+	if t.Settings.DynamicLANIPv6 {
+		writeDynamicLANIPv6Routes(sb, tunnels, lanQ, llaQ, planRemote(t))
+	}
 	// Table 102 is the foreign path. LAN destinations stay on the LAN NIC.
 	// The blackhole default is what remains if the WireGuard device route
 	// disappears, so the lookup cannot fall through to ROS.
@@ -198,6 +201,37 @@ func renderGatewayRoutes(sb *strings.Builder, t model.Topology, tunnels []Tunnel
 		remoteRouteCommands(sb, rp)
 	}
 	fmt.Fprintf(sb, "# failover companions: udp=%s wss=%s direct_wss=%s\n", ifaceOrDash(udp), ifaceOrDash(wss), ifaceOrDash(direct))
+}
+
+// Keep dynamic PD routes in main, where the RA client owns their lifetime.
+// An unmarked WireGuard reply to an expired prefix must never take a default.
+func writeDynamicLANIPv6Routes(sb *strings.Builder, tunnels []Tunnel, lanQ, llaQ string, rp *remotePlan) {
+	const (
+		domesticPriority   = prioDomestic - 1
+		returnPriority     = prioDomestic + 1
+		returnDropPriority = prioDomestic + 2
+	)
+	fmt.Fprintf(sb, "del_rule ip -6 rule del priority %d fwmark %#x lookup %d\n", domesticPriority, markDomestic, tableDynamicLANDomestic)
+	fmt.Fprintf(sb, "del_rule ip -6 rule del priority %d to 2000::/3 lookup main suppress_prefixlength 0\n", returnPriority)
+	fmt.Fprintf(sb, "del_rule ip -6 rule del priority %d to 2000::/3 unreachable\n", returnDropPriority)
+	// Remove legacy static GUA LAN routes from the managed policy tables.
+	// There is no corresponding static LAN route in main on the gateway.
+	for _, table := range []int{100, 102} {
+		fmt.Fprintf(sb, "ip -6 route flush table %d dev %s root 2000::/3 2>/dev/null || true\n", table, lanQ)
+	}
+	// The domestic mark also covers the remote-access pool. Let table 100
+	// handle that prefix, including its blackhole fallback if mra is down.
+	fmt.Fprintf(sb, "ip -6 route flush table %d type throw 2>/dev/null || true\n", tableDynamicLANDomestic)
+	if rp != nil {
+		fmt.Fprintf(sb, "ip -6 route replace throw %s table %d\n", rp.V6, tableDynamicLANDomestic)
+	}
+	fmt.Fprintf(sb, "ip -6 route replace blackhole default metric 32767 table %d\n", tableDynamicLANDomestic)
+	fmt.Fprintf(sb, "ip -6 route replace default via %s dev %s table %d\n", llaQ, lanQ, tableDynamicLANDomestic)
+	fmt.Fprintf(sb, "ip -6 rule add priority %d iif %s to 2000::/3 fwmark %#x lookup %d\n", domesticPriority, lanQ, markDomestic, tableDynamicLANDomestic)
+	for _, iface := range gatewayTunnelIfaces(tunnels) {
+		fmt.Fprintf(sb, "ip -6 rule add priority %d iif %q to 2000::/3 lookup main suppress_prefixlength 0\n", returnPriority, iface)
+		fmt.Fprintf(sb, "ip -6 rule add priority %d iif %q to 2000::/3 unreachable\n", returnDropPriority, iface)
+	}
 }
 
 // writeHarden sets rp_filter=2 and turns ICMP redirects off on exactly the

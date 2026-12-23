@@ -29,6 +29,8 @@ import (
 // relays are staggered: relay i (of n) is first due interval·i/n after the
 // log was started, then every interval after its previous test; a failed
 // test is retried after a sixth of the interval (at least two minutes).
+// Sustained healthy downloads can defer a due test (download.go). This
+// never advances a clock: each kick rechecks the evidence from scratch.
 // The test connects from the leg's gateway address to the relay's, on the
 // leg the controller uses, with the relay's route mark (SO_MARK: its own
 // table, which only points at that leg) and bound to the leg (SO_BINDTODEVICE):
@@ -65,6 +67,7 @@ const (
 // SpeedRelayLog is one relay's part of the log.
 type SpeedRelayLog struct {
 	LastAttempt int64         `json:"last_attempt"`
+	LastConfig  string        `json:"last_config,omitempty"`
 	Samples     []SpeedSample `json:"samples"`
 	Verdict     QoSVerdict    `json:"verdict"`
 }
@@ -143,7 +146,13 @@ func speedInterval(c Config) int64 {
 // DueRelay picks the relay to test now ("" when none is due). Disabled
 // relays are not tested.
 func DueRelay(c Config, l *SpeedLog, now int64) string {
-	if c.SpeedPort == 0 || c.Settings.SpeedTestOff {
+	return DueSpeedTest(c, l, nil, now)
+}
+
+// DueSpeedTest applies the usual schedule, omitting only relays whose
+// downloads still prove sufficient speed. Skips take no scheduling slot.
+func DueSpeedTest(c Config, l *SpeedLog, st *State, now int64) string {
+	if c.SpeedPort == 0 || c.Settings.SpeedTestOff || len(c.Relays) == 0 {
 		return ""
 	}
 	iv := speedInterval(c)
@@ -181,7 +190,7 @@ func DueRelay(c Config, l *SpeedLog, now int64) string {
 				dueAt = now
 			}
 		}
-		if dueAt <= now && (best == "" || dueAt < bestAt) {
+		if dueAt <= now && (best == "" || dueAt < bestAt) && !canDeferSpeedTest(c, r, rl, st, now) {
 			best, bestAt = r.ID, dueAt
 		}
 	}
@@ -202,6 +211,8 @@ type Dialer func(ctx context.Context, leg Leg, mark uint32, port int) (net.Conn,
 
 // SpeedTester runs one test.
 type SpeedTester struct {
+	// State is optional. Without current evidence every due test runs.
+	State *State
 	// Dial defaults to the marked, device-bound dialer (dialMarked).
 	Dial Dialer
 	// Run checks the route ("ip route get"); nil: ExecRunner.
@@ -325,7 +336,7 @@ func SpeedRun(ctx context.Context, c Config, l *SpeedLog, now int64, tester Spee
 	if l.Started == 0 {
 		l.Started = now
 	}
-	id := DueRelay(c, l, now)
+	id := DueSpeedTest(c, l, tester.State, now)
 	if id == "" {
 		return "", false
 	}
@@ -350,6 +361,7 @@ func SpeedRun(ctx context.Context, c Config, l *SpeedLog, now int64, tester Spee
 	x = FoldSample(&rl.Verdict, rl.Samples, x, c.Settings, NominalKbps(c.Settings, id))
 	rl.Samples = append(rl.Samples, x)
 	rl.LastAttempt = now
+	rl.LastConfig = c.Hash()
 	l.LastRun = now
 	l.prune(c, now)
 	return id, true
@@ -424,8 +436,11 @@ func RunSpeedTest(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), SpeedTimeout+15*time.Second)
 	defer cancel()
-	id, ran := SpeedRun(ctx, c, l, now, SpeedTester{}, reach, legOf)
+	id, ran := SpeedRun(ctx, c, l, now, SpeedTester{State: st}, reach, legOf)
 	if !ran {
+		if due := DueRelay(c, l, now); due != "" {
+			fmt.Fprintf(stdout, "%s deferred: sustained business download\n", due)
+		}
 		if l.LastRun == 0 && l.Started == now {
 			// First run: remember the stagger origin.
 			_ = saveSpeedLog(*logPath, l)

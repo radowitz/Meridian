@@ -2390,6 +2390,10 @@ func (e *eval) ra() {
 		if st.Default {
 			what = "默认路由"
 		}
+		if st.AcceptRA == "0" && st.Networkd {
+			e.add(Info, CodeRAKept, n, n+" 由 systemd-networkd 管理，已明确启用 RA 和 DHCPv6。开启转发时保留现有管理方式。", "")
+			continue
+		}
 		switch st.AcceptRA {
 		case "1":
 			kept = append(kept, n+"（"+what+"）")
@@ -2403,7 +2407,7 @@ func (e *eval) ra() {
 			}
 			e.add(Blocking, CodeRAUnmanaged, n,
 				fmt.Sprintf("%s 的 IPv6 %s来自路由通告，但它的 accept_ra 是 %s：通告由用户态程序（systemd-networkd、NetworkManager 等）处理，打开 IPv6 转发后它是否还接受通告无法确认。这个节点要转发 IPv6，装上后这台主机的 IPv6 可能在几分钟或几小时后静默断掉，影响已有的服务。", n, what, cur),
-				"任选其一后重新预检：在这个节点上关掉 IPv6 出口（拓扑里的「IPv6 出口」，不再中转 IPv6 时面板不打开 IPv6 转发）；或让这块网卡的 IPv6 不依赖通告（静态地址和默认路由）；或把内核处理通告的方式改回内核（accept_ra=1，并在网络管理程序里关掉它自己的 RA 处理）。面板不改网络管理程序的配置。")
+				"若用 systemd-networkd 管理 DHCPv6，请在该接口配置中明确启用 IPv6AcceptRA=yes，再重新预检。也可以任选其一后重新预检：在这个节点上关掉 IPv6 出口（拓扑里的「IPv6 出口」，不再中转 IPv6 时面板不打开 IPv6 转发）；或让这块网卡的 IPv6 不依赖通告（静态地址和默认路由）；或把内核处理通告的方式改回内核（accept_ra=1，并在网络管理程序里关掉它自己的 RA 处理）。面板不改网络管理程序的配置。")
 		}
 	}
 	if len(kept) == 0 && len(already) == 0 {

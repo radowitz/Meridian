@@ -87,9 +87,9 @@ const (
 type Source struct {
 	Name string `json:"name"`
 	// GeositeBase + "/" + category name is a v2fly data file.
-	GeositeBase string `json:"geosite_base"`
-	// ChnrouteBase + "/china.txt" and "/china6.txt".
-	ChnrouteBase string `json:"chnroute_base"`
+	GeositeBase  string `json:"geosite_base"`
+	Chnroute4URL string `json:"chnroute4_url"`
+	Chnroute6URL string `json:"chnroute6_url"`
 }
 
 const (
@@ -103,14 +103,27 @@ var (
 	Domestic = Source{
 		Name:         SourceDomestic,
 		GeositeBase:  "https://cdn.jsdelivr.net/gh/v2fly/domain-list-community@master/data",
-		ChnrouteBase: "https://cdn.jsdelivr.net/gh/gaoyifan/china-operator-ip@ip-lists",
+		Chnroute4URL: "https://cdn.jsdelivr.net/gh/misakaio/chnroutes2@master/chnroutes.txt",
+		Chnroute6URL: "https://cdn.jsdelivr.net/gh/mayaxcn/china-ip-list@master/chnroute_v6.txt",
 	}
 	Overseas = Source{
 		Name:         SourceOverseas,
 		GeositeBase:  "https://raw.githubusercontent.com/v2fly/domain-list-community/master/data",
-		ChnrouteBase: "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists",
+		Chnroute4URL: "https://raw.githubusercontent.com/misakaio/chnroutes2/master/chnroutes.txt",
+		Chnroute6URL: "https://raw.githubusercontent.com/mayaxcn/china-ip-list/master/chnroute_v6.txt",
 	}
 )
+
+func (s Source) listURL(list string) string {
+	switch list {
+	case "chnroute4":
+		return s.Chnroute4URL
+	case "chnroute6":
+		return s.Chnroute6URL
+	default:
+		return s.GeositeBase + "/" + strings.TrimPrefix(list, "geosite:")
+	}
+}
 
 // Order is the source sequence a policy tries.
 func Order(p Policy) []Source {
@@ -150,7 +163,8 @@ func WithEnv(srcs []Source, getenv func(string) string) ([]Source, error) {
 			if err := CheckBase(v); err != nil {
 				return nil, fmt.Errorf("%s: %w", EnvChnrouteBase, err)
 			}
-			out[i].ChnrouteBase = strings.TrimRight(v, "/")
+			base := strings.TrimRight(v, "/")
+			out[i].Chnroute4URL, out[i].Chnroute6URL = base+"/china.txt", base+"/china6.txt"
 		}
 	}
 	return out, nil
@@ -785,15 +799,17 @@ type Request struct {
 	// Rules re-derives the ordered domain-sets even when no geosite list
 	// changed (after a rule-set activation).
 	Rules bool
+	Force *ForceShrink
 }
 
 // Attempt is one source tried for one list.
 type Attempt struct {
-	Source     string `json:"source"`
-	URL        string `json:"url"`
-	OK         bool   `json:"ok"`
-	Error      string `json:"error,omitempty"`
-	DurationMS int64  `json:"duration_ms"`
+	Source     string  `json:"source"`
+	URL        string  `json:"url"`
+	OK         bool    `json:"ok"`
+	Error      string  `json:"error,omitempty"`
+	DurationMS int64   `json:"duration_ms"`
+	Shrink     *Shrink `json:"shrink,omitempty"`
 }
 
 // Published describes the version of a list that is live on the host.
@@ -814,6 +830,7 @@ type ListResult struct {
 	// previous version (Current, if any) stays live.
 	Updated bool `json:"updated"`
 	Kept    bool `json:"kept"`
+	Forced  bool `json:"forced,omitempty"`
 	// Source/URL/Count describe what this run published (Updated only).
 	Source  string         `json:"source,omitempty"`
 	URL     string         `json:"url,omitempty"`
@@ -956,7 +973,12 @@ func SavedBatchPath(dir string) string { return filepath.Join(dir, "lists", "chn
 
 // ReadStatus loads dir's status (empty when none was written).
 func ReadStatus(dir string) (Status, error) {
-	st := Status{Published: map[string]Published{}}
+	st, err := readStoredStatus(dir)
+	return st.Status, err
+}
+
+func readStoredStatus(dir string) (storedStatus, error) {
+	st := storedStatus{Status: Status{Published: map[string]Published{}}}
 	b, err := os.ReadFile(StatusPath(dir))
 	if errors.Is(err, os.ErrNotExist) {
 		return st, nil
@@ -965,7 +987,7 @@ func ReadStatus(dir string) (Status, error) {
 		return st, err
 	}
 	if err := json.Unmarshal(b, &st); err != nil {
-		return Status{Published: map[string]Published{}}, fmt.Errorf("status.json: %v", err)
+		return storedStatus{Status: Status{Published: map[string]Published{}}}, fmt.Errorf("status.json: %v", err)
 	}
 	if st.Published == nil {
 		st.Published = map[string]Published{}
@@ -1012,15 +1034,28 @@ func (u *Updater) Run(ctx context.Context, req Request) Report {
 		if rep.Error == "" {
 			rep.Error = "no source for policy " + string(req.Policy)
 		}
+		if req.Force != nil {
+			rep.Error = "无法核对名单来源，请先正常更新名单：" + rep.Error
+		}
 		return finish()
 	}
 	for _, s := range srcs {
 		rep.Sources = append(rep.Sources, s.Name)
 	}
-	st, err := ReadStatus(u.Dir)
+	st, err := readStoredStatus(u.Dir)
 	if err != nil {
 		rep.Warnings = append(rep.Warnings, "previous status unreadable, starting a new one: "+err.Error())
 	}
+
+	var expected binding
+	if req.Force != nil {
+		expected, err = u.confirm(req, srcs, st)
+		if err != nil {
+			rep.Error = err.Error()
+			return finish()
+		}
+	}
+	st.Bindings = nil
 
 	// 1. Download and check, nothing published yet.
 	// Candidates point into rep.Lists: its capacity covers every list, so
@@ -1033,7 +1068,7 @@ func (u *Updater) Run(ctx context.Context, req Request) Report {
 	}
 	for i, name := range req.Geosite {
 		res := &rep.Lists[i]
-		prev := countLines(filepath.Join(u.geoDir(), FileName(name)+".txt"))
+		prev := u.baseline(res.List)
 		for _, src := range srcs {
 			c := closures[src.Name]
 			if c == nil {
@@ -1041,13 +1076,16 @@ func (u *Updater) Run(ctx context.Context, req Request) Report {
 				closures[src.Name] = c
 			}
 			start := time.Now()
-			url := src.GeositeBase + "/" + name
+			url := src.listURL(res.List)
 			ex, err := u.expandFrom(ctx, c, name)
 			if err == nil && len(ex.Domains) == 0 {
 				err = errors.New("no domain a SmartDNS domain-set can hold")
 			}
 			if err == nil {
-				err = shrinkCheck(prev, len(ex.Domains))
+				err = st.checkSize(req.Force, expected, res.List, src.Name, prev, len(ex.Domains), func() []byte { return []byte(strings.Join(ex.Domains, "\n")) })
+			}
+			if req.Force != nil {
+				err = forceFailure(ctx, err)
 			}
 			res.Attempts = append(res.Attempts, attempt(src, url, start, err))
 			if err == nil {
@@ -1059,11 +1097,11 @@ func (u *Updater) Run(ctx context.Context, req Request) Report {
 	var chns []*chnCandidate
 	if req.Chnroute {
 		for _, fam := range chnFamilies {
+			if req.Force != nil && fam.List != req.Force.List {
+				continue
+			}
 			rep.Lists = append(rep.Lists, ListResult{List: fam.List, Kind: KindChnroute})
-		}
-		base := len(rep.Lists) - len(chnFamilies)
-		for i, fam := range chnFamilies {
-			res := &rep.Lists[base+i]
+			res := &rep.Lists[len(rep.Lists)-1]
 			minN := MinChnroute4
 			if u.MinChnroute4 > 0 {
 				minN = u.MinChnroute4
@@ -1074,19 +1112,25 @@ func (u *Updater) Run(ctx context.Context, req Request) Report {
 					minN = u.MinChnroute6
 				}
 			}
-			prev := countLines(filepath.Join(u.stateDir(), fam.File))
+			prev := u.baseline(res.List)
 			for _, src := range srcs {
 				start := time.Now()
-				url := src.ChnrouteBase + "/" + fam.File
+				url := src.listURL(res.List)
 				sctx, cancel := context.WithTimeout(ctx, u.sourceTimeout())
 				b, err := u.Get.Get(sctx, url)
+				if err == nil {
+					err = sctx.Err()
+				}
 				cancel()
 				var ps []netip.Prefix
 				if err == nil {
 					ps, err = ParsePrefixes(fam.V4, b, minN)
 				}
 				if err == nil {
-					err = shrinkCheck(prev, len(ps))
+					err = st.checkSize(req.Force, expected, res.List, src.Name, prev, len(ps), func() []byte { return b })
+				}
+				if req.Force != nil {
+					err = forceFailure(ctx, err)
 				}
 				res.Attempts = append(res.Attempts, attempt(src, url, start, err))
 				if err == nil {
@@ -1100,11 +1144,17 @@ func (u *Updater) Run(ctx context.Context, req Request) Report {
 	// 2. Publish under the lock.
 	unlock := func() {}
 	locked := true
-	if u.Lock != nil {
+	if req.Force != nil && len(geos)+len(chns) != 1 {
+		rep.Error = rep.Lists[0].Attempts[0].Error
+		locked = false
+	} else if u.Lock != nil {
 		ul, err := u.Lock(ctx)
 		if err != nil {
 			// Nothing on the host is touched, not even an empty seed file.
 			rep.Error = "not published: " + err.Error()
+			if req.Force != nil {
+				rep.Error = "未能强制更新，已保留旧版：" + err.Error()
+			}
 			locked = false
 		} else {
 			unlock = ul
@@ -1115,9 +1165,19 @@ func (u *Updater) Run(ctx context.Context, req Request) Report {
 		if !locked {
 			return
 		}
+		if f := req.Force; f != nil {
+			if u.baseline(f.List).hash != expected.Baseline {
+				rep.Error = errStale.Error()
+				return
+			}
+			if ctx.Err() != nil {
+				rep.Error = forceFailure(ctx, ctx.Err()).Error()
+				return
+			}
+		}
 		if err := os.MkdirAll(u.stateDir(), 0o755); err != nil {
 			rep.Error = err.Error()
-			geos, chns = nil, nil
+			return
 		}
 		for _, g := range geos {
 			name := strings.TrimPrefix(g.res.List, "geosite:")
@@ -1134,6 +1194,10 @@ func (u *Updater) Run(ctx context.Context, req Request) Report {
 			st.Published[g.res.List] = Published{Source: g.src.Name, URL: g.url, UpdatedAt: u.now(), Count: len(g.ex.Domains), Files: g.ex.Files}
 			rep.DNSChanged = true
 		}
+		if req.Force != nil && len(geos) > 0 && !geos[0].res.Updated {
+			rep.Error = "名单未能发布，已保留旧版：" + geos[0].res.Error
+			return
+		}
 		// SmartDNS must find every configured file; a missing one is
 		// created empty (the previous behaviour), never a populated one.
 		for _, name := range req.Geosite {
@@ -1144,12 +1208,16 @@ func (u *Updater) Run(ctx context.Context, req Request) Report {
 			}
 		}
 		if len(req.Keywords) > 0 {
-			rep.Lists = append(rep.Lists, u.keywords(req.Keywords, &st, &rep)...)
+			rep.Lists = append(rep.Lists, u.keywords(req.Keywords, &st.Status, &rep)...)
 		}
 		if len(chns) > 0 {
-			if u.publishChnroute(ctx, chns, &st) {
+			if u.publishChnroute(ctx, chns, &st.Status) {
 				rep.ChnrouteChanged = true
 			}
+		}
+		if req.Force != nil && len(chns) > 0 && !chns[0].res.Updated {
+			rep.Error = "地址名单未能发布，已保留旧版：" + chns[0].res.Error
+			return
 		}
 		// Every geosite or keyword file can change which rule owns a name:
 		// re-derive after publishing them (and when asked to).
@@ -1168,6 +1236,12 @@ func (u *Updater) Run(ctx context.Context, req Request) Report {
 		total++
 		if r.Updated {
 			updated++
+			if req.Force != nil && req.Force.List == r.List {
+				r.Forced = r.Error == ""
+				if !r.Forced {
+					rep.Error = "地址名单已加载，但保存失败，请检查网关存储后重新更新：" + r.Error
+				}
+			}
 		} else {
 			r.Kept = true
 			if r.Error == "" {
@@ -1210,7 +1284,11 @@ func (u *Updater) expandFrom(ctx context.Context, c *closure, name string) (Expa
 	if err != nil {
 		return Expanded{}, err
 	}
-	return Expand(name, files, u.Limits)
+	ex, err := Expand(name, files, u.Limits)
+	if err == nil {
+		err = sctx.Err()
+	}
+	return ex, err
 }
 
 func (u *Updater) keywords(kws []Keyword, st *Status, rep *Report) []ListResult {
@@ -1352,7 +1430,7 @@ func fileOf(list string) string {
 	return ""
 }
 
-func (u *Updater) writeStatus(st Status) error {
+func (u *Updater) writeStatus(st storedStatus) error {
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
@@ -1360,19 +1438,10 @@ func (u *Updater) writeStatus(st Status) error {
 	return writeAtomic(StatusPath(u.Dir), b, 0o644)
 }
 
-// shrinkCheck refuses a list that lost more than half of a sizeable
-// previous version: the typical shape of a truncated or wrong file.
-func shrinkCheck(prev, next int) error {
-	if prev >= 200 && next*2 < prev {
-		return fmt.Errorf("only %d entries where the published list has %d: refusing a shrink by more than half", next, prev)
-	}
-	return nil
-}
-
-func countLines(path string) int {
+func readBaseline(path string) baseline {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return 0
+		return baseline{}
 	}
 	n := 0
 	for _, l := range strings.Split(string(b), "\n") {
@@ -1380,7 +1449,7 @@ func countLines(path string) int {
 			n++
 		}
 	}
-	return n
+	return baseline{count: n, hash: digest(b)}
 }
 
 func attempt(src Source, url string, start time.Time, err error) Attempt {

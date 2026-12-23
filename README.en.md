@@ -2,17 +2,18 @@
 
 <h1 align="center">Meridian</h1>
 
-<p align="center">A split-routing gateway for your home LAN: domestic traffic goes direct, foreign traffic follows your rules over your own servers, and when a tunnel fails it stops instead of silently leaking onto the home uplink.</p>
+<p align="center">A self-hosted LAN gateway that routes domestic traffic directly and sends selected traffic through your own exits. If a tunnel fails, the gateway blocks traffic assigned to it.</p>
 
 <p align="center"><a href="README.md">简体中文</a> · English · License <code>AGPL-3.0-only</code></p>
 
 ## Why Meridian
 
-- **Nothing to install on devices**: point a device's gateway and DNS at it and you are done. No Fake-IP; your home router and any existing proxy gateway stay untouched, and only devices pointed at Meridian go through it.
-- **Fails closed, never leaks**: when a tunnel is down the traffic is blocked; DNS is always intercepted and known DoH endpoints are blocked, so nothing falls back to the home uplink.
-- **Paths that switch by themselves**: exit through a domestic relay, an overseas hub or a dedicated line; several relays share load by path quality, a standby hub takes over when the main path fails, and region groups move to the next exit in order.
-- **One web panel for everything**: topology, rules, exits, deployment, connection and DNS logs, and unlock probes, with live per-connection speeds.
-- **Changes you can roll out safely**: read-only preflight, ordered rollout, automatic compensation on failure and one-click rollback.
+- **Start with one device.** Point its IPv4 gateway and DNS at Meridian. To route IPv6, also configure the client's default IPv6 route. See the [RouterOS dual-stack guide](docs/user/lan-dual-stack.md).
+- **See where traffic goes.** The overview shows rolling 24-hour usage by default. Switch to the last 60 seconds or seven days to compare domestic and international traffic and the IPv4 and IPv6 shares by bytes. Connection logs show the rule and destination.
+- **Detect silent failures.** When a relay still answers ping but TCP traffic repeatedly gets no replies, Meridian can reduce its weight or remove it from rotation. Recovery starts with a limited share of new connections.
+- **Roll out changes in stages.** Run preflight checks before installing changes. Previewing an unsaved topology preserves the stored WSS certificates and paths.
+
+[Quick start](#quick-start) · [Upgrade and rollback](docs/user/upgrade-rollback.md) · [Changelog](CHANGELOG.md) · [Benchmarks](docs/performance-local.md)
 
 ```mermaid
 flowchart LR
@@ -73,29 +74,30 @@ LAN device ─┬─ DNS (53/853 always hijacked) → SmartDNS resolves by rule,
 
 - **Routing**: an ordered rule list, first match decides (region group, exit, direct, reject), then the domestic list, chnroute and the default group. The gateway classifies by the addresses it learns from DNS.
 - **Name sniffing** (optional): reads the name from TLS SNI / HTTP `Host` before choosing a path, so devices that bypass the gateway DNS are still routed by name.
-- **Leak protection**: DNS is hijacked and known DoH blocked; a down tunnel means blackhole, never the home uplink; tunneled names get no AAAA.
-- **Transport and failover**: UDP and WSS legs from gateway to relays; multiple relays share load by path quality; the standby hub takes over when the primary is unreachable end to end; region groups fail over in order.
+- **Dual stack.** Use a static or dynamic LAN IPv6 prefix. Meridian suppresses AAAA answers for tunneled names by default. Enable them for IPv6-capable destinations only after verifying that clients route IPv6 through Meridian. Check alternative gateways and encrypted DNS separately.
+- **WebRTC.** Set `settings.webrtc_group` to steer recognized international UDP STUN/TURN connections through a dual-stack region group. Local ICE candidates, encrypted relays and unrecognized flows require separate checks. See [WebRTC routing](docs/architecture.md#webrtc-出口).
+- **Failover.** A persistent controller monitors UDP and WSS paths. Sustained TCP downloads can defer a scheduled bandwidth test when the path is healthy. A full test remains due within four configured intervals.
 - **Cloudflare Mesh** (optional): a hub can switch between the direct path and Mesh to the same exit. The exits page shows the active path, latency, loss and why it switched.
 - **Unlock probing**: probes platforms from a chosen exit and recommends exits per region, adopted after you confirm. See [docs/unlock-methods.md](docs/unlock-methods.md).
-- **Observability and access**: per-second throughput, persisted domestic and foreign usage; connection logs with live per-connection speeds, DNS and link logs ([docs/logging.md](docs/logging.md)); remote WireGuard access ([docs/remote-access.md](docs/remote-access.md)).
-- **Operations**: scheduled list updates. After saving the topology, automatic checks, preflight and ordered rollout can run, pausing on blockers.
+- **Logs and remote access.** Inspect [connection, DNS and link logs](docs/logging.md) and use the same rules through [WireGuard remote access](docs/remote-access.md).
+- **List updates.** The default sources are [chnroutes2](https://github.com/misakaio/chnroutes2) for IPv4 and [china-ip-list](https://github.com/mayaxcn/china-ip-list) for IPv6. A large drop in entries requires explicit confirmation for that list and source. Format and minimum-size checks still apply.
 - **Safe install**: read-only preflight, transactional install with rollback and withdrawal; shipped binaries pinned by version and SHA-256 in `internal/artifacts/artifacts.lock`.
 
 Details: [architecture](docs/architecture.md).
 
 ## Quick start
 
-On Debian 13 (amd64 / arm64) with a static address on the LAN port:
+Use a Debian 13 host on amd64 or arm64. Replace the documentation address `192.0.2.88` with the gateway's static LAN address. These commands build the checked-out source.
 
 ```sh
 git clone https://github.com/radowitz/Meridian.git && cd Meridian
-sudo bash deploy/debian/install.sh --lan-addr <gateway LAN IPv4> --version v1.0.12
+sudo bash deploy/debian/install.sh --lan-addr 192.0.2.88 --build
 sudo docker compose -f deploy/docker-compose.yml exec meridian meridian setup-code
 ```
 
-Open `http://<gateway LAN IPv4>:8787`, create the admin with the one-time setup code from the terminal, then follow the wizard: gateway → template → servers (confirm fingerprints) → topology → preflight → deploy. Full steps: [docs/user/quickstart.md](docs/user/quickstart.md).
+Open `http://192.0.2.88:8787` on your LAN, create an administrator with the one-time code, and follow the [setup guide](docs/user/quickstart.md). Verify server fingerprints before deployment.
 
-[v1.0.12 release notes](https://github.com/radowitz/Meridian/releases/tag/v1.0.12) · image `ghcr.io/radowitz/meridian:v1.0.12` (amd64 / arm64). If the gateway cannot reach ghcr.io, build locally with `--build` or load a saved image with `--image-tar`.
+For a [published image](https://github.com/radowitz/Meridian/releases), replace `--build` with the corresponding `--version` option. Features on `main` may be newer than the image. For existing installations see [upgrade and rollback](docs/user/upgrade-rollback.md).
 
 ## Documentation
 
@@ -123,7 +125,7 @@ npm --prefix web run build        # type check + bundle
 MERIDIAN_BIND=127.0.0.1:8787 MERIDIAN_DATA=/tmp/meridian MERIDIAN_WEB_DIR=web/dist go run ./cmd/meridian
 ```
 
-Examples and tests use documentation addresses only (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`, `example.invalid`). Never commit real addresses, keys or tokens.
+Examples use documentation addresses (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`, `example.invalid`). Public address classification tests also use well-known DNS addresses as inputs. Never commit deployment addresses, keys or tokens.
 
 ## License
 

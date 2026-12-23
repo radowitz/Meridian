@@ -1665,6 +1665,12 @@ function SettingsDrawer({ open, topo, onClose, onChange }: { open: boolean; topo
         {text("ros_ipv4", "主路由器 IPv4", "家里的主路由（例如 RouterOS）。", "192.0.2.1")}
         {text("ros_v6_lla", "主路由器 IPv6 链路本地地址", undefined, "fe80::1")}
         {text("lan_ipv6_prefix", "局域网 IPv6 前缀", undefined, "2001:db8:100::/64")}
+        <Flag
+          label="动态局域网 IPv6"
+          help="由主路由通告运营商委派的前缀。清空静态局域网 IPv6 前缀并填写主路由的实际链路本地地址。客户端默认路由须另行配置。"
+          checked={!!s.dynamic_lan_ipv6}
+          onChange={(v) => set({ dynamic_lan_ipv6: v })}
+        />
         {text("ula_prefix", "ULA 前缀", "隧道内部地址。", "fd66::/48")}
         <Row label="国内 DoT 解析器" help="国内域名用的上游解析器。">
           <Select mode="tags" tokenSeparators={[",", " "]} value={s.domestic_dot ?? []} onChange={(v: string[]) => set({ domestic_dot: v })} />

@@ -53,6 +53,17 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS traffic_minutes (
+		start_ns INTEGER PRIMARY KEY,
+		value BLOB NOT NULL
+	)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := initUnlockJobRevision(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Store{db: db}, nil
 }
 
@@ -70,9 +81,11 @@ func (s *Store) Get(key string) (string, bool, error) {
 	return raw, true, nil
 }
 
+const putKV = `INSERT INTO kv(key, value) VALUES(?, ?)
+	ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+
 func (s *Store) Put(key, value string) error {
-	_, err := s.db.Exec(`INSERT INTO kv(key, value) VALUES(?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
+	_, err := s.db.Exec(putKV, key, value)
 	return err
 }
 

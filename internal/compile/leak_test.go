@@ -220,8 +220,9 @@ func TestGatewayGuardStructure(t *testing.T) {
 	if strings.Contains(guard, "@") || strings.Contains(guard, "jump") || strings.Contains(guard, "goto") {
 		t.Fatalf("guard depends on another table's sets or chains:\n%s", guard)
 	}
-	if strings.Count(guard, "type filter hook") != 1 || !strings.Contains(guard, "type filter hook forward priority -200; policy accept;") {
-		t.Fatalf("guard must be one forward base chain at priority -200:\n%s", guard)
+	const dnsGuard = "  chain tunnel_dns {\n    type filter hook output priority filter; policy accept;\n    oifname \"eth0\" ip6 daddr fd66::/48 meta l4proto { udp, tcp } th dport 53 counter drop\n  }"
+	if strings.Count(guard, dnsGuard) != 1 || strings.Count(guard, "type filter hook") != 2 || !strings.Contains(guard, "type filter hook forward priority -200; policy accept;") {
+		t.Fatalf("guard must have one forward chain at -200 and one isolated DNS output check:\n%s", guard)
 	}
 	// It must sort ahead of every forward chain in the replaced table.
 	main := nftBlock(t, nft, "meridian")

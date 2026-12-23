@@ -1104,6 +1104,74 @@ func (s *Server) sniff(c net.Conn) ([]byte, Result) {
 
 var bufPool = sync.Pool{New: func() any { b := make([]byte, 16<<10); return &b }}
 
+// A copy direction owns the read deadline on its source and the write
+// deadline on its destination. Reuse each poller timer until it fires.
+// If it interrupts a later operation, retry once with that operation's
+// original deadline. In particular, reverse traffic cannot extend a write.
+type pipeDeadlines struct {
+	read, write time.Time
+}
+
+func expiredEarly(err error, deadline, start time.Time, idle time.Duration) bool {
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
+		return false
+	}
+	now := time.Now()
+	return !now.Before(deadline) && now.Sub(start) < idle
+}
+
+func (d *pipeDeadlines) readFrom(src net.Conn, b []byte, idle time.Duration) (int, error) {
+	if idle <= 0 {
+		return src.Read(b)
+	}
+	start := time.Now()
+	if start.Before(d.read) {
+		n, err := src.Read(b)
+		if n != 0 || !expiredEarly(err, d.read, start, idle) {
+			return n, err
+		}
+	}
+	d.read = start.Add(idle)
+	if src.SetReadDeadline(d.read) != nil {
+		d.read = time.Time{}
+	}
+	return src.Read(b)
+}
+
+func (d *pipeDeadlines) writeTo(dst net.Conn, b []byte, idle time.Duration, last *atomic.Int64) error {
+	if idle <= 0 {
+		_, err := dst.Write(b)
+		return err
+	}
+	start := time.Now()
+	last.Store(start.UnixNano())
+	if start.Before(d.write) {
+		n, err := dst.Write(b)
+		if n == len(b) || !expiredEarly(err, d.write, start, idle) {
+			return err
+		}
+		b = b[n:] // resume the unwritten suffix
+	}
+	d.write = start.Add(idle)
+	if dst.SetWriteDeadline(d.write) != nil {
+		d.write = time.Time{}
+	}
+	_, err := dst.Write(b)
+	return err
+}
+
+func pipeReadEnd(srcClient bool, err error) relayEnd {
+	reset, other := EndUpstreamReset, EndUpstreamError
+	if srcClient {
+		reset, other = EndClientReset, EndClientError
+	}
+	c := NetErrClass(err)
+	if c == "reset" {
+		return relayEnd{End: reset, Reason: "read_reset"}
+	}
+	return relayEnd{End: other, Reason: "read_" + c}
+}
+
 // pipe relays both directions with half-close; idle (no data either way
 // for IdleTimeout) or an error closes both. It returns how the relay ended
 // (relayEnd; the bytes are counted in ac). There is no maximum lifetime: a
@@ -1112,7 +1180,9 @@ var bufPool = sync.Pool{New: func() any { b := make([]byte, 16<<10); return &b }
 func (s *Server) pipe(client, up net.Conn, clientDone bool, ac *activeConn) relayEnd {
 	idle := s.cfg.IdleTimeout
 	var last atomic.Int64
-	last.Store(time.Now().UnixNano())
+	if idle > 0 {
+		last.Store(time.Now().UnixNano())
+	}
 	var (
 		mu       sync.Mutex
 		abnormal relayEnd // the first abnormal end
@@ -1128,7 +1198,7 @@ func (s *Server) pipe(client, up net.Conn, clientDone bool, ac *activeConn) rela
 	// fail records an abnormal end (the first wins) and closes both sides.
 	// An error that is the forwarder's own close is no event of its own: it
 	// follows another direction's end, or Close (shutdown).
-	fail := func(e relayEnd, err error) {
+	fail := func(srcClient, writing bool, err error) {
 		mu.Lock()
 		if abnormal.End == "" {
 			switch {
@@ -1136,8 +1206,14 @@ func (s *Server) pipe(client, up net.Conn, clientDone bool, ac *activeConn) rela
 				abnormal = relayEnd{End: EndShutdown}
 			case err != nil && errors.Is(err, net.ErrClosed):
 				// closed by the other direction's end: recorded there
+			case writing && srcClient:
+				abnormal = writeEnd(EndUpstreamReset, EndUpstreamError, err)
+			case writing:
+				abnormal = writeEnd(EndClientReset, EndClientError, err)
+			case idle > 0 && errors.Is(err, os.ErrDeadlineExceeded):
+				abnormal = relayEnd{End: EndIdleTimeout}
 			default:
-				abnormal = e
+				abnormal = pipeReadEnd(srcClient, err)
 			}
 		}
 		mu.Unlock()
@@ -1149,47 +1225,32 @@ func (s *Server) pipe(client, up net.Conn, clientDone bool, ac *activeConn) rela
 		bp := bufPool.Get().(*[]byte)
 		defer bufPool.Put(bp)
 		b := *bp
-		srcReset, srcErr, srcFIN, dstReset, dstErr := EndUpstreamReset, EndUpstreamError, EndUpstreamClosed, EndClientReset, EndClientError
-		if srcClient {
-			srcReset, srcErr, srcFIN, dstReset, dstErr = EndClientReset, EndClientError, EndClientClosed, EndUpstreamReset, EndUpstreamError
-		}
+		var deadlines pipeDeadlines
 		for {
-			if idle > 0 {
-				_ = src.SetReadDeadline(time.Now().Add(idle))
-			}
-			k, err := src.Read(b)
+			k, err := deadlines.readFrom(src, b, idle)
 			if k > 0 {
-				last.Store(time.Now().UnixNano())
-				if idle > 0 {
-					_ = dst.SetWriteDeadline(time.Now().Add(idle))
-				}
-				if _, werr := dst.Write(b[:k]); werr != nil {
-					fail(writeEnd(dstReset, dstErr, werr), werr)
+				if werr := deadlines.writeTo(dst, b[:k], idle, &last); werr != nil {
+					fail(srcClient, true, werr)
 					return
 				}
 				n.Add(int64(k))
 			}
 			if err != nil {
 				switch {
-				case errors.Is(err, os.ErrDeadlineExceeded) && idle > 0:
-					if time.Since(time.Unix(0, last.Load())) < idle {
-						continue // the other direction is active
-					}
-					fail(relayEnd{End: EndIdleTimeout}, err)
+				case idle > 0 && errors.Is(err, os.ErrDeadlineExceeded) && time.Since(time.Unix(0, last.Load())) < idle:
+					continue // the other direction is active
 				case errors.Is(err, io.EOF):
 					mu.Lock()
 					if fin == "" {
-						fin = srcFIN
+						fin = EndUpstreamClosed
+						if srcClient {
+							fin = EndClientClosed
+						}
 					}
 					mu.Unlock()
 					closeWrite(dst)
 				default:
-					c := NetErrClass(err)
-					if c == "reset" {
-						fail(relayEnd{End: srcReset, Reason: "read_reset"}, err)
-					} else {
-						fail(relayEnd{End: srcErr, Reason: "read_" + c}, err)
-					}
+					fail(srcClient, false, err)
 				}
 				return
 			}

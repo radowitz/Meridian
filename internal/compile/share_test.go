@@ -115,8 +115,8 @@ func TestShareGatewayNFT(t *testing.T) {
 			t.Errorf("guard does not admit %s: %s", i, m[1])
 		}
 	}
-	lines := strings.Split(strings.TrimSpace(guard), "\n")
-	if !strings.Contains(strings.Join(lines[len(lines)-4:], "\n"), "counter drop comment \"fail closed") {
+	lines := chainRules(guard, "forward")
+	if len(lines) == 0 || !strings.Contains(lines[len(lines)-1], "counter drop comment \"fail closed") {
 		t.Error("guard no longer ends in drop")
 	}
 	if !strings.Contains(nft, guard[strings.Index(guard, "table inet meridian_guard\n"):]) {

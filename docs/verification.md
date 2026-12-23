@@ -2,6 +2,28 @@
 
 在[测试设备](test-device.md)上做。网关和 DNS 都已经指向 `192.0.2.88`，IPv6 默认路由指向网关的链路本地地址，路由器发现已关闭。
 
+## 近期变更的验收入口
+
+| 场景 | 操作与通过条件 |
+|---|---|
+| WSS 预览 | 在隔离测试中先保存双枢纽拓扑，再预览删除链路、交换链路编号和无效草稿。检查证书指纹、路径和凭据编号不变。旧编译结果与当前绑定不一致时，安装必须在激活前失败。 |
+| 多中继 | 检查 `/run/meridian/upstream` 的 `controller` 与 `state`。稳定运行时子进程应跨轮次复用。只在隔离环境模拟子进程超时、TCP 无回包和全部线路失效。 |
+| 日志 | 在临时目录模拟写队列停顿、清空、删除失败、重启和关闭域名记录。检查旧批次不回流、新记录保留、残留文件不含原域名。 |
+| 双栈统计 | 核对实时、24 小时、7 天及采样覆盖时长。保持规则和计数器不变，比较同一采样区间的两种协议字节和与国内外字节和。 |
+
+```sh
+go test -race ./internal/api -run 'Test(WSS|StatusCompile|Leakcheck|DelayedStatus|SummaryWSS)'
+go test -race ./internal/sniff -run 'Test(Pipe|JournalClear|ClearResidual|ExpiredUndeletable)'
+go test -race ./internal/pathquality ./internal/dnsjournal
+```
+
+下面的检查只在具备相应工具和权限的 Linux 测试机运行。测试会创建临时网络命名空间，真实网关故障演练另作安排。检查输出中的 `SKIP`。
+
+```sh
+sudo env MERIDIAN_NETNS_TEST=1 MERIDIAN_NFT_TEST=1 go test -v -count=1 ./internal/compile -run '^Test(ResidentController|NetnsRelaySharing|NetnsSharePeriodicReadback)$'
+sudo env MERIDIAN_NETNS_TEST=1 go test -v -count=1 ./internal/nftcounter ./internal/pathquality -run '^Test(ReadIsolatedCounters|ControllerLoopbackBurst)$'
+```
+
 ## 证据的三种等级
 
 整份清单只用下面三种说法，不混用：
@@ -26,7 +48,7 @@
 | `sudo MERIDIAN_NETNS_TEST=1 go test ./internal/compile -run TestNetnsGroupDNSFailover`（Linux root，需要 python3；2026-11-13 在一台 Debian 13 上跑通，日志在 `docs/evidence/2026-11-13-debian13/netns-group-dns.log`；含 Mesh 阶段的版本同日晚些时候跑通，日志在 `docs/evidence/2026-11-13-debian13-mesh-dns/netns-group-dns.log`） | 命名空间里用编译出的网关、国内中继、枢纽、两个成员出口的 nft 和路由，以及枢纽编译出的 `group_step`：切换前组查询（UDP、TCP）由首选成员应答、数据经首选；首选整机断开（解析器、隧道、WAN）后枢纽把组切到备成员，同样的查询由备成员应答、新连接经备成员；两个成员都断时查询失败；整个过程没有组查询到 ROS 或国内解析地址、没有从局域网口出去、没有不带 mark 离开网关（见「地区组的解析」）。2026-11-13 晚的版本还有旧结构的 Mesh 阶段（第 7–9 阶段：组表指向 `mmesh`，见 mesh-dns 记录）；Mesh 改为 WireGuard 的底层承载后这些阶段已删除，第 5 阶段改为断言「成员全部失效时组停在原成员上、组表不指向 `mmesh`」。这一版 2026-11-16 在开发机的特权 Linux 容器里通过（见下面的执行记录） | 真实 WireGuard（AllowedIPs 只有单元测试）、真实 SmartDNS 的 `-set-mark`（只在真实网关上用计数器核实过一次，见架构文档）、真实出口、真实 Cloudflare Mesh（连接器是否做源地址转换、IPv6 是否经 Mesh 转发，测试里是假设）和真实 sidecar 镜像 |
 | `sudo MERIDIAN_NETNS_TEST=1 go test ./internal/compile -run '^TestNetnsMeshLeg$'`（Linux root，需要 python3、nsenter、wg、`/dev/net/tun`；2026-11-16 在开发机的特权 Linux 容器里通过，日志在 `docs/evidence/2026-11-16-netns-mesh-leg/`） | 架在 Mesh 上的 WireGuard 腿，用示例拓扑里枢纽和出口 `us` **编译出的** WireGuard 配置（真实 WireGuard 接口、临时生成的密钥）、路由脚本、nft 和 `meridian-mesh-up.sh`：枢纽的 Mesh 腿经两端 sidecar 握手，外层包不出现在枢纽的 WAN 上（建接口之前先装黑洞）；带出口中转源地址的连接走直连腿、走 Mesh 腿、直连腿被切断后走 Mesh 腿，服务端看到的都是出口自己的 WAN 地址，回包从 Mesh 腿回去；地区组解析查询（IPv6）经 Mesh 腿由出口应答；1216 字节的内层包不分片，1217 和 1280 字节由外层分片承载；密封：别的端口、ICMP、手工指到 veth 上的别的目的地都过不去，sidecar 的 docker 网桥上没有任何包，出口不转发从 sidecar 来的包；Mesh 断开或失去密封时这条腿不通、没有泄漏，枢纽到出口 Mesh 地址的路由回到黑洞 | **真实 Cloudflare Mesh**：两个 sidecar 是命名空间，Mesh 是两个 tun 设备（MTU 1280）之间的转发。它不能说明 Cloudflare 是否把发布的 /32 路由到出口节点、是否放行这条 WireGuard UDP 和外层分片、真实 WARP 设备的名字和策略路由、`SRCNAT_ENABLED` 的叠加效果。原 2026-11-16 存档主要手工把出口表指到 Mesh 腿；R3 新增自动选择、双断与恢复阶段，尚未执行，不由旧存档证明 |
 | `sudo MERIDIAN_NETNS_TEST=1 go test ./internal/compile -run '^TestNetnsDualHub$'`（Linux root，需要 python3；2026-11-13 在一台 Debian 13 上通过，日志在 `docs/evidence/2026-11-13-debian13-dual-hub/`） | 命名空间里用 `defaults.DualHubExample` 编译出的网关、中继、IX 主枢纽、备用枢纽和两个出口的 nft 与路由，网关的选路用编译出的 `meridian-failover.sh`（`upstream_step`，真实 ping）：主链路时组连接、钉死 dc2 的连接、组解析（带 mark）和 dc2 与枢纽无关的解析地址都经 ix，备用枢纽没有流量；中继 → IX 被切断后第 3 轮切到备用枢纽，同样四项经 hkb，出口只从 hkb 的隧道回包、不往 ix 的隧道回（回程对称）；两边都断时留在原路径，四项都超时，局域网口和 ROS 上计数为 0；主链路恢复后第 5 轮切回 | 真实 WireGuard 和 wstunnel（备用 WSS 链路用 veth 代替）、真实 SmartDNS、Mesh（主枢纽的 Mesh 腿由上一行的测试覆盖；备用枢纽 hkb → 出口的 Mesh 腿只有合成编译 / 计划测试 `TestMeshLegFromBackupHub`、`TestPlanBackupHubMeshEnd`，命名空间和真实 Mesh 上都未验证）、切回冷却（单元测试覆盖）、真实 IX 的双地址路由 |
-| `sudo MERIDIAN_NETNS_TEST=1 go test ./internal/compile -run '^TestNetnsRelaySharing$' -v`（Linux root，需要 python3 和 `timeout`；`tc`/netem 只有第 5 阶段需要，没有时这一阶段跳过并在日志里写 `SKIP phase loss`） | 命名空间里用 `defaults.SharedRelaysExample`（两台中继 + IX 主枢纽 + 备用枢纽，远程接入打开，控制程序的计时缩短）编译出的全部节点的 nft 与路由，网关的控制是编译出的 `meridian-failover.sh` 的 `share_step` 调用本测试二进制充当的 `meridian path-step`（真实测量，合成时钟每轮 5 秒）：200 个新连接在两台中继间各占 35–65%（n = 200、p = 0.5，±15 个百分点超过 4 个标准差）且网关上没有回包从非分配的中继进来、主枢纽没有把回包送进别的中继的隧道；一个长连接在所有新连接被改到另一台中继时两个方向都留在原中继、不断；ali2 只放行 ICMP（「小包通、没有速率」）时在有业务的情况下被剔除（原因 `no_delivery`，ping 照常应答），清理规则出现、新连接避开它；恢复不立即加回，之后以 1/4 权重加回再爬到等分；（有 netem 时）50% 丢包剔除（`poor_loss`）；两台中继到主枢纽都断时切到备用枢纽（表 102、新连接、出口从 hkb 隧道回包）；全部断开时记录 `down`、所有测试流超时、局域网口和 ROS 计数为 0；主链路恢复后过了切回时间才回，远程设备的连接和本机带 mark 的组解析查询经中继（组解析经指定中继） | 真实 WireGuard / wstunnel（隧道用 veth）、真实限速（用丢弃非 ICMP 和 netem 模拟）、ICMP 吞吐探测与真实 TCP 吞吐的关系、默认阈值是否适合真实线路、真实 SmartDNS |
+| `sudo MERIDIAN_NETNS_TEST=1 go test ./internal/compile -run '^TestNetnsRelaySharing$' -v`（Linux root，需要 python3 和 `timeout`；`tc`/netem 仅用于第 5 阶段全丢包，交替丢包由 nft 注入） | 命名空间里用 `defaults.SharedRelaysExample`（两台中继 + IX 主枢纽 + 备用枢纽，远程接入打开，控制程序的计时缩短）编译出的全部节点的 nft 与路由，网关的控制是编译出的 `meridian-failover.sh` 的 `share_step` 调用本测试二进制充当的 `meridian path-step`（真实测量，合成时钟每轮 5 秒）：200 个新连接在两台中继间各占 35–65%（n = 200、p = 0.5，±15 个百分点超过 4 个标准差）且网关上没有回包从非分配的中继进来、主枢纽没有把回包送进别的中继的隧道；一个长连接在所有新连接被改到另一台中继时两个方向都留在原中继、不断；`access2` 只放行 ICMP（「小包通、没有速率」）时在有业务的情况下被剔除（原因 `no_delivery`，ping 照常应答），清理规则出现、新连接避开它；恢复不立即加回，以 1/4 原始权重试流，空闲不升权，真实 TCP 回包达标后爬到等分。交替丢弃一半 ICMP 回包 10 轮仍等分，有 netem 时另验 100% 丢包剔除（`down`）；两台中继到主枢纽都断时切到备用枢纽（表 102、新连接、出口从 hkb 隧道回包）；全部断开时记录 `down`、所有测试流超时、局域网口和 ROS 计数为 0；主链路恢复后过了切回时间才回，远程设备的连接和本机带 mark 的组解析查询经中继（组解析经指定中继） | 真实 WireGuard / wstunnel（隧道用 veth）、真实限速（用丢弃非 ICMP 和 netem 模拟）、ICMP 吞吐探测与真实 TCP 吞吐的关系、默认阈值是否适合真实线路、真实 SmartDNS |
 | `sudo MERIDIAN_NETNS_TEST=1 go test ./internal/compile -run TestNetnsULALANHomeAccess`（Linux root；2026-11-13 在一台 Debian 13 上跑通，日志在 `docs/evidence/2026-11-13-debian13/netns-ula-lan.log`） | 同样的命名空间、局域网 IPv6 前缀换成 ULA，加载一次后：设备 ↔ 家里主机 IPv6 双向有回包；前缀之外的 ULA（含隧道、中转）从设备和局域网客户端发出时到了网关、没有被转发、ROS 一个也没收到 | 同上；GUA 局域网前缀（由上一行覆盖） |
 | 网关上 `meridian-verify.sh` | 这台网关此刻加载的状态（见下面「meridian-verify.sh」） | 真实客户端不泄漏；路由器；手机 |
 
@@ -37,7 +59,7 @@
 | 2026-11-12 | 全新 Debian 13 虚拟机（内核 6.12、nftables 1.1.3、systemd 257），示例拓扑，隧道未握手 | 第二类（隔离 Linux 集成证据）的五个入口各跑通一次，外加首次安装、升级、回滚、重启的手工核对 | [docs/evidence/2026-11-12-debian13](evidence/2026-11-12-debian13/README.md) |
 | 2026-11-13 | 同一台主机，从上一版升级；示例拓扑加地区组、远程接入（两个测试设备，没有设备真的拨入），隧道未握手 | 第二类的五个入口在面板重做之后的版本上各跑通一次（netns 测试含远程设备、地区组切换和端到端回复；验收脚本 47 项本地检查；地区组解析的故障切换测试；ULA 家网测试），外加升级、迁移、密钥与密码登录、名单更新、远程接入安装、重启的手工核对 | [docs/evidence/2026-11-13-debian13](evidence/2026-11-13-debian13/README.md) |
 | 2026-11-13（晚） | 同一台主机，只在临时网络命名空间里 | 只有三个 netns 测试：`TestNetnsGroupDNSFailover`（含 Mesh 第 7–9 阶段）、`TestNetnsReloadNoLeak`、`TestNetnsULALANHomeAccess`，全部 PASS。没有安装、没有跑任何验收脚本。**其中的 Mesh 阶段是旧结构（组表指向 `mmesh`），已被取代** | [docs/evidence/2026-11-13-debian13-mesh-dns](evidence/2026-11-13-debian13-mesh-dns/README.md) |
-| 2026-11-16 | 开发机上的特权 Linux 容器（Docker Desktop 的 Linux 6.10 内核，arm64；Debian 13 用户态，nftables 1.1.3，内核 WireGuard），只在临时网络命名空间里，不联网 | Mesh 改为 WireGuard 底层承载之后的 netns 测试：`TestNetnsMeshLeg`（新）、`TestNetnsGroupDNSFailover`（去掉旧 Mesh 阶段后）、`TestNetnsDualHub`、`TestNetnsNestedExit`、`TestNetnsRelaySharing`、`TestNetnsReloadNoLeak`、`TestNetnsULALANHomeAccess`、`TestNetnsSniff*`、`TestNetnsLocalMSS*` 等，结果逐项见该目录的 README（含一个在改动前的提交上同样失败的用例）。没有安装到任何主机、没有跑任何验收脚本、没有连接 Cloudflare 或任何远端主机 | [docs/evidence/2026-11-16-netns-mesh-leg](evidence/2026-11-16-netns-mesh-leg/README.md) |
+| 2026-11-16 | 开发机上的特权 Linux 容器（Docker Desktop 的 Linux 6.10 内核，arm64；Debian 13 用户态，nftables 1.1.3，内核 WireGuard），只在临时网络命名空间里，不联网 | Mesh 改为 WireGuard 底层承载之后的 netns 测试：`TestNetnsMeshLeg`（新）、`TestNetnsGroupDNSFailover`（去掉旧 Mesh 阶段后）、`TestNetnsDualHub`、`TestNetnsNestedExit`、`TestNetnsRelaySharing`、`TestNetnsReloadNoLeak`、`TestNetnsULALANHomeAccess`、`TestNetnsSniff*`、`TestNetnsLocalMSS*` 等，目录内保留了 Mesh 链路测试日志。没有安装到任何主机、没有跑任何验收脚本、没有连接 Cloudflare 或任何远端主机 | [docs/evidence/2026-11-16-netns-mesh-leg](evidence/2026-11-16-netns-mesh-leg/netns-mesh-leg.log) |
 
 这几份记录都只覆盖第二类，而且只对各自那一版代码和那台主机成立（每份覆盖哪一版代码，见下面「交接记录」）。2026-11-13 那份对应面板重做之后、删除 IPv4 `iif … unreachable` 规则之后的版本（见它的 README）；在它之后再改防火墙、路由、安装脚本、宿主执行或验收脚本就要重跑。它没有覆盖的东西在它的 README 里逐条列出：没有真实隧道和出口、没有设备真的拨入、没有调用过 Cloudflare、没有对真实平台探测、对真实远端节点的下发只测了连接、全新主机的首次安装这次没有重走。
 
@@ -395,7 +417,7 @@ MERIDIAN_WSTUNNEL_BIN=/usr/share/meridian/artifacts/wstunnel-x86_64 go test ./in
 
 **自动化回归（任何平台）：**
 
-- `go test ./internal/pathquality`：状态机和权重（质量相近时等分、按质量加权、轻度劣化先降权再暂停分配且从不清空集合、低于下限剔除并清理、噪声输入下不会恢复也不会抖动、滞回后 25% → 50% → 100% 逐步加回、所有中继完全不通切备用枢纽；在备用枢纽上任一启用中继任一腿连续 3 轮（约 15 秒）可达且距上次切换满 `min_dwell_sec`（120 秒）即切回，不要求质量良好，切回后由保留规则决定分担（`TestBackupReturnsWhenRelaysReachableButPoor`：60% / 20% 丢包仍可达，满间隔前不回、满后回且保留较好者；`TestBackupNoReturnBeforeThreeReachablePasses`；等待期间告警 `on_backup_returning`，状态里 `switch_reason` 为 `all_relays_down` / `relay_reachable` / `backup_down`）、质量剔除从不清空集合：两台都差时保留分数最好且仍可达的一台（`reduced` / `retained_best`、独占权重、不清理、不切备线，即使备用分数更好：`TestAllPoorBackupBetterStaysOnBestRelay`、`TestAllPoorBackupNotBetterStaysAndAlerts`）、一差一好只剔除差者（`TestOnePoorOneGoodEvictsThePoorOnly`）、保留者随后完全不通立即切备线并在恢复后按原规则切回与爬坡（`TestRetainedThenFullyDownTakesBackupAndRecovers`）、别的中继恢复后释放保留者（`TestRetainedReleasedWhenAnotherRecovers`）、TCP 无回包 / 吞吐探测不达标属质量失败只保留不切换、UDP 腿不通而 WSS 腿仍应答不算不通（`TestQualityFailuresRetainLegAnswersIsNotDown`、`TestThroughputFailureBothRelaysRetains`）、停用的中继不被保留、旧版持久状态进入新策略、旧的「因分数优势停在备线」状态按可达规则 3 轮后切回（`TestOldStateAllEvictedRetainsAndReturnsFromScoreBackup`）、什么都不通时不动且记录 `down`、负载下 RTT 膨胀触发吞吐探测、探测不达标剔除并在加回前要求一次通过的探测、有业务时 TCP 无回包剔除而上传不误判、探测关闭和预算用完时不探测、腿的 UDP/WSS 滞回、手动停用和固定权重、配置变化重置状态）、严格的配置和决定解析、ping 和 nft JSON 解析、探测开销估算。
+- `go test ./internal/pathquality`：状态机和权重（默认等分、QoS 限速与保底、持续 TCP 回包不足时剔除并清理、限速同伴在恢复试流时继续保底、噪声输入下不会恢复也不会抖动、滞回后 25% → 50% → 100% 逐步加回、所有中继完全不通切备用枢纽；在备用枢纽上任一启用中继任一腿连续 3 轮（约 15 秒）可达且距上次切换满 `min_dwell_sec`（120 秒）即切回，不要求质量良好，切回后由保留规则决定分担（`TestBackupReturnsWhenRelaysReachableButPoor`：60% / 20% 丢包仍可达，满间隔前不回、满后回且保留较好者；`TestBackupNoReturnBeforeThreeReachablePasses`；等待期间告警 `on_backup_returning`，状态里 `switch_reason` 为 `all_relays_down` / `relay_reachable` / `backup_down`）、质量剔除从不清空集合：两台都差时保留分数最好且仍可达的一台（`reduced` / `retained_best`、独占权重、不清理、不切备线，即使备用分数更好：`TestAllPoorBackupBetterStaysOnBestRelay`、`TestAllPoorBackupNotBetterStaysAndAlerts`）、一差一好只剔除差者（`TestOnePoorOneGoodEvictsThePoorOnly`）、保留者随后完全不通立即切备线并在恢复后按原规则切回与爬坡（`TestRetainedThenFullyDownTakesBackupAndRecovers`）、别的中继恢复后释放保留者（`TestRetainedReleasedWhenAnotherRecovers`）、TCP 无回包 / 吞吐探测不达标属质量失败只保留不切换、UDP 腿不通而 WSS 腿仍应答不算不通（`TestQualityFailuresRetainLegAnswersIsNotDown`、`TestThroughputFailureBothRelaysRetains`）、停用的中继不被保留、旧版持久状态进入新策略、旧的「因分数优势停在备线」状态按可达规则 3 轮后切回（`TestOldStateAllEvictedRetainsAndReturnsFromScoreBackup`）、什么都不通时不动且记录 `down`、负载下 RTT 膨胀触发吞吐探测、探测不达标剔除并在加回前要求一次通过的探测、有业务时 TCP 无回包剔除而上传不误判、探测关闭和预算用完时不探测、腿的 UDP/WSS 滞回、手动停用和固定权重、配置变化重置状态）、严格的配置和决定解析、ping 和 nft JSON 解析、探测开销估算。
 - `go test ./internal/compile -run 'Share|Sharing'`：编译出的规则（按连接的 `jhash … map` 只在 `ct state new` 时查、每个包从 ct mark 恢复、中继位在 -300 清掉、兜底表包含每条腿和备用接口且仍以 drop 结束、每台中继的 fwmark 规则和表、中继和主枢纽按入接口的回程标记与表、本机应答的 route 链、单中继拓扑一个字都不变）；带桩执行的 shell：`share_map` 与编译器逐字一致、`share_apply` 一次 nft 批次和九种拒绝（拒绝时 nft 和 ip 都没被调用、nft 拒绝批次时路由不变）、同一决定只下发一次、引用非编译接口的决定被拒绝并改用应急规则、没有控制程序时的应急规则（等权重、3 轮剔除、5 轮加回、没有中继时走备用、冷却后切回）；安装与应急规则写的状态记录能被 meridian-host 严格解析；校验（缺到主枢纽的隧道、重复链路、IX 替换模式、各项设置越界、覆盖指向非中继、全部停用、预算放不下一次探测）。
 - `go test ./internal/hostexec -run Upstream`：第二种状态记录的严格解析（未知状态、字段多一个少一个、权重和丢包越界、重复中继、未知行、接口名里的 shell 字符、超长等都拒绝）。
 - `go test ./internal/api -run 'Sharing|PathQuality'`：`GET /api/upstream` 的 `sharing`（测量值、备用路径、按设置估算的探测开销、断连影响；记录过期或格式与拓扑不符时未知）、单枢纽分担、保存拓扑时设置被校验。
@@ -732,7 +754,7 @@ sudo MERIDIAN_ROS_SSH=admin@192.0.2.1 /usr/local/sbin/meridian-verify.sh
 - [ ] `net.ipv4.conf.all.send_redirects` 以及对应接口都是 0。IPv6 没有这个开关，见下面「已知边界」。
 - [ ] `accept_redirects` 为 0。ROS 自己仍可能对客户端发重定向，这不由本机控制，实机上在测试机抓包确认。
 - [ ] 网关地址不是 `192.0.2.1`，两者在 `192.0.2.0/24`。
-- [ ] 没有在这块网卡上跑 radvd 或第二个 DHCP。
+- [ ] 局域网只保留一个 DHCP 服务。静态模式由 ROS 发通告。使用[动态前缀](user/lan-dual-stack.md)时，在客户端确认 ROS 继续通告前缀，默认路由只来自 Meridian。面板的 `no_radvd` 仅核对生成文件，无法判断宿主机实际发出的通告。
 
 ## 防火墙原子替换与 LAN 兜底
 
@@ -753,7 +775,7 @@ sudo MERIDIAN_ROS_SSH=admin@192.0.2.1 /usr/local/sbin/meridian-verify.sh
 仓库里能跑的（macOS / 任意平台，`go test ./...` 会跑）：
 
 - `TestNFTAtomicReplace`：每份 nft 文件都是「建-删-重建」写法，每张表只定义一次，没有 `flush`，兜底表在被保护的表之前。
-- `TestGatewayGuardStructure`：兜底表的四条规则、优先级、没有跨表引用、最后一条不带协议族限定的 drop；路由脚本不加任何 `iif` 规则（v4、v6），按优先级、接口和动作删除旧版的 17850/17851 两条，每个出口 mark 后面仍有 `fwmark … unreachable`。`TestRemoteRoutesAndUpOrder` 对打开远程接入的拓扑做同样的断言；面板检查项 `no_iif_unreachable`（`internal/verify`）在生成配置里出现 iif 规则、缺少旧规则清理或缺少兜底表时失败。
+- `TestGatewayGuardStructure` 和 `TestRemoteRoutesAndUpOrder` 检查静态拓扑的兜底表、旧规则清理和每个出口标记的拦截规则。面板的 `no_iif_unreachable` 在所有模式下都拒绝 IPv4 入接口规则，并检查旧规则清理命令和兜底表。动态模式还要通过 `TestDynamicLANIPv6Checklist`，只允许国内 IPv6 分流和各隧道的配套回程规则。
 - `TestUpScriptLoadsFirewallFirst`：`nft -c` 在 `nft -f` 之前，二者都在 `sysctl`、`wg-quick`、路由脚本之前，脚本里没有别的 nft 改动命令。
 - `TestUpScriptFailurePreservesState`：用桩程序在 bash 里真的执行网关的 `meridian-up.sh`，分别让检查失败、加载失败、兜底表缺失、文件缺失，确认脚本停下、不调用 `sysctl`/`wg`/`ip`/路由脚本、也从不发 delete。
 - `TestInstallSurfacesFirewallLoadFailure`（internal/apply）：激活失败会作为错误返回给调用方。
@@ -770,9 +792,9 @@ sudo MERIDIAN_NETNS_TEST=1 go test ./internal/compile -run TestNetnsReloadNoLeak
 
 它只在自己建的五个命名空间里动（客户端、网关、ROS、一台远程设备，加一个放网桥的），结束时删掉。网关命名空间里装的是编译出来的 `meridian-routes.sh` 和 `meridian.nft`，隧道用 dummy 接口代替，并给网关加一条经 ROS 链路本地地址的 IPv6 main 默认路由（就是审计里的泄漏路径）。客户端持续向「境外」v4/v6 地址和写进 `direct4` / `direct6` 的「国内」v4/v6 地址发 ping，ROS 上计数。ROS 在 dummy 接口上拥有这些测试地址，局域网 v4/v6 前缀对它是同链路（能回给客户端和网关的地址改写地址），但**没有**到设备池的路由（测试开头断言），所以设备的国内流量只有经网关改写才回得来。
 
-只数出去的包不够：旧版的 `iif <局域网口> unreachable` 让经局域网口转发出去的 IPv4 全部过不了源地址校验，而旧测试只数到 ROS 的包、国内只测 IPv6，没有发现。现在首次安装、200 次重载后和地区组切换后各跑一次 `e2e`：真实的 ping 必须收到回复——客户端到国内 v4/v6、设备到国内 v4/v6（回复经网关的地址改写从 `mra` 出去）、客户端到设备和设备到客户端 v4/v6；dummy 隧道回不了包，所以隧道回程用 `ip route get <客户端/设备> from <境外地址> iif <每个隧道接口>` 让内核判，必须分别从局域网口和 `mra` 出去；加载的规则里不能有 `iif … unreachable`。任一项失败都会打出网关和 ROS 命名空间的规则、路由和 `ip route get` 诊断。另外在第一次跑路由脚本之前先手工装上旧版的 17850/17851 两条，确认路由脚本把它们删掉。
+只数出去的包不够：旧版的 `iif <局域网口> unreachable` 让经局域网口转发出去的 IPv4 全部过不了源地址校验，而旧测试只数到 ROS 的包、国内只测 IPv6，没有发现。现在首次安装、200 次重载后和地区组切换后各跑一次 `e2e`：真实的 ping 必须收到回复——客户端到国内 v4/v6、设备到国内 v4/v6（回复经网关的地址改写从 `mra` 出去）、客户端到设备和设备到客户端 v4/v6；dummy 隧道回不了包，所以隧道回程用 `ip route get <客户端/设备> from <境外地址> iif <每个隧道接口>` 让内核判，必须分别从局域网口和 `mra` 出去；这组静态拓扑加载的规则里不能有 `iif … unreachable`。任一项失败都会打出网关和 ROS 命名空间的规则、路由和 `ip route get` 诊断。另外在第一次跑路由脚本之前先手工装上旧版的 17850/17851 两条，确认路由脚本把它们删掉。
 
-- [ ] 对照：没有任何 Meridian 表时（路由已装、转发已开），客户端的境外 IPv4 和 IPv6 都能到 ROS（`foreign4>0`、`foreign6>0`），设备未改写的 v4 和 v6 也能到（`raw4_at_ros>0`，且 `raw_at_ros` 大于它）。这是两张表要挡住的基线：路由层没有 iif 规则后，IPv4 和 IPv6 一样只靠 nft。不满足就说明测试环境没覆盖到泄漏路径，结果作废。
+- [ ] 对照：没有任何 Meridian 表时（路由已装、转发已开），客户端的境外 IPv4 和 IPv6 都能到 ROS（`foreign4>0`、`foreign6>0`），设备未改写的 v4 和 v6 也能到（`raw4_at_ros>0`，且 `raw_at_ros` 大于它）。这是两张表要挡住的基线：该静态拓扑的路由层没有 iif 规则后，IPv4 和 IPv6 一样只靠 nft。不满足就说明测试环境没覆盖到泄漏路径，结果作废。
 - [ ] 首次安装：加载后境外 v4/v6 到 ROS 为 0，国内 IPv4 和 IPv6 都能到 ROS，隧道接口有发送；`e2e` 全部通过。
 - [ ] 持续流量下连续重载 200 次：境外 v4/v6 到 ROS 为 0；之后 `e2e` 全部通过。
 - [ ] 加载失败注入（批次末尾一条坏规则；兜底表和主表之间一条坏规则）：`nft -c` 和 `nft -f` 都失败，两张表的内容（除计数值）与之前完全一致，`meridian-up.sh` 的加载段停下，期间境外为 0，国内路径仍通。
@@ -870,7 +892,7 @@ sudo MERIDIAN_NETNS_TEST=1 MERIDIAN_NFT_TEST=1 ./compile.test -test.run '^TestNe
 - `internal/api/uplink_mtu_carry_test.go`：`TestMTUPreviewGroupMeshPath`——`hub-us-mesh` 的 Mesh 路径 1280 → 1300 时出口 `us` 和组 `us`、`us-pin` 从 1216 变 1232，别的不变；网关上联降到 1300 时没有 Mesh 腿的出口和组变成 1300，有 Mesh 腿的仍是 1216、不列出。
 - 金样：示例拓扑带 Mesh 边，三份金样和 `preLogCompile["example"]` 随这次改动重写；没有 Mesh 边的拓扑由 `TestNoMeshCompileUnchangedByMeshTransport` 单独钉在改动前（见「Mesh 腿」一节）。
 
-命名空间里（`TestNetnsMeshLeg`，2026-11-16 通过）：经 Mesh 腿、Mesh 设备 MTU 1280 时，1216 字节的内层包在出口 sidecar 入口看不到任何 IP 分片；1217 和 1280 字节各有分片并得到应答。`TestNetnsLocalMSS*`（`netns_mss_linux_test.go`，含 `TestNetnsLocalMSSGroupMesh`：它把「更小的一跳」建成一条 MTU 1280、不回送 ICMP 的链路，验证的是按组标记的钳制让连接完成，与 Mesh 腿的封装无关）同日在同一容器里的结果见 `docs/evidence/2026-11-16-netns-mesh-leg/README.md`。
+命名空间里（`TestNetnsMeshLeg`，2026-11-16 通过）：经 Mesh 腿、Mesh 设备 MTU 1280 时，1216 字节的内层包在出口 sidecar 入口看不到任何 IP 分片；1217 和 1280 字节各有分片并得到应答。`TestNetnsLocalMSS*`（`netns_mss_linux_test.go`，含 `TestNetnsLocalMSSGroupMesh`：它把「更小的一跳」建成一条 MTU 1280、不回送 ICMP 的链路，验证的是按组标记的钳制让连接完成，与 Mesh 腿的封装无关）同日在同一容器里的结果见 `docs/evidence/2026-11-16-netns-mesh-leg/netns-mesh-leg.log`。
 
 仍未验证：真实 Cloudflare Mesh 的路径 MTU 是否就是 `cf_mesh` 链路配置的值；真实 Mesh 是否放行 WireGuard 外层包的 IP 分片（不放行时 1217–1280 字节的非 TCP 包丢失，TCP 不受影响）。
 
@@ -1252,7 +1274,7 @@ sudo bash deploy/verify-host-exec.sh --boot   # 兜底表先于 systemd-sysctl �
 - [ ] 实机人工签收：ROS 上 `fd00::/8`（或 `fc00::/7`）黑洞的只读查询输出已存档（或 `meridian-verify.sh` 带 `MERIDIAN_ROS_SSH` 的 `PASS ros_ula_blackhole` 及其证据文件）。
 - [ ] 实机人工签收：断隧道时测试机不通、ROS / 家庭 WAN 抓包里没有境外流量。
 - [ ] 隔离 Linux 集成证据：`meridian-verify.sh` 在网关上 `meridian-verify-local-ok`，证据目录已存档。
-- [ ] 自动化回归：网关路由脚本不装任何 `iif … unreachable` 规则、删除旧版的 17850/17851 两条、并且有兜底表（`no_iif_unreachable`）；网关上由 `meridian-verify.sh` 的 `no_stale_iif_rule` 和 `route_*` 路由探测按内核实际结果核对。
+- [ ] 自动化回归：网关路由脚本不装旧式 IPv4 入接口拦截规则，动态模式保留 IPv6 回程保护、删除旧版的 17850/17851 两条、并且有兜底表（`no_iif_unreachable`）；网关上由 `meridian-verify.sh` 的 `no_stale_iif_rule` 和 `route_*` 路由探测按内核实际结果核对。
 - [ ] 自动化回归：每个出口和地区组标记都有 v4/v6 的 102 表规则和其后的 unreachable，并在守卫范围内（`group_marks_routed`）；开机兜底文件与主规则的守卫一致（`boot_guard_matches`）；启动脚本重新加入保存的 chnroute（`chnroute_readd`）；编译产物里的私钥和预共享密钥都是占位符（`bundle_keys_placeholder`）；远程接入的生成配置（`remote_access_config`，关闭时为「不适用」且配置里没有 `mra`）。
 - [ ] 隔离 Linux 集成证据：名单更新后重载，`chnroute_loaded` / `geosite_cn` 仍为 PASS（`lists_update_runtime`）。
 - [ ] 实机人工签收：真实出口与地区组切换（`real_exit_switch`）；平台解锁结果按 unlock-methods.md 核对（`unlock_platform_verdicts`）；启用远程接入时手机两种模式、路由器转发、IPv6（`remote_phone_full`、`remote_phone_home`、`remote_router_forward`、`remote_ipv6`）。
