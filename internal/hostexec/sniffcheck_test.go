@@ -22,11 +22,13 @@ import (
 // fakeForwarder answers the forwarder's status socket: /v1/health with the
 // rule pair it reports, POST /v1/selfcheck with a result built by check.
 type fakeForwarder struct {
-	mu       sync.Mutex
-	sha      string // reported by /v1/health
-	reloadAt *time.Time
-	check    func(sha string) (int, any)
-	posts    int
+	mu          sync.Mutex
+	sha         string // reported by /v1/health
+	reloadAt    *time.Time
+	reloadError string
+	loadedAt    time.Time
+	check       func(sha string) (int, any)
+	posts       int
 }
 
 func startForwarder(t *testing.T, sock string, f *fakeForwarder) {
@@ -39,7 +41,7 @@ func startForwarder(t *testing.T, sock string, f *fakeForwarder) {
 	mux.HandleFunc("/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(sniff.Health{Ready: true, TargetsSHA256: f.sha, LastReloadAt: f.reloadAt})
+		_ = json.NewEncoder(w).Encode(sniff.Health{Ready: true, TargetsSHA256: f.sha, LastReloadAt: f.reloadAt, Generation: 3, LoadedAt: f.loadedAt, LastReloadError: f.reloadError})
 	})
 	mux.HandleFunc("/v1/selfcheck", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -215,6 +217,7 @@ func TestReloadSniffSelfCheck(t *testing.T) {
 	a.init()
 	now := time.Now().Add(time.Second)
 	fw.reloadAt = &now
+	fw.loadedAt = now
 	x := &run{a: a, ctx: context.Background()}
 	if w := x.reloadSniff(); len(w) != 0 || fw.posts != 1 {
 		t.Fatalf("%q posts=%d", w, fw.posts)
@@ -285,5 +288,39 @@ func TestSniffDeniedHistory(t *testing.T) {
 	}
 	if s := h.note(t0.Add(41*time.Minute), 2); s != nil {
 		t.Fatalf("after a reset: %+v", s)
+	}
+}
+
+func TestListReloadRejectsStaleGeneration(t *testing.T) {
+	a, _, fw, _ := sniffRig(t)
+	a.init()
+	a.SniffSelfCheckWait = 30 * time.Millisecond
+	x := &run{a: a, ctx: context.Background()}
+	at := time.Now().Add(time.Minute)
+	fw.reloadAt = &at
+	fw.loadedAt = time.Now().Add(-time.Minute)
+	fw.reloadError = "failed to read"
+	if w := x.reloadSniff(); len(w) == 0 {
+		t.Fatal("old generation credited")
+	}
+	fw.mu.Lock()
+	fw.reloadError = ""
+	fw.loadedAt = at
+	fw.check = func(s string) (int, any) { r := result(s, true, false); r.Generation = 2; return 200, r }
+	fw.mu.Unlock()
+	if w := x.reloadSniff(); len(w) == 0 {
+		t.Fatal("old self-check credited")
+	}
+}
+
+func TestListReloadUnknownService(t *testing.T) {
+	a, _, _, _ := sniffRig(t)
+	a.init()
+	a.Runner = runnerFunc(func(ctx context.Context, prog string, args ...string) (string, error) {
+		return "", context.DeadlineExceeded
+	})
+	x := &run{a: a, ctx: context.Background()}
+	if w := x.reloadSniff(); len(w) != 1 || !strings.Contains(w[0], SniffUnit) {
+		t.Fatal(w)
 	}
 }

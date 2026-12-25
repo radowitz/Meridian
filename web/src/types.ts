@@ -4410,3 +4410,93 @@ export interface OverviewView {
   inactive: string[];
   legacyDone?: boolean;
 }
+
+// ---- AdBlock (GET/POST /api/adblock, GET /api/adblock/stats) ---------------
+
+export type AdBlockScope = "exact" | "suffix";
+
+export type AdBlockTTL = 900 | 3600 | 86400 | 0;
+
+export interface AdBlockException {
+  domain: string;
+  scope: AdBlockScope;
+  expires_at?: string;
+  retiring?: boolean;
+}
+
+export interface AdBlockView {
+  available: boolean;
+  reason?: string;
+  rule_set_id: string;
+  rule_id: string;
+  pcdn_enabled: boolean;
+  pcdn_count: number;
+  exceptions: AdBlockException[];
+  apply_pending: boolean;
+}
+
+export interface AdBlockStatDomain {
+  domain: string;
+  count: number;
+  last_at: string;
+}
+
+export interface AdBlockStatsView {
+  available: boolean;
+  reason?: string;
+  since: string;
+  until: string;
+  total: number;
+  unique_domains: number;
+  unattributed: number;
+  domains: AdBlockStatDomain[];
+}
+
+export interface AdBlockPreviewRequest {
+  action: "preview";
+  domain: string;
+  rule_set_id: string;
+}
+
+export interface AdBlockAllowRequest {
+  action: "allow";
+  domain: string;
+  scope: AdBlockScope;
+  ttl_seconds: AdBlockTTL;
+  rule_set_id: string;
+}
+
+export interface AdBlockRevokeRequest {
+  action: "revoke";
+  domain: string;
+  scope?: AdBlockScope;
+  rule_set_id: string;
+}
+
+export interface AdBlockPCDNRequest {
+  action: "pcdn";
+  enabled: boolean;
+  rule_set_id: string;
+}
+
+export type AdBlockActionRequest =
+  | AdBlockPreviewRequest
+  | AdBlockAllowRequest
+  | AdBlockRevokeRequest
+  | AdBlockPCDNRequest;
+
+export interface AdBlockPreviewResult {
+  domain: string;
+  scope: AdBlockScope;
+}
+
+export interface AdBlockFastApply {
+  status: RulesFastApply["status"] | (string & {});
+  reason?: string;
+  version?: number;
+}
+
+export interface AdBlockWriteResult {
+  fast_apply?: AdBlockFastApply;
+  apply_required: boolean;
+}

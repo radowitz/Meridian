@@ -13,6 +13,14 @@ import type { ExitLatencyView } from "./ExitLatency";
 
 import type {
   AcceptanceConfirmation,
+  AdBlockAllowRequest,
+  AdBlockPCDNRequest,
+  AdBlockPreviewRequest,
+  AdBlockPreviewResult,
+  AdBlockRevokeRequest,
+  AdBlockStatsView,
+  AdBlockView,
+  AdBlockWriteResult,
   TrafficView,
   AcceptanceDrill,
   AcceptanceJob,
@@ -638,6 +646,15 @@ export const forceUpdateList = (body: ListForceUpdateRequest) =>
   request<{ job: ListsJob }>("POST", "/api/lists/force-update", body);
 export const getListsJob = (signal?: AbortSignal) => request<{ job: ListsJob | null }>("GET", "/api/lists/job", undefined, signal);
 export const getListsStatus = () => request<{ status: ListsHostStatus }>("GET", "/api/lists/status");
+
+// ----------------------------------------------------------------- adblock ---
+
+export const getAdBlock = (signal?: AbortSignal) => request<AdBlockView>("GET", "/api/adblock", undefined, signal);
+export const getAdBlockStats = (window = "24h", signal?: AbortSignal) =>
+  request<AdBlockStatsView>("GET", `/api/adblock/stats?window=${enc(window)}`, undefined, signal);
+export const previewAdBlock = (body: AdBlockPreviewRequest) => request<AdBlockPreviewResult>("POST", "/api/adblock", body);
+export const mutateAdBlock = (body: AdBlockAllowRequest | AdBlockRevokeRequest | AdBlockPCDNRequest) =>
+  request<AdBlockWriteResult>("POST", "/api/adblock", body);
 
 // --------------------------------------------------------- region groups ---
 

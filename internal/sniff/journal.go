@@ -1104,6 +1104,10 @@ type JournalQuery struct {
 	ActiveOnly bool `json:"active_only,omitempty"`
 	// PageOnly avoids scanning older records solely to count matches.
 	PageOnly bool `json:"page_only,omitempty"`
+	// RejectRuleID requests domain counts for this exact rejecting rule.
+	// From and To then bound the record's finish time in [From, To).
+	RejectRuleID string `json:"reject_rule_id,omitempty"`
+	OmitNames    bool   `json:"omit_names,omitempty"`
 }
 
 // JournalSummaryQuery bounds a summary's time range.
@@ -1166,6 +1170,19 @@ func (q JournalQuery) parse() (parsedQuery, error) {
 	if p.from, p.to, err = parseRange(q.From, q.To); err != nil {
 		return p, err
 	}
+	if q.RejectRuleID != "" {
+		if q != (JournalQuery{From: q.From, To: q.To, Result: ClassRejected, RejectRuleID: q.RejectRuleID, OmitNames: q.OmitNames}) {
+			return p, errors.New("reject_rule_id: requires result=rejected and a time range, with optional omit_names")
+		}
+		if len(q.RejectRuleID) > journalLimits.ident || strings.ContainsFunc(q.RejectRuleID, isCtl) {
+			return p, errors.New("reject_rule_id: invalid rule id")
+		}
+		if p.from.IsZero() || p.to.IsZero() || !p.to.After(p.from) || p.to.Sub(p.from) > DefaultJournalMaxAge {
+			return p, errors.New("reject_rule_id: time range must be positive and at most 24 hours")
+		}
+	} else if q.OmitNames {
+		return p, errors.New("omit_names: requires reject_rule_id")
+	}
 	if len(q.Text) > MaxJournalText || strings.ContainsFunc(q.Text, isCtl) {
 		return p, fmt.Errorf("text: at most %d bytes, no control characters", MaxJournalText)
 	}
@@ -1193,6 +1210,10 @@ func (q JournalQuery) Values() url.Values {
 	set("from", q.From)
 	set("to", q.To)
 	set("text", q.Text)
+	set("reject_rule_id", q.RejectRuleID)
+	if q.OmitNames {
+		v.Set("omit_names", "true")
+	}
 	if q.ActiveOnly {
 		v.Set("active_only", "true")
 	}
@@ -1208,13 +1229,19 @@ func (q JournalQuery) Values() url.Values {
 	return v
 }
 
-// JournalQueryFrom decodes the status socket's query string (unknown keys
-// and repeated keys are refused).
+// JournalQueryFrom decodes the panel's connection journal page query.
 func JournalQueryFrom(v url.Values) (JournalQuery, error) {
+	return journalQueryFrom(v, false)
+}
+
+func journalQueryFrom(v url.Values, allowRejectStats bool) (JournalQuery, error) {
 	var q JournalQuery
 	for k, vs := range v {
 		if len(vs) != 1 {
 			return q, fmt.Errorf("%s: one value", k)
+		}
+		if !allowRejectStats && (k == "reject_rule_id" || k == "omit_names") {
+			return q, fmt.Errorf("unknown parameter %q", k)
 		}
 		s := vs[0]
 		switch k {
@@ -1230,6 +1257,16 @@ func JournalQueryFrom(v url.Values) (JournalQuery, error) {
 			q.To = s
 		case "text":
 			q.Text = s
+		case "reject_rule_id":
+			if s == "" {
+				return q, errors.New("reject_rule_id: missing rule id")
+			}
+			q.RejectRuleID = s
+		case "omit_names":
+			if s != "true" {
+				return q, errors.New("omit_names: expected true")
+			}
+			q.OmitNames = true
 		case "active_only":
 			if s != "true" {
 				return q, errors.New("active_only: expected true")
@@ -1261,8 +1298,9 @@ func JournalQueryFrom(v url.Values) (JournalQuery, error) {
 
 // JournalPage is a query's answer.
 type JournalPage struct {
-	RecordNames bool            `json:"record_names"`
-	Records     []JournalRecord `json:"records"`
+	RecordNames     bool                    `json:"record_names"`
+	Records         []JournalRecord         `json:"records"`
+	RejectedDomains *JournalRejectedDomains `json:"rejected_domains,omitempty"`
 	// PageOnly indicates that Matched covers only the records examined
 	// on this page (including the lookahead), rather than all matches.
 	// NextBefore is the cursor of the next page, or zero at the end.
@@ -1368,6 +1406,11 @@ func (j *Journal) Query(q JournalQuery) (JournalPage, error) {
 		return JournalPage{}, ErrNamesNotRecorded
 	}
 	page := JournalPage{RecordNames: j.cfg.RecordNames, Records: []JournalRecord{}, PageOnly: p.PageOnly}
+	if p.RejectRuleID != "" {
+		page.RecordNames = page.RecordNames && !p.OmitNames
+		page.RejectedDomains = j.rejectedDomains(p, page.RecordNames)
+		return page, nil
+	}
 	if q.ActiveOnly {
 		// The server adds the live sample from its in-memory connection set.
 		return page, nil

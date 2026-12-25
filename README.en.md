@@ -80,6 +80,7 @@ LAN device ─┬─ DNS (53/853 always hijacked) → SmartDNS resolves by rule,
 - **Cloudflare Mesh** (optional): a hub can switch between the direct path and Mesh to the same exit. The exits page shows the active path, latency, loss and why it switched.
 - **Unlock probing**: probes platforms from a chosen exit and recommends exits per region, adopted after you confirm. See [docs/unlock-methods.md](docs/unlock-methods.md).
 - **Logs and remote access.** Inspect [connection, DNS and link logs](docs/logging.md) and use the same rules through [WireGuard remote access](docs/remote-access.md).
+- **Ad blocking.** With Dler AdBlock, open Lists → Ad blocking to review rejections from the last 24 hours. Preview the affected domain or suffix before adding a temporary or permanent exception. A separate PCDN switch lets you keep the rest of the ad list active. See the [setup and troubleshooting guide in Chinese](docs/user/adblock.md).
 - **List updates.** The default sources are [chnroutes2](https://github.com/misakaio/chnroutes2) for IPv4 and [china-ip-list](https://github.com/mayaxcn/china-ip-list) for IPv6. A large drop in entries requires explicit confirmation for that list and source. Format and minimum-size checks still apply.
 - **Safe install**: read-only preflight, transactional install with rollback and withdrawal; shipped binaries pinned by version and SHA-256 in `internal/artifacts/artifacts.lock`.
 

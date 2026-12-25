@@ -429,3 +429,325 @@
     gap: 2px;
   }
 }
+
+/* ---- 广告拦截紧凑面板（ListsPage 规则集区，桌面/手机/深浅色） ---- */
+.adblock-head {
+  gap: 8px 16px;
+}
+.adblock-head-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.adblock-meta-id {
+  color: var(--m-text-2);
+  font-size: var(--m-fs-6);
+}
+.adblock-pending-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--m-fs-5);
+}
+.adblock-head-controls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.adblock-pcdn-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--m-line);
+  border-radius: 999px;
+  background: var(--m-surface-2);
+  font-size: var(--m-fs-5);
+  min-width: 0;
+}
+.adblock-pcdn-label {
+  color: var(--m-text);
+  font-weight: 500;
+  white-space: nowrap;
+  word-break: keep-all;
+}
+.adblock-pcdn-count {
+  color: var(--m-text-2);
+  font-size: var(--m-fs-6);
+  white-space: nowrap;
+}
+.adblock-unavail {
+  font-size: var(--m-fs-5);
+  color: var(--m-text-2);
+  overflow-wrap: anywhere;
+}
+.adblock-apply-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-bottom: 10px;
+  font-size: var(--m-fs-5);
+  min-width: 0;
+}
+.adblock-apply-bar.is-failed {
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--m-bad-line);
+  background: var(--m-bad-soft);
+}
+.adblock-apply-reason {
+  color: var(--m-text-2);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.adblock-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.adblock-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--m-line);
+  border-radius: 12px;
+  background: var(--m-surface-2);
+  min-width: 0;
+}
+.adblock-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.adblock-card-title-group {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.adblock-card-title {
+  margin: 0;
+  font-size: var(--m-fs-4);
+  font-weight: 600;
+  color: var(--m-text);
+  white-space: nowrap;
+}
+.adblock-card-count,
+.adblock-hint {
+  font-size: var(--m-fs-6);
+  color: var(--m-text-2);
+  white-space: nowrap;
+}
+.adblock-hint {
+  border-bottom: 1px dashed var(--m-border-strong);
+  cursor: help;
+}
+.adblock-hint:focus-visible {
+  outline: 2px solid var(--m-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.adblock-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  font-size: var(--m-fs-6);
+  color: var(--m-text-2);
+}
+.adblock-metric strong {
+  color: var(--m-text);
+  font-weight: 600;
+  margin-inline-start: 4px;
+}
+.adblock-stats-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.adblock-manual-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.adblock-manual-form .ant-input-affix-wrapper,
+.adblock-manual-form .ant-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.adblock-manual-form > button {
+  flex: none;
+}
+.adblock-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.adblock-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--m-border);
+  border-radius: 8px;
+  background: var(--m-surface);
+  min-width: 0;
+}
+.adblock-ex-row.is-retiring {
+  border-color: var(--m-warn-line);
+  background: var(--m-warn-soft);
+}
+.adblock-ex-row.is-retiring .adblock-row-action .ant-tag {
+  margin-inline-end: 0;
+}
+.adblock-row-domain {
+  min-width: 0;
+  display: flex;
+}
+.adblock-row-domain > .ellipsis-text {
+  max-width: 100%;
+}
+.adblock-row-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--m-fs-6);
+  color: var(--m-text-2);
+  white-space: nowrap;
+}
+.adblock-row-count {
+  color: var(--m-text);
+  font-weight: 500;
+}
+.adblock-scope-word {
+  color: var(--m-text-2);
+}
+.adblock-row-time {
+  color: var(--m-ink-3);
+}
+.adblock-row-action {
+  flex: none;
+  justify-self: end;
+}
+.adblock-row-btn.ant-btn {
+  height: auto;
+  min-height: 24px;
+  padding: 0 4px;
+  font-size: var(--m-fs-6);
+  white-space: nowrap;
+  word-break: keep-all;
+}
+.adblock-empty {
+  padding: 8px 0;
+  font-size: var(--m-fs-5);
+  color: var(--m-text-2);
+}
+.adblock-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.adblock-ttl-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.adblock-ttl-label {
+  font-size: var(--m-fs-5);
+  color: var(--m-text-2);
+}
+.adblock-ttl-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adblock-ttl-btn {
+  border: 1px solid var(--m-border-strong);
+  border-radius: 999px;
+  background: var(--m-surface);
+  color: var(--m-text);
+  font: inherit;
+  font-size: var(--m-fs-5);
+  padding: 4px 12px;
+  min-height: 30px;
+  cursor: pointer;
+  white-space: nowrap;
+  word-break: keep-all;
+}
+.adblock-ttl-btn:hover:not(:disabled) {
+  border-color: var(--m-accent);
+}
+.adblock-ttl-btn.selected {
+  border-color: var(--m-accent);
+  background: var(--m-accent-soft);
+  color: var(--m-accent);
+  font-weight: 600;
+}
+.adblock-ttl-btn:focus-visible {
+  outline: 2px solid var(--m-accent);
+  outline-offset: 2px;
+}
+.adblock-ttl-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.adblock-modal-note {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--m-ice-line);
+  background: var(--m-accent-soft);
+  color: var(--m-text-2);
+  font-size: var(--m-fs-5);
+  line-height: 1.5;
+}
+@media (max-width: 900px) {
+  .adblock-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 767px) {
+  .adblock-head-controls {
+    width: 100%;
+  }
+  .adblock-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+  }
+  .adblock-row-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+  .adblock-row-action {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .adblock-row-btn.ant-btn {
+    min-height: 32px;
+    padding: 0 8px;
+  }
+  .adblock-ttl-btn {
+    min-height: 34px;
+  }
+}

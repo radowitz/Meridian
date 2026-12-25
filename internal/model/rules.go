@@ -65,6 +65,23 @@ type RuleSet struct {
 	// semantics are in internal/ordered/exclude.go. They belong to the
 	// definition, so a subscription update keeps them.
 	Exclude []string `json:"exclude,omitempty"`
+	// AdBlock is separate from hand-edited exclusions. Nil preserves legacy
+	// subscriptions exactly until the operator chooses a policy.
+	AdBlock *AdBlockPolicy `json:"adblock,omitempty"`
+}
+
+type AdBlockPolicy struct {
+	SkipPCDN   bool               `json:"skip_pcdn,omitempty"`
+	Exceptions []AdBlockException `json:"exceptions,omitempty"`
+}
+
+type AdBlockException struct {
+	Domain    string `json:"domain"`
+	Scope     string `json:"scope"`
+	ExpiresAt string `json:"expires_at,omitempty"`
+	// Set by the expiry worker. Keep the old scope until installation is
+	// confirmed, so a restart can retry only this change.
+	Retiring bool `json:"retiring,omitempty"`
 }
 
 // MihomoImport is what the panel remembers between imports: the operator's

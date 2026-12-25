@@ -237,6 +237,7 @@ func main() {
 	// Subscribed rule-sets: fetched again when their interval elapsed
 	// (failure keeps the active version; a less exact version is held).
 	go srv.RunRuleSetScheduler(context.Background())
+	go srv.RunAdBlockExpiry(context.Background())
 	go srv.RunListsScheduler(context.Background())
 	// Finish the last traffic checkpoint before a normal panel restart.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -303,6 +304,7 @@ func hostAgent() {
 	// A drill an earlier process left unfinished is restored first; until
 	// that has ended the agent refuses every change of the host.
 	agent.RecoverDrills()
+	go agent.RunExclusionExpiry(context.Background())
 	l, err := hostexec.ListenUnix(sock)
 	if err != nil {
 		log.Fatal(err)

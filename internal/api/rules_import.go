@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -140,21 +141,22 @@ func (b importBody) options() (mihomo.Options, error) {
 }
 
 // providerContent: what the panel has for a provider: the active content
-// of an existing rule-set with the same name or URL, else a prefetch.
+// of the selected subscription, else a prefetch.
 func (s *Server) providerContent(t model.Topology, fetch bool) func(mihomo.Provider) mihomo.Content {
 	st := s.loadRSStatus()
 	policy := lists.Effective(t.Settings.ListSource)
 	return func(p mihomo.Provider) mihomo.Content {
-		for _, rs := range t.RuleSets {
-			if rs.Name == p.Name || rs.URL == p.URL {
-				if es, ok := s.activeEntries(rs.ID); ok {
-					x := st[rs.ID]
-					c := mihomo.Content{State: "available", Entries: es}
-					if x != nil {
-						c.Format, c.Counts, c.Unsupported = x.Format, x.Counts, x.Unsupported
-					}
-					return c
+		if rs, exists := mihomo.ExistingRuleSet(t, p); exists {
+			x := st[rs.ID]
+			// An edit can leave the last successful file in place. Respect
+			// any recorded source while retaining legacy imports without one.
+			legacy := x == nil || x.Subscription == "" && x.URL == ""
+			if es, ok := s.activeEntries(rs.ID); ok && (legacy || ruleSetSubscriptionMatches(t, rs, x)) {
+				c := mihomo.Content{State: "available", Entries: es}
+				if x != nil {
+					c.Format, c.Counts, c.Unsupported = x.Format, x.Counts, x.Unsupported
 				}
+				return c
 			}
 		}
 		rs := s.rs()
@@ -227,7 +229,30 @@ func (s *Server) buildImport(w http.ResponseWriter, b importBody, fetch bool) (m
 	// relaxes only that (mihomo.NameCoveredCodes).
 	o.NameAware = t.SniffOn()
 	o.KeywordState = s.keywordState(context.Background(), t)
+	var credentialsUnavailable bool
+	if len(cfg.Providers) > 0 {
+		o.ReservedRuleSetIDs = map[string]bool{}
+		for id := range s.loadRSStatus() {
+			o.ReservedRuleSetIDs[id] = true
+		}
+		if cs, err := s.credStore(); err == nil {
+			for _, meta := range cs.RuleSetAuths() {
+				o.ReservedRuleSetIDs[meta.RuleSetID] = true
+			}
+		} else {
+			credentialsUnavailable = true
+		}
+	}
 	p, plan := mihomo.Build(t, cfg, o, s.providerContent(t, fetch))
+	if credentialsUnavailable {
+		for _, rs := range plan.RuleSets {
+			if _, exists := t.RuleSetByID(rs.ID); !exists {
+				p.Notes = append(p.Notes, "无法检查旧订阅认证，请恢复凭据存储后再导入新规则集。")
+				p.Blocking++
+				break
+			}
+		}
+	}
 	// The written result must validate like any rule the panel saves.
 	next := t
 	next.Rules = append([]model.Rule(nil), t.Rules...)
@@ -305,7 +330,7 @@ func (s *Server) postImportConfirm(w http.ResponseWriter, r *http.Request) {
 			s.raMu.Unlock()
 		}
 	}()
-	_, p, plan, ok := s.buildImport(w, b, false)
+	previewed, p, plan, ok := s.buildImport(w, b, false)
 	if !ok {
 		return
 	}
@@ -318,18 +343,25 @@ func (s *Server) postImportConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	if _, err := s.topology(); err != nil { // seeds the store on first use
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
 	var before ruleParts
-	_, err = s.Store.Update(func(t *model.Topology) (bool, error) {
+	var stale bool
+	found, err := s.Store.Update(func(t *model.Topology) (bool, error) {
+		// A concurrent subscription edit must not rebind a credential
+		// between rebuilding the preview and committing the plan.
+		if !reflect.DeepEqual(t.RuleSets, previewed.RuleSets) {
+			stale = true
+			return false, nil
+		}
 		before = rulePartsOf(*t)
 		mihomo.Apply(t, plan, b.AtStart, now)
 		return true, nil
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !found || stale {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "规则集已经变化，请重新预览后再确认", "code": "stale_preview"})
 		return
 	}
 	// Credentials split off provider URLs go to the credential store

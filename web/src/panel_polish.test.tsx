@@ -81,7 +81,7 @@ describe("latency summary", () => {
 
 describe("部署: three status cards, one main action, the rest folded", () => {
   const nodes = [
-    { node_id: "gw", node_name: "家宽网关", role: "gateway", state: "changed", pending: true, installed_at: "2026-11-23T10:00:00Z" },
+    { node_id: "gw", node_name: "家宽网关", role: "gateway", state: "changed", pending: true, installed_at: new Date(Date.now() - 5 * 60_000).toISOString() },
     { node_id: "hk10", node_name: "hk10", role: "hub", state: "changed", pending: true, installed_at: "2026-11-23T09:00:00Z" },
     { node_id: "jp1", node_name: "jp1", role: "exit", state: "in_sync", pending: false, installed_at: "2026-11-20T09:00:00Z" },
   ];

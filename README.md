@@ -80,6 +80,7 @@ flowchart LR
 - **Cloudflare Mesh**（可选）：枢纽可在到同一出口的直连与 Mesh 之间切换。出口页显示当前承载链路、延迟、丢包和切换原因。
 - **解锁探测**：从指定出口探测平台，按地区推荐出口，确认后采用。见 [docs/unlock-methods.md](docs/unlock-methods.md)。
 - **日志与接入。** 查看[连接、解析和链路日志](docs/logging.md)，通过 [WireGuard 远程接入](docs/remote-access.md)使用家中的分流规则。
+- **广告拦截与误拦排查。** 使用 Dler AdBlock 时，在「名单 → 广告拦截」查看近 24 小时的拒绝记录，核对域名范围后临时或永久放行。可单独关闭 PCDN 拦截，保留其他广告规则。见[配置和排查示例](docs/user/adblock.md)。
 - **名单更新。** 默认 IPv4 地址库来自 [chnroutes2](https://github.com/misakaio/chnroutes2)，IPv6 来自 [china-ip-list](https://github.com/mayaxcn/china-ip-list)。遇到条目骤减，可核对来源和数量后单次确认覆盖，见[常见问题](docs/user/faq.md#名单骤减时怎么处理)。
 - **安装安全**：只读预检、事务式安装与回滚、撤回；下发二进制的版本与 SHA-256 固定在 `internal/artifacts/artifacts.lock`。
 

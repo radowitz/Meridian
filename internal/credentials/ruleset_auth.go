@@ -26,7 +26,8 @@ type RuleSetAuthMeta struct {
 
 type ruleSetAuthRecord struct {
 	RuleSetAuthMeta
-	Gen int `json:"gen"`
+	Gen         int    `json:"gen"`
+	BoundOrigin string `json:"bound_origin,omitempty"`
 }
 
 // RuleSetAuthInput is the material (write-only). Its validation is the
@@ -102,6 +103,7 @@ func (s *Store) SetRuleSetAuth(ruleSetID string, in RuleSetAuthInput) (RuleSetAu
 		rec = next.RuleSetAuth[n]
 	}
 	rec.Gen++
+	rec.BoundOrigin = "" // new material, never inherit a previous binding
 	rec.Kind, rec.SecretSet, rec.UpdatedAt = in.Kind, true, now
 	next.RuleSetAuth[n] = rec
 	sec := secret{Kind: "ruleset_auth"}
@@ -117,6 +119,29 @@ func (s *Store) SetRuleSetAuth(ruleSetID string, in RuleSetAuthInput) (RuleSetAu
 		return RuleSetAuthMeta{}, err
 	}
 	return rec.RuleSetAuthMeta, nil
+}
+
+// BindRuleSetOrigin pins the existing secret generation before a
+// cross-origin topology edit. It changes no secret files. If the process
+// stops before the topology commit, the old URL still works. If it stops
+// afterwards, the new origin cannot claim the old credential.
+func (s *Store) BindRuleSetOrigin(id, originHash string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.idx.rsAuth(id)
+	if n < 0 {
+		return false, nil
+	}
+	if originHash == "" {
+		return false, errf(CodeInvalid, "", "缺少原订阅来源")
+	}
+	// Re-confirm durable storage even on retry after a failed validation.
+	// A prior binding must never be redirected by a second edit.
+	next := cloneIndex(s.idx)
+	if next.RuleSetAuth[n].BoundOrigin == "" {
+		next.RuleSetAuth[n].BoundOrigin = originHash
+	}
+	return true, s.commit(next, nil)
 }
 
 // DeleteRuleSetAuth removes a rule-set's credential (no error when none).
@@ -135,6 +160,16 @@ func (s *Store) DeleteRuleSetAuth(ruleSetID string) error {
 // RuleSetAuthSecret reads a rule-set's credential for a download. ok is
 // false when the rule-set has none.
 func (s *Store) RuleSetAuthSecret(ruleSetID string) (RuleSetAuthInput, bool, error) {
+	return s.ruleSetAuthSecret(ruleSetID, "", false)
+}
+
+// RuleSetAuthForOrigin checks a pending change and reads the same generation
+// under the credential lock. Use for every subscription download.
+func (s *Store) RuleSetAuthForOrigin(id, originHash string) (RuleSetAuthInput, bool, error) {
+	return s.ruleSetAuthSecret(id, originHash, true)
+}
+
+func (s *Store) ruleSetAuthSecret(ruleSetID, originHash string, check bool) (RuleSetAuthInput, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := s.idx.rsAuth(ruleSetID)
@@ -142,6 +177,9 @@ func (s *Store) RuleSetAuthSecret(ruleSetID string) (RuleSetAuthInput, bool, err
 		return RuleSetAuthInput{}, false, nil
 	}
 	rec := s.idx.RuleSetAuth[n]
+	if check && rec.BoundOrigin != "" && rec.BoundOrigin != originHash {
+		return RuleSetAuthInput{}, false, errf(CodeInvalid, "", "订阅来源已更换，请重新设置或清除旧认证")
+	}
 	sec, err := s.readSecret(rec.ID, rec.Gen)
 	if err != nil {
 		return RuleSetAuthInput{}, true, err

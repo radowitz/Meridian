@@ -94,7 +94,7 @@ func TestFetchRetriesTransientEPERM(t *testing.T) {
 	addRuleSets(t, s, "flaky")
 	tp, _ := s.topology()
 	rs, _ := tp.RuleSetByID("flaky")
-	s.startFetch(tp, rs, true)
+	s.startFetch(tp, rs, true, true)
 	st := s.loadRSStatus()["flaky"]
 	if st == nil || st.State != "ok" || st.LastError != "" || st.Failures != 0 {
 		t.Fatalf("EPERM then success: %+v", st)
@@ -104,8 +104,8 @@ func TestFetchRetriesTransientEPERM(t *testing.T) {
 	f.mu.Lock()
 	f.perm = true
 	f.mu.Unlock()
-	s.startFetch(tp, rs, true)
-	s.startFetch(tp, rs, true)
+	s.startFetch(tp, rs, true, true)
+	s.startFetch(tp, rs, true, true)
 	st = s.loadRSStatus()["flaky"]
 	if st.State != "ok" || st.LastError == "" || st.Failures != 2 {
 		t.Fatalf("permanent failure keeps the old version and counts: %+v", st)
@@ -114,7 +114,7 @@ func TestFetchRetriesTransientEPERM(t *testing.T) {
 	f.mu.Lock()
 	f.perm = false
 	f.mu.Unlock()
-	s.startFetch(tp, rs, true)
+	s.startFetch(tp, rs, true, true)
 	if st = s.loadRSStatus()["flaky"]; st.Failures != 0 || st.LastError != "" {
 		t.Fatalf("success resets: %+v", st)
 	}

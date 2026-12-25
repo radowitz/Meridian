@@ -298,6 +298,9 @@ func (s *Server) Handler() http.Handler {
 	s.registerWithdraw(mux)
 	s.registerWSS(mux)
 	s.registerRuleSets(mux)
+	mux.HandleFunc("GET /api/adblock", s.getAdBlock)
+	mux.HandleFunc("GET /api/adblock/stats", s.getAdBlockStats)
+	mux.HandleFunc("POST /api/adblock", s.postAdBlock)
 	s.registerRulesImport(mux)
 	s.registerDeploy(mux)
 	s.registerDNS(mux)
@@ -494,6 +497,30 @@ func (s *Server) putTopology(w http.ResponseWriter, r *http.Request) {
 	// Server references can only be checked with the credential store; a
 	// topology without any can still be saved while the store is broken.
 	cs, cerr := s.credStore()
+	if imported {
+		// Subscription credentials live outside the document, keyed by ID.
+		// Import must not attach one to a new origin, even in a draft or
+		// when an earlier import removed the ID but left its credential.
+		seen := make(map[string]bool)
+		for _, rs := range t.RuleSets {
+			if seen[rs.ID] {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": "导入的规则集 ID 重复，无法确定订阅认证的归属", "code": "duplicate_rule_set"})
+				return
+			}
+			seen[rs.ID] = true
+			if old, exists := cur.RuleSetByID(rs.ID); exists && sameRuleSetOrigin(old.URL, rs.URL) {
+				continue
+			}
+			if cerr != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "无法检查规则集订阅认证，未导入", "code": "storage_error"})
+				return
+			}
+			if _, has := cs.RuleSetAuth(rs.ID); has {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": "规则集 ID 已有关联认证，不能通过导入更换来源。请先在规则集页面更换来源，或使用新的规则集 ID。", "code": "rule_set_auth_origin_changed"})
+				return
+			}
+		}
+	}
 	if cerr != nil {
 		for _, n := range t.Nodes {
 			if n.ServerID != "" || model.IsExternal(n) && !draft {
@@ -817,6 +844,10 @@ func (s *Server) applyGateway(w http.ResponseWriter, r *http.Request, body apply
 		ap.Secrets = s.wgSecrets()
 	}
 	ap.PeerSync = auto != nil && auto.peerSync
+	var reconcile func(*apply.HostReport)
+	if install && !body.DryRun && !ap.PeerSync {
+		reconcile = s.captureRuleSetsBeforeInstall(b)
+	}
 	res, err := ap.Apply(b, body.DryRun)
 	if install {
 		ok, unknown := wssInstallResult(err)
@@ -836,6 +867,9 @@ func (s *Server) applyGateway(w http.ResponseWriter, r *http.Request, body apply
 			// The query journal was turned off by this install: its records
 			// go now that the install has succeeded (dns_journal.go).
 			s.dnsLogAfterCommit(res.Host)
+			if reconcile != nil {
+				reconcile(res.Host)
+			}
 		} else {
 			s.clearUnlockPending()
 		}

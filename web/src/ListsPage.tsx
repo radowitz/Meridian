@@ -14,6 +14,7 @@ import { Alert, App as AntApp, Button, Select, Space, Typography } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api";
 import ListsRuleSets from "./ListsRuleSets";
+import AdBlockPanel from "./AdBlockPanel";
 import type { ApiError } from "./api";
 import { href, useRouter, useStatus, useTopologyDoc } from "./state";
 import type {
@@ -863,6 +864,7 @@ export default function ListsPage() {
         )}
       </DataView>
       <ListsRuleSets />
+      <AdBlockPanel />
       <Section title="解析配置" id="dns">
         <Typography.Paragraph data-testid="lists-dns-pointer">
           已移到 <Link to={href("dns")}>解析设置</Link>

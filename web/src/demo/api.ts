@@ -123,6 +123,10 @@ export const DEMO_ROUTES: DemoRoute[] = [
   R("POST", "/api/lists/force-update", "refuse"),
   R("GET", "/api/lists/job", "read"),
   R("GET", "/api/lists/status", "read"),
+  // adblock
+  R("GET", "/api/adblock", "special"),
+  R("GET", "/api/adblock/stats", "special"),
+  R("POST", "/api/adblock", "refuse"),
   // region groups
   R("GET", "/api/exits/latency", "special"),
   R("POST", "/api/exits/latency", "refuse"),
@@ -599,6 +603,40 @@ export function makeDemoApi(responses: Record<string, DemoResponse>) {
       return { status: 200, body: { active: false, state: { step: "gateway", done: [], gateway: { lan_interface: "", lan_ipv4: "", router_ipv4: "" }, template: "" }, detected: {} } };
     if (key === "GET /api/templates") return { status: 200, body: { templates: [] } };
     if (key === "GET /api/rule-sets/update-all") return { status: 200, body: { job: null } };
+    if (key === "GET /api/adblock") {
+      return (
+        responses[key] ?? {
+          status: 200,
+          body: {
+            available: false,
+            reason: "演示环境未启用广告拦截（只读）",
+            rule_set_id: "",
+            rule_id: "",
+            pcdn_enabled: false,
+            pcdn_count: 0,
+            exceptions: [],
+            apply_pending: false,
+          },
+        }
+      );
+    }
+    if (key === "GET /api/adblock/stats") {
+      return (
+        responses[key] ?? {
+          status: 200,
+          body: {
+            available: false,
+            reason: "演示环境未提供广告拦截统计",
+            since: "",
+            until: "",
+            total: 0,
+            unique_domains: 0,
+            unattributed: 0,
+            domains: [],
+          },
+        }
+      );
+    }
     if (key === "GET /api/rules/auto-apply") return { status: 200, body: { enabled: true, pending: false, last: null } };
     if (key === "PUT /api/topology") return responses[key] ?? refusal();
     if (key === "POST /api/unlock/adopt") {

@@ -6,12 +6,17 @@
 
 | 场景 | 操作与通过条件 |
 |---|---|
+| 广告拦截 | 在隔离环境给同一 PCDN 域名配置后缀条目和独立的精确子域名。关闭 PCDN 拦截后，只有后缀条目应被排除。检查规则测试器、解析和嗅探的结果。 |
+| 放行与撤销 | 在[广告面板](user/adblock.md)预览一个受上级后缀覆盖的子域名，取消时配置不变。确认临时放行后重开页面，到期后检查新连接。恢复含过期例外的快照，确认不会恢复放行。 |
+| 订阅与认证 | 用合成来源模拟换源中断、下载排队和同内容重试，确认旧认证只对原来源有效。让 SmartDNS 重读失败或嗅探继续使用旧规则，面板不得将本轮更新标为已生效。 |
 | WSS 预览 | 在隔离测试中先保存双枢纽拓扑，再预览删除链路、交换链路编号和无效草稿。检查证书指纹、路径和凭据编号不变。旧编译结果与当前绑定不一致时，安装必须在激活前失败。 |
 | 多中继 | 检查 `/run/meridian/upstream` 的 `controller` 与 `state`。稳定运行时子进程应跨轮次复用。只在隔离环境模拟子进程超时、TCP 无回包和全部线路失效。 |
 | 日志 | 在临时目录模拟写队列停顿、清空、删除失败、重启和关闭域名记录。检查旧批次不回流、新记录保留、残留文件不含原域名。 |
 | 双栈统计 | 核对实时、24 小时、7 天及采样覆盖时长。保持规则和计数器不变，比较同一采样区间的两种协议字节和与国内外字节和。 |
 
 ```sh
+go test -race ./internal/api ./internal/credentials ./internal/hostexec ./internal/mihomo ./internal/ordered ./internal/ruleset -run 'AdBlock|RuleSet|ImportProvider|ExclusionExpiry|ListReload|ReloadSniff'
+npm --prefix web test -- adblock_panel
 go test -race ./internal/api -run 'Test(WSS|StatusCompile|Leakcheck|DelayedStatus|SummaryWSS)'
 go test -race ./internal/sniff -run 'Test(Pipe|JournalClear|ClearResidual|ExpiredUndeletable)'
 go test -race ./internal/pathquality ./internal/dnsjournal

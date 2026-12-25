@@ -66,15 +66,19 @@ type RuleSetStatus struct {
 	// scheduler retries sooner while it is small (retryBackoff).
 	Failures int    `json:"failures,omitempty"`
 	Applied  string `json:"applied,omitempty"`
+	// Store-only evidence for the definition and installed manifest.
+	Subscription    string `json:"subscription,omitempty"`
+	AppliedManifest string `json:"applied_manifest,omitempty"`
 }
 
 type heldVersion struct {
-	Digest      string         `json:"digest"`
-	Format      string         `json:"format"`
-	Counts      map[string]int `json:"counts"`
-	Unsupported map[string]int `json:"unsupported,omitempty"`
-	Reason      string         `json:"reason"`
-	FetchedAt   string         `json:"fetched_at"`
+	Digest       string         `json:"digest"`
+	Format       string         `json:"format"`
+	Counts       map[string]int `json:"counts"`
+	Unsupported  map[string]int `json:"unsupported,omitempty"`
+	Reason       string         `json:"reason"`
+	FetchedAt    string         `json:"fetched_at"`
+	Subscription string         `json:"subscription,omitempty"`
 }
 
 type ruleSetState struct {
@@ -82,8 +86,11 @@ type ruleSetState struct {
 	fetching map[string]bool
 	// prefetch: content fetched for an import preview, by URL (not secret;
 	// kept in memory until confirmed or the panel restarts).
-	prefetch map[string]prefetched
-	bulk     *rsBulkJob
+	prefetch   map[string]prefetched
+	bulk       *rsBulkJob
+	applying   bool
+	confirming int
+	pending    map[string]rsFileVersion
 }
 
 type prefetched struct {
@@ -126,18 +133,36 @@ func (s *Server) fetcher(o RuleSetFetchOptions) RuleSetFetcher {
 	return &ruleset.Fetcher{AllowLAN: o.AllowLAN, Deny: o.Deny, Auth: o.Auth, AuthOrigin: o.AuthOrigin}
 }
 
+func sameRuleSetOrigin(a, b string) bool {
+	origin := ruleset.Origin(a)
+	return origin != "" && origin == ruleset.Origin(b)
+}
+
 // fetchOptions are the download options of a rule-set.
 func (s *Server) fetchOptions(t model.Topology, id, url string, allowLAN bool) (RuleSetFetchOptions, error) {
 	o := RuleSetFetchOptions{AllowLAN: allowLAN, Deny: gatewayDeny(t)}
 	if id == "" {
 		return o, nil
 	}
-	a, err := s.ruleSetAuth(id)
+	// A queued job holds an old URL but reads today's credential by ID.
+	// Pair the two under the same lock as PATCH and both import paths.
+	// Release before doing any network I/O.
+	s.raMu.Lock()
+	defer s.raMu.Unlock()
+	current, err := s.topology()
+	if err != nil {
+		return o, errors.New("无法核对规则集订阅来源")
+	}
+	rs, ok := current.RuleSetByID(id)
+	if !ok || !sameRuleSetOrigin(rs.URL, url) {
+		return o, errRuleSetSourceChanged
+	}
+	a, err := s.ruleSetAuthForURL(id, url)
 	if err != nil {
 		return o, errors.New("读不到这个规则集的订阅认证（凭据存储不可用或文件损坏）")
 	}
 	if a != nil {
-		o.Auth, o.AuthOrigin = a, ruleset.Origin(url)
+		o.Auth, o.AuthOrigin = a, ruleset.Origin(rs.URL)
 	}
 	return o, nil
 }
@@ -172,6 +197,9 @@ func (s *Server) loadRSStatusErr() (map[string]*RuleSetStatus, error) {
 			if ok {
 				if err := json.Unmarshal([]byte(v), &out); err != nil {
 					return out, err
+				}
+				if out == nil {
+					out = map[string]*RuleSetStatus{}
 				}
 			}
 			return out, nil
@@ -226,6 +254,15 @@ func (s *Server) ruleSetView(kw func() string, t model.Topology, rs model.RuleSe
 	}
 	cp := *status
 	status = &cp
+	if cp.Applied == rsApplied && (cp.AppliedManifest == "" || !ruleSetSubscriptionMatches(t, rs, &cp)) {
+		cp.Applied = rsApplyUnknown
+	}
+	cp.Subscription, cp.AppliedManifest = "", ""
+	if cp.Held != nil && cp.Held.Subscription != "" {
+		held := *cp.Held
+		held.Subscription = ""
+		cp.Held = &held
+	}
 	s.rs().mu.Lock()
 	if s.rs().fetching[rs.ID] {
 		cp.State = "fetching"
@@ -273,8 +310,10 @@ func (s *Server) ruleSetView(kw func() string, t model.Topology, rs model.RuleSe
 		// Metadata of the subscription credential (never the material).
 		"auth": s.ruleSetAuthView(rs.ID),
 	}
-	if len(rs.Exclude) > 0 {
-		v["exclusions"] = s.exclusionPreview(t, rs)
+	if len(rs.Exclude) > 0 || rs.AdBlock != nil {
+		if excl := compile.RuleSetExclusions(t, rs.ID); len(excl) > 0 {
+			v["exclusions"] = s.exclusionPreview(rs, excl)
+		}
 	}
 	return v
 }
@@ -318,19 +357,20 @@ func insideNotice(in ordered.Entry) string {
 
 const staleNotice = "规则集里已经没有与它对应的条目（更新后不再起作用；可以删掉，留着也无害）"
 
-func (s *Server) exclusionPreview(t model.Topology, rs model.RuleSet) ExclusionPreview {
-	excl := compile.RuleSetExclusions(t, rs.ID)
+func (s *Server) exclusionPreview(rs model.RuleSet, excl []ordered.Entry) ExclusionPreview {
+	manual := ruleset.ExclusionEntries(rs.Exclude)
 	p := ExclusionPreview{Items: []ExclusionItem{}}
 	es, ok := s.activeEntries(rs.ID)
 	if !ok {
-		for _, x := range excl {
+		for _, x := range manual {
 			p.Items = append(p.Items, ExclusionItem{Line: ruleset.ExclusionLine(x)})
 		}
 		return p
 	}
 	res := ordered.ApplyExclusions(es, excl)
 	p.Checked, p.Fetched, p.Effective, p.Removed = true, len(es), len(res.Entries), res.Removed
-	for _, st := range res.Stats {
+	// The compiler puts manual exclusions first, followed by AdBlock entries.
+	for _, st := range res.Stats[:len(manual)] {
 		it := ExclusionItem{Line: ruleset.ExclusionLine(st.Exclusion), Removed: st.Removed, Trimmed: st.Trimmed}
 		switch {
 		case st.Inside != nil:
@@ -520,6 +560,7 @@ func (s *Server) saveTopologyChecked(fn func(t *model.Topology) error) (model.To
 }
 
 var errValidation = errors.New("validation")
+var errRuleSetSourceChanged = errors.New("规则集订阅已变更")
 
 func (s *Server) createRuleSet(w http.ResponseWriter, r *http.Request) {
 	var b ruleSetBody
@@ -532,6 +573,7 @@ func (s *Server) createRuleSet(w http.ResponseWriter, r *http.Request) {
 	}
 	var rs model.RuleSet
 	b.apply(&rs)
+	rs.AdBlock = ruleset.DefaultAdBlock(rs)
 	if rs.Source == "" {
 		rs.Source = sourceMode(rs)
 	}
@@ -548,6 +590,11 @@ func (s *Server) createRuleSet(w http.ResponseWriter, r *http.Request) {
 		rs.Exclude = ex
 	}
 	rs.ID = "rs-" + randHex(5)
+	// Serialize publishing the URL with attaching the credential, just
+	// like PATCH. Never hold raMu through download or auto-install.
+	s.raMu.Lock()
+	unlock := sync.OnceFunc(s.raMu.Unlock)
+	defer unlock()
 	t, before, issues, err := s.saveRulesChecked(func(t *model.Topology) error {
 		t.RuleSets = append(t.RuleSets, rs)
 		return nil
@@ -562,7 +609,8 @@ func (s *Server) createRuleSet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.startFetch(t, rs, false)
+	unlock()
+	s.startFetch(t, rs, false, false)
 	writeJSON(w, http.StatusCreated, withRulesAuto(s.ruleSetView(s.lazyKeywordState(r.Context(), t), t, rs, s.loadRSStatus()), s.rulesAutoAfterSave(before, "rule_set")))
 }
 
@@ -613,17 +661,38 @@ func (s *Server) patchRuleSet(w http.ResponseWriter, r *http.Request) {
 		}
 		exclude = ex
 	}
+	// A download must see the URL and credential on the same side of
+	// this edit. As in the import handlers, unlock before auto-apply.
+	s.raMu.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			s.raMu.Unlock()
+		}
+	}()
+	cs, credErr := s.credStore()
+	var dropOldAuth bool
 	var out model.RuleSet
-	var oldURL string
 	t, before, issues, err := s.saveRulesChecked(func(t *model.Topology) error {
 		for i := range t.RuleSets {
 			if t.RuleSets[i].ID == id {
-				oldURL = t.RuleSets[i].URL
+				oldURL := t.RuleSets[i].URL
 				b.apply(&t.RuleSets[i])
 				if b.Exclude != nil {
 					t.RuleSets[i].Exclude = exclude
 				}
 				out = t.RuleSets[i]
+				if oldURL != out.URL && !sameRuleSetOrigin(oldURL, out.URL) {
+					// Pin, but do not delete before the topology commits.
+					if credErr != nil {
+						return errors.New("无法核对旧订阅认证，未更换来源")
+					}
+					var err error
+					dropOldAuth, err = cs.BindRuleSetOrigin(id, digestOf([]byte(ruleset.Origin(oldURL))))
+					if err != nil {
+						return errors.New("无法锁定旧订阅认证的来源，未更换来源")
+					}
+				}
 				return nil
 			}
 		}
@@ -632,26 +701,29 @@ func (s *Server) patchRuleSet(w http.ResponseWriter, r *http.Request) {
 	if s.writeSaveErr(w, issues, err) {
 		return
 	}
-	switch {
-	case b.Auth != nil:
+	if dropOldAuth && b.Auth == nil {
+		if err := cs.DeleteRuleSetAuth(id); err != nil {
+			writeJSON(w, 500, map[string]any{"error": "来源已更换，旧认证已隔离但未清除，请在规则集页面重试清除", "code": "auth_not_stored"})
+			return
+		}
+	}
+	if b.Auth != nil {
 		a := b.Auth.auth()
 		if err := s.storeRuleSetAuth(id, a); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "订阅认证没有保存：" + ruleset.Scrub(err.Error(), a.Secrets()...), "code": "auth_not_stored"})
 			return
 		}
-	case ruleset.Origin(oldURL) != ruleset.Origin(out.URL):
-		// A write-only credential must not follow the URL to another
-		// origin (that would hand it to whoever runs the new host): it is
-		// dropped unless the same request sets a new one.
-		if cs, err := s.credStore(); err == nil {
-			_ = cs.DeleteRuleSetAuth(id)
-		}
 	}
+	s.raMu.Unlock()
+	locked = false
 	writeJSON(w, http.StatusOK, withRulesAuto(s.ruleSetView(s.lazyKeywordState(r.Context(), t), t, out, s.loadRSStatus()), s.rulesAutoAfterSave(before, "rule_set")))
 }
 
 func (s *Server) deleteRuleSet(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	s.raMu.Lock()
+	unlock := sync.OnceFunc(s.raMu.Unlock)
+	defer unlock()
 	t, err := s.topology()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -673,15 +745,18 @@ func (s *Server) deleteRuleSet(w http.ResponseWriter, r *http.Request) {
 	if s.writeSaveErr(w, issues, err) {
 		return
 	}
+	s.rs().mu.Lock()
 	_ = os.Remove(filepath.Join(s.ruleSetDir(), id+".txt"))
+	delete(s.rs().pending, id)
+	if m, err := s.loadRSStatusErr(); err == nil {
+		delete(m, id)
+		s.saveRSStatus(m)
+	}
+	s.rs().mu.Unlock()
 	if cs, err := s.credStore(); err == nil {
 		_ = cs.DeleteRuleSetAuth(id)
 	}
-	s.rs().mu.Lock()
-	m := s.loadRSStatus()
-	delete(m, id)
-	s.saveRSStatus(m)
-	s.rs().mu.Unlock()
+	unlock()
 	writeJSON(w, http.StatusOK, withRulesAuto(map[string]any{"deleted": id}, s.rulesAutoAfterSave(before, "rule_set")))
 }
 
@@ -696,7 +771,7 @@ func (s *Server) updateRuleSet(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "规则集不存在"})
 		return
 	}
-	if !s.startFetch(t, rs, false) {
+	if !s.startFetch(t, rs, false, true) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "这个规则集正在下载", "code": "update_running"})
 		return
 	}
@@ -726,20 +801,32 @@ func (s *Server) activateHeld(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "没有被暂缓的版本"})
 		return
 	}
-	if err := s.activateContent(id, b, held.Format, held.Counts, held.Unsupported, nil, "", ""); err != nil {
+	t, err := s.topology()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	rs, ok := t.RuleSetByID(id)
+	if !ok || held.Digest != digestOf(b) || held.Subscription == "" || held.Subscription != ruleSetSubscription(t, rs) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "暂缓版本或订阅已变更，请重新更新这个规则集"})
+		return
+	}
+	if err := s.activateRuleSetContent(id, b, held.Format, held.Counts, held.Unsupported, nil, "", "", ruleSetSubscription(t, rs), false); err != nil {
+		if errors.Is(err, errRuleSetSourceChanged) {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	_ = os.Remove(p)
-	t, _ := s.topology()
-	rs, _ := t.RuleSetByID(id)
 	writeJSON(w, http.StatusOK, s.ruleSetView(s.lazyKeywordState(r.Context(), t), t, rs, s.loadRSStatus()))
 }
 
 func (s *Server) heldDir() string { return filepath.Join(s.DataDir, "rulesets-held") }
 
 // startFetch runs one fetch in the background; false when one is running.
-func (s *Server) startFetch(t model.Topology, rs model.RuleSet, wait bool) bool {
+func (s *Server) startFetch(t model.Topology, rs model.RuleSet, wait, retryApply bool) bool {
 	st := s.rs()
 	st.mu.Lock()
 	if st.fetching[rs.ID] {
@@ -755,7 +842,7 @@ func (s *Server) startFetch(t model.Topology, rs model.RuleSet, wait bool) bool 
 			delete(st.fetching, rs.ID)
 			st.mu.Unlock()
 		}()
-		s.fetchOnce(t, rs, policy)
+		s.fetchOnce(t, rs, policy, retryApply)
 	}
 	if wait {
 		run()
@@ -789,7 +876,7 @@ func (s *Server) fetchCandidates(ctx context.Context, url, mode, format, behavio
 	return ruleset.Parsed{}, nil, ruleset.Candidate{}, errs
 }
 
-func (s *Server) fetchOnce(t model.Topology, rs model.RuleSet, p lists.Policy) {
+func (s *Server) fetchOnce(t model.Topology, rs model.RuleSet, p lists.Policy, retryApply bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -833,12 +920,12 @@ func (s *Server) fetchOnce(t model.Topology, rs model.RuleSet, p lists.Policy) {
 			_ = writeFileAtomic(filepath.Join(s.heldDir(), rs.ID+".txt"), content, 0o600)
 			s.updateRSStatus(rs.ID, func(st *RuleSetStatus) {
 				st.LastAttempt, st.LastError, st.State, st.Failures = now, "", "held", 0
-				st.Held = &heldVersion{Digest: digestOf(content), Format: parsed.Format, Counts: parsed.Counts, Unsupported: parsed.Unsupported, Reason: reason, FetchedAt: now}
+				st.Held = &heldVersion{Digest: digestOf(content), Format: parsed.Format, Counts: parsed.Counts, Unsupported: parsed.Unsupported, Reason: reason, FetchedAt: now, Subscription: ruleSetSubscription(t, rs)}
 			})
 			return
 		}
 	}
-	if err := s.activateContent(rs.ID, content, parsed.Format, parsed.Counts, parsed.Unsupported, parsed.Notes, cand.Source, cand.URL); err != nil {
+	if err := s.activateRuleSetContent(rs.ID, content, parsed.Format, parsed.Counts, parsed.Unsupported, parsed.Notes, cand.Source, cand.URL, ruleSetSubscription(t, rs), retryApply); err != nil && !errors.Is(err, errRuleSetSourceChanged) {
 		s.updateRSStatus(rs.ID, func(st *RuleSetStatus) {
 			st.LastAttempt, st.LastError = now, "写入失败，旧版本保留："+err.Error()
 			st.Failures++
@@ -881,58 +968,81 @@ func digestOf(b []byte) string {
 // asks the host to re-derive the rule domain-sets (best effort: without a
 // host the next install does it).
 func (s *Server) activateContent(id string, content []byte, format string, counts, unsupported map[string]int, notes []string, source, url string) error {
+	return s.activateRuleSetContent(id, content, format, counts, unsupported, notes, source, url, "", false)
+}
+
+func (s *Server) activateRuleSetContent(id string, content []byte, format string, counts, unsupported map[string]int, notes []string, source, url, expected string, retryApply bool) error {
+	rs := s.rs()
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	t, topoErr := s.topology()
+	current, found := t.RuleSetByID(id)
+	if expected != "" {
+		if topoErr != nil {
+			return topoErr
+		}
+		if !found || ruleSetSubscription(t, current) != expected {
+			return errRuleSetSourceChanged
+		}
+	}
+	m, err := s.loadRSStatusErr()
+	if err != nil {
+		return err
+	}
+	st := m[id]
+	if st == nil {
+		st = &RuleSetStatus{}
+		m[id] = st
+	}
+	unknownSource := found && st.Applied == rsApplied && !ruleSetSubscriptionMatches(t, current, st)
 	if err := os.MkdirAll(s.ruleSetDir(), 0o755); err != nil {
 		return err
 	}
 	p := filepath.Join(s.ruleSetDir(), id+".txt")
-	old, _ := os.ReadFile(p)
-	if err := writeFileAtomic(p, content, 0o644); err != nil {
-		return err
+	old, readErr := os.ReadFile(p)
+	changed := readErr != nil || string(old) != string(content)
+	// A crash between atomic file replacement and status persistence can
+	// leave the new file alongside the previous successful receipt.
+	digest := digestOf(content)
+	receiptChanged := st.Digest != digest
+	if changed {
+		if err := writeFileAtomic(p, content, 0o644); err != nil {
+			return err
+		}
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	s.updateRSStatus(id, func(st *RuleSetStatus) {
-		st.State, st.FetchedAt, st.LastAttempt, st.LastError, st.Failures = "ok", now, now, "", 0
-		st.Digest, st.Format, st.Counts, st.Unsupported, st.Notes, st.Held = digestOf(content), format, counts, unsupported, notes, nil
-		if source != "" {
-			st.Source, st.URL = source, ruleset.Redact(url)
-		}
-	})
-	if string(old) != string(content) {
-		s.applyRuleSetsOnHost(id)
+	st.State, st.FetchedAt, st.LastAttempt, st.LastError, st.Failures = "ok", now, now, "", 0
+	st.Digest, st.Format, st.Counts, st.Unsupported, st.Notes, st.Held = digest, format, counts, unsupported, notes, nil
+	sourceChanged := false
+	if found {
+		subscription := ruleSetSubscription(t, current)
+		sourceChanged = st.Subscription != "" && st.Subscription != subscription
+		st.Subscription = subscription
 	}
-	return nil
-}
-
-// applyRuleSetsOnHost asks the host agent to re-derive (lists kind
-// "rules"); the result is recorded on the rule-set.
-func (s *Server) applyRuleSetsOnHost(id string) {
-	if s.Lists == nil {
-		s.updateRSStatus(id, func(st *RuleSetStatus) { st.Applied = "宿主执行器不可用：下次安装时生效" })
-		return
+	if source != "" {
+		st.Source, st.URL = source, ruleset.Redact(url)
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		defer cancel()
-		t, err := s.topology()
-		if err != nil {
-			return
-		}
-		req := hostexec.ListsRequest{RequestID: "rules-" + randHex(8), Policy: string(lists.Effective(t.Settings.ListSource)), Lists: []string{lists.KindRules}}
-		rep, err := s.Lists.UpdateLists(ctx, req)
-		msg := "已在网关上生效"
+	if changed || receiptChanged || sourceChanged || retryApply && st.Applied != "" && (st.Applied != rsApplied || st.AppliedManifest == "" || unknownSource) {
+		st.AppliedManifest = ""
+		fi := rsRegularFile(p)
 		switch {
-		case err != nil:
-			msg = "宿主没有执行（" + err.Error() + "）：下次安装或名单更新时生效"
-		case !rep.OK:
-			msg = "宿主没有生效：" + rep.Error
-			for _, l := range rep.Lists {
-				if l.Error != "" {
-					msg += " " + l.Error
-				}
+		case s.Lists == nil:
+			st.Applied = "宿主执行器不可用：下次安装时生效"
+		case fi == nil:
+			st.Applied = rsApplyUnknown
+		default:
+			st.Applied = rsApplyPending
+			if rs.pending == nil {
+				rs.pending = map[string]rsFileVersion{}
 			}
+			rs.pending[id] = rsFileVersion{digest: st.Digest, info: fi}
 		}
-		s.updateRSStatus(id, func(st *RuleSetStatus) { st.Applied = msg })
-	}()
+	} else if unknownSource {
+		st.Applied, st.AppliedManifest = rsApplyUnknown, ""
+	}
+	s.saveRSStatus(m)
+	s.startRuleSetApplyLocked()
+	return nil
 }
 
 func writeFileAtomic(path string, b []byte, mode os.FileMode) error {
@@ -981,7 +1091,7 @@ func (s *Server) RunRuleSetScheduler(ctx context.Context) {
 			continue
 		}
 		for _, rs := range dueRuleSets(t, s.loadRSStatus(), time.Now()) {
-			s.startFetch(t, rs, true)
+			s.startFetch(t, rs, true, false)
 		}
 	}
 }

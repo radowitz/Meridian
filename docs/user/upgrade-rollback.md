@@ -27,6 +27,17 @@ pid=$(systemctl show -p MainPID --value meridian-sniff.service)
 if [ "$pid" -gt 0 ]; then sudo readlink "/proc/$pid/exe"; fi
 ```
 
+### 升级后启用广告拦截面板
+
+启用了 TCP 嗅探的网关，请先确认宿主程序已经更新。如果上面的检查发现嗅探服务仍使用旧程序，在维护窗口执行以下命令。现有嗅探连接会断开，客户端需要重连。
+
+```sh
+sudo systemctl restart meridian-sniff.service
+sudo systemctl is-active meridian-host.service meridian-sniff.service
+```
+
+打开「名单 → 广告拦截」，核对已有订阅的 PCDN 设置、统计和生效状态。升级不会自动为旧订阅关闭 PCDN 拦截。若旧订阅保留了失败或未确认的状态，可手动更新重试。旧版首次下载中断且生效状态为空时，若内容未变，手动更新可能不会触发重载。请核对部署状态，等待下一次内容变更或完整安装后再确认。详见[广告拦截指南](adblock.md)。
+
 ## 使用已发布的镜像或镜像包
 
 按需要选择下面一种方式。使用环境变量时先设置实际版本号或镜像名。
@@ -65,7 +76,9 @@ sudo nft list table inet meridian_mgmt    # 确认已加载
 
 ## 回滚
 
-如果这次也通过面板安装了数据面，先核对面板的上一份网关快照，在面板执行运行时回滚并验证路由和解析。再按需使用下面的脚本恢复配套面板和宿主程序。脚本不会替你撤回已下发到远端的配置。
+**降级到不支持广告例外格式的版本前，先恢复兼容的网关配置。** 旧程序无法识别仅匹配指定后缀条目的排除项和带截止时间的例外。请在新版面板撤销这些放行并开启 PCDN 拦截，等待安装完成，或恢复已核实兼容的网关快照。只有确认 `/etc/meridian/rules/order.conf` 和 `decide.json` 已恢复旧格式后，才恢复旧程序。若已完成这一步，无需重复回滚网关。
+
+其他需要回滚数据面的升级，请先核对上一份网关快照，在面板执行运行时回滚并验证路由和解析。再按需使用下面的脚本恢复配套面板和宿主程序。脚本不会替你撤回已下发到远端的配置。
 
 ```sh
 sudo bash deploy/debian/rollback.sh --list             # 列出备份

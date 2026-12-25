@@ -464,3 +464,158 @@ func startRSUpdate(t *testing.T, s *Server, id string) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+func confirmFetchedImport(t *testing.T, s *Server, config string) map[string]any {
+	t.Helper()
+	body := map[string]any{"config": config, "fetch_rule_sets": true}
+	p := previewUntil(t, s, body, func(p map[string]any) bool { return p["can_confirm"] == true })
+	body["digest"] = p["digest"]
+	if rr := do(s, http.MethodPost, "/api/rules/import/confirm", importReq(body)); rr.Code != 200 {
+		t.Fatal(rr.Body.String())
+	}
+	return p
+}
+
+// A rule-set's files and credential are keyed by ID. Neither may follow
+// a provider name to a different subscription, even across an import that
+// removed the old definition.
+func TestImportProviderChangeSource(t *testing.T) {
+	for _, gap := range []bool{false, true} {
+		t.Run(fmt.Sprintf("intervening-removal=%v", gap), func(t *testing.T) {
+			s, f, rec := authServer(t)
+			const a = "https://private.example.org/a.list"
+			const b = "https://public.example.org/b.list"
+			const config = `rule-providers:
+  Video: {type: http, behavior: classical, url: "%s"}
+rules:
+  - RULE-SET,Video,REJECT
+`
+			f.body[a] = "DOMAIN,old.example\n"
+			f.body[b] = "DOMAIN,new.example\n"
+			confirmFetchedImport(t, s, fmt.Sprintf(config, a+"?token=fake-source-A"))
+			tp, _ := s.topology()
+			old := tp.RuleSets[0]
+			if auth, err := s.ruleSetAuth(old.ID); err != nil || auth == nil || auth.Query != "token=fake-source-A" {
+				t.Fatal("expected synthetic credential on A")
+			}
+			if gap {
+				confirmFetchedImport(t, s, "rules:\n  - DOMAIN,gap.example,DIRECT\n")
+			}
+			cfg := fmt.Sprintf(config, b)
+			p := previewOf(t, do(s, http.MethodPost, "/api/rules/import/preview", importReq(map[string]any{"config": cfg})))
+			if p["rule_sets"].([]any)[0].(map[string]any)["state"] != "missing" {
+				t.Error("new URL reused old content before fetching")
+			}
+			p = confirmFetchedImport(t, s, cfg)
+			if !gap && rowByLine(p, 4)["diff"] != "changed" {
+				t.Error("switching subscriptions was not marked as a change")
+			}
+			tp, _ = s.topology()
+			if len(tp.RuleSets) != 1 || tp.RuleSets[0].URL != b {
+				t.Fatalf("unexpected sets %+v", tp.RuleSets)
+			}
+			current := tp.RuleSets[0]
+			if es, ok := s.activeEntries(current.ID); !ok || len(es) != 1 || es[0].Value != "new.example" {
+				t.Errorf("B activated wrong content: %v", es)
+			}
+			if !s.startFetch(tp, current, true, false) {
+				t.Fatal("update not started")
+			}
+			rec.mu.Lock()
+			last := rec.opts[len(rec.opts)-1]
+			rec.mu.Unlock()
+			if last.Auth != nil || last.AuthOrigin != "" {
+				t.Errorf("B update received credential bound to %q", last.AuthOrigin)
+			}
+			if current.ID == old.ID {
+				t.Error("B reused A's credential and file ID")
+			}
+		})
+	}
+}
+
+func TestImportAdBlockMirrorReopensWithPolicy(t *testing.T) {
+	s, f, rec := authServer(t)
+	const raw = "https://raw.githubusercontent.com/dler-io/Rules/main/Clash/Provider/AdBlock.yaml"
+	const mirror = "https://cdn.example/https://raw.githubusercontent.com/dler-io/Rules/main/Clash/Provider/AdBlock.yaml"
+	f.body[raw] = "payload:\n  - DOMAIN-SUFFIX,scwl.cn\n  - DOMAIN,except.example\n"
+	f.body[mirror] = f.body[raw]
+	config := func(url string) string {
+		return fmt.Sprintf(`rule-providers:
+  AdBlock: {type: http, behavior: classical, url: "%s"}
+rules:
+  - RULE-SET,AdBlock,REJECT
+  - DOMAIN,except.example,DIRECT
+  - DOMAIN,video.scwl.cn,DIRECT
+`, url)
+	}
+	confirmFetchedImport(t, s, config(raw+"?token=fake-raw-token"))
+	if _, err := s.Store.Update(func(tp *model.Topology) (bool, error) {
+		rs := &tp.RuleSets[0]
+		rs.AllowLAN = true
+		rs.AdBlock = &model.AdBlockPolicy{Exceptions: []model.AdBlockException{{Domain: "except.example", Scope: "exact"}}}
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p := confirmFetchedImport(t, s, config(mirror))
+	if rowByLine(p, 5)["flags"] != nil || !strings.Contains(strings.Join(flagCodes(rowByLine(p, 6)), ","), "shadowed") {
+		t.Fatalf("preview did not preserve policy: %v", p["rows"])
+	}
+	tp, err := s.topology()
+	if err != nil || len(tp.RuleSets) != 1 {
+		t.Fatalf("reopen: %v %+v", err, tp.RuleSets)
+	}
+	rs := tp.RuleSets[0]
+	if rs.URL != mirror || rs.AllowLAN || rs.AdBlock == nil || rs.AdBlock.SkipPCDN || len(rs.AdBlock.Exceptions) != 1 || rs.AdBlock.Exceptions[0].Domain != "except.example" {
+		t.Fatalf("reopened set %+v policy %+v", rs, rs.AdBlock)
+	}
+	if !s.startFetch(tp, rs, true, false) {
+		t.Fatal("mirror update not started")
+	}
+	rec.mu.Lock()
+	last := rec.opts[len(rec.opts)-1]
+	rec.mu.Unlock()
+	if last.Auth != nil || last.AllowLAN {
+		t.Fatal("mirror received old privileges")
+	}
+	for name, want := range map[string]string{"except.example": "direct:", "video.scwl.cn": "reject:"} {
+		rr := do(s, http.MethodPost, "/api/rules/test", []byte(fmt.Sprintf(`{"name":%q}`, name)))
+		if got := previewOf(t, rr)["target"]; got != want {
+			t.Fatalf("%s: got %v, want %s", name, got, want)
+		}
+	}
+}
+
+// A saved URL edit may precede its first successful download. Reimporting
+// that URL must not label the previous source's file as current.
+func TestImportAfterURLChangeWithOldFile(t *testing.T) {
+	s, f := importServer(t)
+	const cfg = `rule-providers:
+  NewName: {type: http, behavior: classical, url: "https://one.example/first.list"}
+rules:
+  - RULE-SET,NewName,REJECT
+`
+	f.body["https://one.example/first.list"] = "DOMAIN,first.example\n"
+	confirmFetchedImport(t, s, cfg)
+	tp, _ := s.topology()
+	id := tp.RuleSets[0].ID
+	preview := func(config string) map[string]any {
+		t.Helper()
+		p := previewOf(t, do(s, http.MethodPost, "/api/rules/import/preview", importReq(map[string]any{"config": config})))
+		return p["rule_sets"].([]any)[0].(map[string]any)
+	}
+	alias := strings.ReplaceAll(cfg, "NewName", "Alias")
+	if rs := preview(alias); rs["id"] != id || rs["state"] != "available" {
+		t.Fatalf("URL match failed after rename: %v", rs)
+	}
+	if _, err := s.Store.Update(func(tp *model.Topology) (bool, error) {
+		tp.RuleSets[0].URL = "https://two.example/second.list"
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rs := preview(strings.Replace(cfg, "one.example/first", "two.example/second", 1)); rs["id"] != id || rs["state"] != "missing" {
+		t.Fatalf("old file accepted for edited URL: %v", rs)
+	}
+}

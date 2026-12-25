@@ -278,6 +278,16 @@ func (a *Agent) dnsReloadStatus() *lists.DNSReload {
 	return &st
 }
 
+// dnsListsNeedRead also covers a retry after derive wrote the domain-set
+// files but the nft batch failed before the resolver re-read was requested.
+// The caller holds the action lock, so a publication or restart cannot race
+// the comparison.
+func (a *Agent) dnsListsNeedRead() bool {
+	digest, err := dnsFilesDigest(a.listsDir())
+	st := a.dnsReloadStatus()
+	return err != nil || st == nil || st.LoadedDigest != digest
+}
+
 // dnsSetLoaded records what SmartDNS loaded. Called with the action lock
 // held, after a managed (re)start answered, with the digest taken under
 // that lock right before the restart (or the trusted start baseline).

@@ -60,6 +60,18 @@ func (s *Server) ruleSetAuthView(id string) *authView {
 
 // ruleSetAuth reads a rule-set's credential for a download (nil: none).
 func (s *Server) ruleSetAuth(id string) (*ruleset.Auth, error) {
+	t, err := s.topology()
+	if err != nil {
+		return nil, err
+	}
+	rs, ok := t.RuleSetByID(id)
+	if !ok {
+		return nil, nil
+	}
+	return s.ruleSetAuthForURL(id, rs.URL)
+}
+
+func (s *Server) ruleSetAuthForURL(id, url string) (*ruleset.Auth, error) {
 	cs, err := s.credStore()
 	if err != nil {
 		// Without a readable store no rule-set can have a credential the
@@ -67,7 +79,7 @@ func (s *Server) ruleSetAuth(id string) (*ruleset.Auth, error) {
 		// the server's refusal).
 		return nil, nil
 	}
-	in, ok, err := cs.RuleSetAuthSecret(id)
+	in, ok, err := cs.RuleSetAuthForOrigin(id, digestOf([]byte(ruleset.Origin(url))))
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -99,6 +111,8 @@ func (s *Server) putRuleSetAuth(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error(), "code": "bad_auth"})
 		return
 	}
+	s.raMu.Lock()
+	defer s.raMu.Unlock()
 	t, err := s.topology()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -118,6 +132,8 @@ func (s *Server) putRuleSetAuth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteRuleSetAuth(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	s.raMu.Lock()
+	defer s.raMu.Unlock()
 	t, err := s.topology()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

@@ -34,6 +34,9 @@ func MarshalEntries(es []Entry) []byte {
 // ParseNormalized reads the stored form back, strictly: the host treats the
 // file as untrusted data.
 func UnmarshalEntries(b []byte) ([]Entry, error) {
+	return unmarshalEntries(b, false)
+}
+func unmarshalEntries(b []byte, exclusions bool) ([]Entry, error) {
 	var out []Entry
 	for i, l := range strings.Split(string(b), "\n") {
 		if l == "" {
@@ -44,6 +47,15 @@ func UnmarshalEntries(b []byte) ([]Entry, error) {
 			return nil, fmt.Errorf("line %d: malformed", i+1)
 		}
 		switch Kind(k) {
+		case OnlySuffix, untilExact, untilSuffix:
+			if !exclusions {
+				return nil, fmt.Errorf("line %d: unknown kind", i+1)
+			}
+			e, err := parseExclusionEntry(k, v)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, e)
 		case Exact, Suffix, Sub:
 			d, ok := NormDomain(v)
 			if !ok || d != v {

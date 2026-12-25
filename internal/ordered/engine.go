@@ -466,7 +466,7 @@ func (s *Source) UnmarshalJSON(b []byte) error {
 		if s.Kind != SrcRuleSet {
 			return fmt.Errorf("exclusions on a %s source", s.Kind)
 		}
-		es, err := UnmarshalEntries([]byte(x))
+		es, err := unmarshalEntries([]byte(x), true)
 		if err != nil {
 			return fmt.Errorf("exclusions of %s: %w", s.Value, err)
 		}

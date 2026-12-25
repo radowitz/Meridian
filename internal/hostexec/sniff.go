@@ -583,8 +583,12 @@ func (c *Client) SniffJournalClear(ctx context.Context) (SniffJournalAnswer, err
 // warnings of the list job (and shows in the panel's last self-check).
 // Returns the warnings, none on success or when not running.
 func (x *run) reloadSniff() []string {
-	if _, err := x.cmd(x.a.StepTimeout, "systemctl", "is-active", "--quiet", SniffUnit); err != nil {
+	state, err := x.cmd(x.a.StepTimeout, "systemctl", "is-active", SniffUnit)
+	if strings.TrimSpace(state) == "inactive" {
 		return nil
+	}
+	if err != nil || strings.TrimSpace(state) != "active" {
+		return []string{"无法确认 " + SniffUnit + " 运行状态，未确认名单重载"}
 	}
 	before := time.Now()
 	if out, err := x.cmd(x.a.StepTimeout, "systemctl", "try-reload-or-restart", SniffUnit); err != nil {
@@ -617,15 +621,21 @@ func (x *run) sniffReloadCheck(before time.Time) *SniffCheckReport {
 		cancel()
 		var h sniff.Health
 		if err == nil && (code == http.StatusOK || code == http.StatusServiceUnavailable) && json.Unmarshal(b, &h) == nil &&
-			h.LastReloadAt != nil && !h.LastReloadAt.Before(before.Add(-time.Second)) {
-			break
+			h.Ready && h.Generation != 0 && h.LastReloadError == "" && !h.LoadedAt.Before(before) &&
+			(h.LastReloadAt == nil || (!h.LastReloadAt.Before(before) && !h.LoadedAt.Before(*h.LastReloadAt))) {
+			rep := x.a.sniffSelfCheck(x.ctx, x.a.sniffWait())
+			if rep.Result != nil && rep.Result.Generation != h.Generation {
+				rep.Result = nil
+				rep.Code, rep.Error = sniff.CheckNotLoaded, "自检结果与已加载的规则版本不一致"
+			}
+			return rep
 		}
 		select {
 		case <-x.ctx.Done():
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	return x.a.sniffSelfCheck(x.ctx, x.a.sniffWait())
+	return &SniffCheckReport{RequestedAt: before, ReadAt: time.Now(), Code: sniff.CheckNotLoaded, Error: "未确认嗅探服务已读入新版名单"}
 }
 
 // sniffRestart (re)starts the forwarder with a fresh account, in a fixed

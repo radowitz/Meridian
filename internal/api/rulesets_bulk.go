@@ -72,7 +72,7 @@ func (s *Server) runBulk(t model.Topology, job *rsBulkJob) {
 		go func(rs model.RuleSet) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			ran := s.startFetch(t, rs, true)
+			ran := s.startFetch(t, rs, true, true)
 			failed := false
 			if ran {
 				if x := s.loadRSStatus()[rs.ID]; x != nil && x.LastError != "" {
@@ -93,5 +93,6 @@ func (s *Server) runBulk(t model.Topology, job *rsBulkJob) {
 	wg.Wait()
 	st.mu.Lock()
 	job.State, job.FinishedAt = "done", time.Now().UTC().Format(time.RFC3339)
+	s.startRuleSetApplyLocked()
 	st.mu.Unlock()
 }

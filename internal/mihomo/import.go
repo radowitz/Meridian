@@ -190,6 +190,8 @@ type Content struct {
 
 // Options are the operator's choices.
 type Options struct {
+	// ReservedRuleSetIDs includes detached credentials and old downloads.
+	ReservedRuleSetIDs map[string]bool
 	// Selection: selector name -> current member (GET /proxies "now", or
 	// the operator's picks in the UI, which win).
 	Selection map[string]string
@@ -806,6 +808,34 @@ func (b *builder) mapMatch(r Rule, row *Row, mr *model.Rule) bool {
 	return true
 }
 
+// ExistingRuleSet selects the same subscription for ID reuse and active
+// content. Names alone cannot identify a source. Prefer the exact name
+// when several subscriptions have the same URL.
+func ExistingRuleSet(t model.Topology, p Provider) (model.RuleSet, bool) {
+	var match model.RuleSet
+	for _, rs := range t.RuleSets {
+		if p.URL != "" && rs.URL == p.URL {
+			if rs.Name == p.Name {
+				return rs, true
+			}
+			match = rs
+		}
+	}
+	return match, match.ID != ""
+}
+
+// New subscriptions must not pick up files or credentials left by an
+// earlier import. A removed subscription may still own its ID on disk.
+func (b *builder) newRuleSetID(p Provider) string {
+	for n := 0; ; n++ {
+		h := sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s\x00%s", n, p.Name, p.URL)))
+		id := "rs-" + hex.EncodeToString(h[:16])
+		if _, exists := b.t.RuleSetByID(id); !exists && !b.o.ReservedRuleSetIDs[id] {
+			return id
+		}
+	}
+}
+
 func (b *builder) mapRuleSet(r Rule, row *Row, mr *model.Rule) bool {
 	name := strings.TrimSpace(r.Payload)
 	prov, ok := b.cfg.Providers[name]
@@ -816,14 +846,14 @@ func (b *builder) mapRuleSet(r Rule, row *Row, mr *model.Rule) bool {
 	}
 	sv := b.sets[name]
 	if sv == nil {
-		sv = &RuleSetView{Name: name, URL: prov.URL, Behavior: prov.Behavior, ID: idFor("rs-", name)}
+		sv = &RuleSetView{Name: name, URL: prov.URL, Behavior: prov.Behavior}
 		if prov.Auth != nil {
 			sv.Auth = prov.Auth.Kind
 		}
-		for _, rs := range b.t.RuleSets {
-			if rs.Name == name || (prov.URL != "" && rs.URL == prov.URL) {
-				sv.ID, sv.Existing = rs.ID, true
-			}
+		if rs, ok := ExistingRuleSet(b.t, prov); ok {
+			sv.ID, sv.Existing = rs.ID, true
+		} else {
+			sv.ID = b.newRuleSetID(prov)
 		}
 		switch {
 		case !strings.EqualFold(prov.Type, "http"):
@@ -894,14 +924,28 @@ func (b *builder) finish() {
 		if prov.Interval >= 3600 && prov.Interval <= 30*86400 {
 			rs.IntervalSec = prov.Interval
 		}
-		for _, old := range t.RuleSets {
-			if old.ID == sv.ID {
-				// The operator's settings of an existing set survive a
-				// re-import, its exclusions included.
-				rs.Source, rs.AllowLAN, rs.IntervalSec, rs.Exclude = old.Source, old.AllowLAN, old.IntervalSec, old.Exclude
-				if old.Format != "" {
-					rs.Format = old.Format
+		rs.AdBlock = ruleset.DefaultAdBlock(rs)
+		old, found := t.RuleSetByID(rs.ID)
+		if found {
+			rs.AllowLAN = old.AllowLAN
+		} else if rs.AdBlock != nil {
+			// A Dler mirror change keeps the operator's choices, including
+			// legacy nil, but never transfers LAN access or credentials.
+			_, _, ref, _, _ := ruleset.GitHubRaw(rs.URL)
+			for _, prev := range t.RuleSets {
+				if ruleset.DefaultAdBlock(prev) == nil {
+					continue
 				}
+				if _, _, oldRef, _, _ := ruleset.GitHubRaw(prev.URL); oldRef == ref {
+					old, found = prev, true
+					break
+				}
+			}
+		}
+		if found {
+			rs.Source, rs.IntervalSec, rs.Exclude, rs.AdBlock = old.Source, old.IntervalSec, old.Exclude, old.AdBlock
+			if old.Format != "" {
+				rs.Format = old.Format
 			}
 		}
 		plan.RuleSets = append(plan.RuleSets, rs)
@@ -935,13 +979,19 @@ func (b *builder) finish() {
 		disabled[id] = true
 	}
 	content := map[string][]ordered.Entry{}
-	for id, c := range plan.ActivateSets {
-		// An existing set keeps its exclusions (finish copies them).
-		var excl []ordered.Entry
-		if rs, ok := t.RuleSetByID(id); ok {
-			excl = ruleset.ExclusionEntries(rs.Exclude)
+	// Use the resulting rules and subscriptions. A new, retargeted or
+	// shared set can have different effective exclusions than before.
+	next := model.Topology{Rules: list, RuleSets: plan.RuleSets}
+	for _, rs := range plan.RuleSets {
+		c, ok := plan.ActivateSets[rs.ID]
+		if !ok {
+			continue
 		}
-		content[id] = ordered.ApplyExclusions(c.Entries, excl).Entries
+		excl := ruleset.ExclusionEntries(rs.Exclude)
+		if rs.AdBlock != nil && ruleset.AdBlockRule(next, rs) != "" {
+			excl = append(excl, ruleset.AdBlockExclusions(rs.AdBlock)...)
+		}
+		content[rs.ID] = ordered.ApplyExclusions(c.Entries, excl).Entries
 	}
 	var refs []ordered.Rule
 	var refIDs []string
@@ -989,7 +1039,7 @@ func (b *builder) finish() {
 						cur = r
 					}
 				}
-				if prev.TargetGroup == cur.TargetGroup && prev.TargetExit == cur.TargetExit && prev.TargetAction == cur.TargetAction && prev.SourceLine == cur.SourceLine {
+				if prev.RuleSet == cur.RuleSet && prev.TargetGroup == cur.TargetGroup && prev.TargetExit == cur.TargetExit && prev.TargetAction == cur.TargetAction && prev.SourceLine == cur.SourceLine {
 					row.Diff = "same"
 				} else {
 					row.Diff = "changed"

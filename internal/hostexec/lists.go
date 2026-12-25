@@ -241,7 +241,16 @@ func (a *Agent) UpdateLists(ctx context.Context, req ListsRequest) (lists.Report
 			// meridian-dns-split is restarted is decided by the config in
 			// force when the restart runs.
 			split := rep.ChnrouteChanged && a.smartDNSUsesDNSSplit()
-			if rep.DNSChanged || split {
+			rulesDerived := false
+			if ureq.Rules {
+				for _, result := range rep.Lists {
+					if result.Kind == lists.KindRules && result.Updated && result.Error == "" {
+						rulesDerived = true
+						break
+					}
+				}
+			}
+			if rep.DNSChanged || split || rulesDerived && a.dnsListsNeedRead() {
 				a.requestDNSReload(rep.ChnrouteChanged)
 				rep.DNSRestart = "scheduled"
 			}

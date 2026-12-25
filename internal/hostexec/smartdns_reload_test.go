@@ -11,6 +11,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/radowitz/meridian/internal/lists"
+	"github.com/radowitz/meridian/internal/ordered"
 )
 
 // answeringResolver answers every question (QR bit, same ID).
@@ -39,6 +42,51 @@ func waitDNSReload(t *testing.T, a *Agent) {
 
 func geoReq(id string) ListsRequest {
 	return ListsRequest{RequestID: id, Policy: "domestic", Lists: []string{"geosite"}, Geosite: []string{"cn"}}
+}
+
+func TestDNSReloadRulesRetryAfterNFTFailure(t *testing.T) {
+	f, a := listsAgent(t, listsMux(""))
+	a.ListsManifest = filepath.Join(a.ListsDir, "order.conf")
+	set := ordered.ManifestSet{Name: "r1", CIDR4: "r1c", CIDR6: "r1c6"}
+	set.AddRuleSet("ads", nil)
+	manifest := ordered.Manifest{Sets: []ordered.ManifestSet{set}}
+	dir := filepath.Join(a.ListsDir, lists.RuleSetSubdir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ads.txt"), []byte("suffix ad.example\ncidr 198.51.100.0/24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(a.ListsManifest, []byte(manifest.Render()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.fail["nft -f "] = true
+	req := ListsRequest{RequestID: "rs-first", Policy: "domestic", Lists: []string{lists.KindRules}}
+	rep, _ := a.UpdateLists(context.Background(), req)
+	if rep.OK || rep.DNSRestart != "" || f.ran("nft -f ") != 1 {
+		t.Fatalf("failed nft: %+v calls=%v", rep, f.commands())
+	}
+	if _, err := os.Stat(filepath.Join(a.ListsDir, lists.OrderedSubdir, "r1.txt")); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	delete(f.fail, "nft -f ")
+	f.mu.Unlock()
+	req.RequestID = "rs-retry"
+	rep, _ = a.UpdateLists(context.Background(), req)
+	if !rep.OK || rep.DNSChanged || rep.DNSRestart != "scheduled" {
+		t.Fatalf("same-content retry: %+v", rep)
+	}
+	waitDNSReload(t, a)
+	reload := a.dnsReloadStatus()
+	if reload == nil || reload.Pending || reload.Last == nil || !reload.Last.SmartDNSOK || reload.LoadedDigest == "" {
+		t.Fatalf("DNS did not confirm re-read: %+v", reload)
+	}
+	req.RequestID = "rs-noop"
+	rep, _ = a.UpdateLists(context.Background(), req)
+	if !rep.OK || rep.DNSRestart != "" || f.ran("systemctl restart smartdns.service") != 1 {
+		t.Fatalf("third pass: %+v calls=%v", rep, f.commands())
+	}
 }
 
 // Same content again: the geosite file is rewritten but its digest equals

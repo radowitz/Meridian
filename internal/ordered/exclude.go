@@ -3,6 +3,7 @@ package ordered
 import (
 	"net/netip"
 	"strings"
+	"time"
 )
 
 // Exclusions of a rule-set (model.RuleSet.Exclude, docs/architecture.md
@@ -60,6 +61,12 @@ const MaxExclusions = 500
 // Covers reports whether every name (or address) b matches is also matched
 // by a.
 func Covers(a, b Entry) bool {
+	if a.Kind == OnlySuffix {
+		return b.Kind == Suffix && b.Value == a.Value
+	}
+	if at, e := a.deadline(); at > 0 {
+		return at > time.Now().Unix() && Covers(e, b)
+	}
 	switch a.Kind {
 	case CIDR:
 		return b.Kind == CIDR && a.Prefix.Bits() <= b.Prefix.Bits() && a.Prefix.Contains(b.Prefix.Addr())
@@ -148,8 +155,18 @@ func ApplyExclusions(entries, excl []Entry) Excluded {
 	// keywords and CIDRs are few and scanned.
 	exact, suffix, sub := map[string][]int{}, map[string][]int{}, map[string][]int{}
 	var kws, nets []int
+	only := map[string][]int{}
+	now := time.Now().Unix()
 	for i, x := range excl {
+		if at, e := x.deadline(); at > 0 {
+			if at <= now {
+				continue
+			}
+			x = e
+		}
 		switch x.Kind {
+		case OnlySuffix:
+			only[x.Value] = append(only[x.Value], i)
 		case Exact:
 			exact[x.Value] = append(exact[x.Value], i)
 		case Suffix:
@@ -171,6 +188,9 @@ func ApplyExclusions(entries, excl []Entry) Excluded {
 				}
 			}
 			return by
+		}
+		if e.Kind == Suffix {
+			by = append(by, only[e.Value]...)
 		}
 		if e.Kind == Exact {
 			by = append(by, exact[e.Value]...)

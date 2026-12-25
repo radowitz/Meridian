@@ -176,7 +176,7 @@ func ParseManifest(b []byte) (Manifest, error) {
 			if len(s.Srcs) == 0 || s.Srcs[len(s.Srcs)-1].Kind != SrcRuleSet {
 				return m, fmt.Errorf("manifest line %d: exclusion not after a ruleset line", i+2)
 			}
-			e, err := ParseEntry(strings.TrimPrefix(k, ExcludePrefix), v)
+			e, err := parseExclusionEntry(strings.TrimPrefix(k, ExcludePrefix), v)
 			if err != nil {
 				return m, fmt.Errorf("manifest line %d: %v", i+2, err)
 			}

@@ -171,7 +171,7 @@ func (s *Server) StatusHandler() http.Handler {
 		if noJournal(w) {
 			return
 		}
-		q, err := JournalQueryFrom(r.URL.Query())
+		q, err := journalQueryFrom(r.URL.Query(), true)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

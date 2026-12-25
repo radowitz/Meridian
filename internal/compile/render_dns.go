@@ -399,10 +399,14 @@ const (
 // by ordered.ApplyExclusions); nil without any.
 func RuleSetExclusions(t model.Topology, id string) []ordered.Entry {
 	rs, ok := t.RuleSetByID(id)
-	if !ok || len(rs.Exclude) == 0 {
+	if !ok {
 		return nil
 	}
-	return ruleset.ExclusionEntries(rs.Exclude)
+	entries := ruleset.ExclusionEntries(rs.Exclude)
+	if rs.AdBlock != nil && ruleset.AdBlockRule(t, rs) != "" {
+		entries = append(entries, ruleset.AdBlockExclusions(rs.AdBlock)...)
+	}
+	return entries
 }
 
 // hasDomainSource: the rule matches names (it has a domain-set).

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -555,5 +556,77 @@ func TestPolicyGroupResolvesToRegionGroup(t *testing.T) {
 		if r.MihomoGroup == "AI Suite" && r.TargetGroup != "jp" {
 			t.Fatalf("rule %s not on jp: %+v", r.ID, r)
 		}
+	}
+}
+
+func TestImportAdBlockPolicyAndShadow(t *testing.T) {
+	const raw = "https://raw.githubusercontent.com/dler-io/Rules/main/Clash/Provider/AdBlock.yaml"
+	const mirror = "https://mirror.example/https://raw.githubusercontent.com/dler-io/Rules/refs/heads/main/Clash/Provider/AdBlock.yaml"
+	const cfgText = `rule-providers:
+  AdBlock: {type: http, behavior: classical, url: "%s"}
+rules:
+  - RULE-SET,AdBlock,%s
+  - DOMAIN,allowed.example,DIRECT
+  - DOMAIN,host.zxycdn.cn,DIRECT
+  - DOMAIN,manual.example,DIRECT
+  - DOMAIN,blocked.example,DIRECT
+`
+	fetch := func(Provider) Content {
+		return Content{State: "available", Entries: []ordered.Entry{
+			{Kind: ordered.Exact, Value: "allowed.example"},
+			{Kind: ordered.Suffix, Value: "zxycdn.cn"},
+			{Kind: ordered.Exact, Value: "manual.example"},
+			{Kind: ordered.Exact, Value: "blocked.example"},
+		}}
+	}
+	policy := &model.AdBlockPolicy{Exceptions: []model.AdBlockException{{Domain: "allowed.example", Scope: "exact"}}}
+	for _, tc := range []struct {
+		name, url, target       string
+		existing, shared        bool
+		policy                  *model.AdBlockPolicy
+		allow, skipPCDN, manual bool
+	}{
+		{"new", raw, "REJECT", false, false, nil, false, true, false},
+		{"mirror", mirror, "REJECT", true, false, policy, true, false, true},
+		{"legacy mirror", mirror, "REJECT", true, false, nil, false, false, true},
+		{"non-reject", raw, "DIRECT", true, false, policy, false, false, true},
+		{"shared", raw, "REJECT", true, true, policy, false, false, true},
+		{"different feed", "https://other.example/AdBlock.yaml", "REJECT", true, false, policy, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tp := model.Topology{RulesOrdered: true}
+			if tc.existing {
+				tp.RuleSets = []model.RuleSet{{ID: "old", Name: "AdBlock", URL: raw, Origin: model.OriginMihomo,
+					Exclude: []string{"DOMAIN,manual.example"}, AdBlock: tc.policy}}
+			}
+			if tc.shared {
+				tp.Rules = []model.Rule{{ID: "own", Manual: true, MatchType: model.MatchRuleSet, RuleSet: "old", TargetAction: model.ActionDirect}}
+			}
+			cfg, err := Parse(fmt.Sprintf(cfgText, tc.url, tc.target))
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, plan := Build(tp, cfg, Options{}, fetch)
+			if !p.CanConfirm || len(plan.RuleSets) != 1 {
+				t.Fatalf("preview %+v", p)
+			}
+			for i, excluded := range []bool{tc.allow, tc.skipPCDN, tc.manual, false} {
+				if row := p.Rows[i+1]; hasFlag(row, "shadowed") == excluded {
+					t.Errorf("excluded=%v: %s flags %+v", excluded, row.Text, row.Flags)
+				}
+			}
+			Apply(&tp, plan, false, "")
+			rs := tp.RuleSets[0]
+			var want *model.AdBlockPolicy
+			switch {
+			case tc.manual:
+				want = tc.policy
+			case tc.skipPCDN:
+				want = &model.AdBlockPolicy{SkipPCDN: true}
+			}
+			if rs.URL != tc.url || !reflect.DeepEqual(rs.AdBlock, want) {
+				t.Errorf("wrong saved subscription %+v policy %+v", rs, rs.AdBlock)
+			}
+		})
 	}
 }
